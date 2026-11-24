@@ -10,7 +10,7 @@ import { RAIDS } from '../raids.js';
 import { ENEMIES, ZONES, ITEMS, AFFIXES, TOMES, tierOf, fitsOf } from '../data.js';
 import { eligibleTomes } from '../loadout.js';
 import { GEAR_FX } from '../custom.js';
-import { xpForLevel } from '../units.js';
+import { xpForLevel, xpSlow } from '../units.js';
 import { getMap, dist } from '../world.js';
 import * as R from '../rules.js';
 
@@ -111,7 +111,7 @@ export const raidMethods = {
   raidLoot2(S, run, idx, final) {
     const R0 = run.raid, P = S.P, got = [], L = R0.lootLevel, mult = final ? 2.4 : 1 + idx * 0.25;
     const gilt = Math.round(L * 40 * mult); P.gilt += gilt; got.push(`${gilt}g`);
-    const xp = Math.round(xpForLevel(Math.max(1, Math.min(P.level, L))) * 0.12 * mult); if (xp > 0) { const ups = R.gainXp(P, xp); if (ups.length) this.toast(S, `* Level ${ups.at(-1)}!`, 'good'); }
+    const xp = Math.round(xpForLevel(Math.max(1, Math.min(P.level, L))) * xpSlow(Math.min(P.level, L)) * 0.12 * mult); if (xp > 0) { const ups = R.gainXp(P, xp); if (ups.length) this.toast(S, `* Level ${ups.at(-1)}!`, 'good'); }
     if (final || this.rng.chance(0.5)) {
       const tiers = final ? R0.tier.slice(-2) : R0.tier;
       const pool = Object.keys(ITEMS).filter((id) => ITEMS[id].k === 'gear' && tiers.includes(tierOf(id))), mine = pool.filter((id) => fitsOf(id).includes(P.classId)), gearId = this.rng.pick(mine.length && this.rng.chance(0.7) ? mine : pool);

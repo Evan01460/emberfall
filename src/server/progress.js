@@ -8,6 +8,7 @@ import { QUESTS, stepIndex, questDone, eligible, isDawn } from '../quests.js';
 import * as L from '../loadout.js';
 import * as R from '../rules.js';
 import { advTier, advName } from '../advskills.js';
+import { xpSlow } from '../units.js';
 
 const MYTHIC_BLURB = {
   apostle: 'Roots wake in the ground beneath your feet. The World Tree has chosen you.',
@@ -73,7 +74,7 @@ export const progressMethods = {
   dungeonClear(S, mob) {
     const z = ZONES[mob.map]; if (!z?.dungeon || !mob.boss) return;
     const P = S.P, day = Math.floor(this.now() / 86400000); P.dungeons ??= {}; if (P.dungeons[mob.map] === day) return; P.dungeons[mob.map] = day;
-    const gilt = z.lvl * 150, xp = z.lvl * 160; P.gilt += gilt; const ups = R.gainXp(P, xp); P.stats.dungeons = (P.stats.dungeons ?? 0) + 1;
+    const gilt = z.lvl * 150, xp = Math.round(z.lvl * 160 * xpSlow(z.lvl)); P.gilt += gilt; const ups = R.gainXp(P, xp); P.stats.dungeons = (P.stats.dungeons ?? 0) + 1;
     this.toast(S, `* Dungeon cleared: ${z.name.split(' — ')[0]}! Daily bonus +${gilt}g, +${xp} XP${ups.length ? ` — LEVEL ${ups.at(-1)}!` : ''}`, 'secret');
   },
 

@@ -10,6 +10,15 @@ import { SLOTS } from './gearsets.js';
 export { MAX_LEVEL, HP_SCALE };
 // Beyond level 30 each level takes progressively longer, so the road to 100 is a real journey.
 export const xpForLevel = (lvl) => Math.round(40 * Math.pow(lvl, 1.55) * (lvl > 30 ? 1 + (lvl - 30) * 0.12 : 1));
+// ── how fast levels come from fighting ────────────────────────────────────────────────────────────────────────────────────────────────────
+// A monster of your own level used to give so much that a level took 4-9 kills at the start and only 12-19 at the end of the game, because the XP per
+// kill grew about as fast as the XP needed. The aim now is a steady climb: about 8 + L/2 kills of same-level monsters per level (14 kills at level 12,
+// 33 at level 50, 58 at level 100). KILL_XP is what one same-level monster pays on average (measured from the monster table); every combat reward
+// is scaled by xpSlow(), which is just "the XP that level needs" divided by "kills we want" × "what a kill pays".
+const KILL_XP = [[1, 22], [6, 89], [17, 821], [38, 4331], [55, 8755], [79, 16244], [100, 24916]];
+export const killXpAt = (lvl) => { const L = Math.max(1, Math.min(100, lvl)); let i = 1; while (i < KILL_XP.length - 1 && KILL_XP[i][0] < L) i++; const [l0, x0] = KILL_XP[i - 1], [l1, x1] = KILL_XP[i]; return Math.exp(Math.log(x0) + (Math.log(x1) - Math.log(x0)) * (L - l0) / (l1 - l0)); };
+export const killsPerLevel = (lvl) => 8 + 0.5 * Math.max(1, Math.min(100, lvl));
+export const xpSlow = (lvl) => Math.min(1, xpForLevel(Math.max(1, Math.min(100, Math.round(lvl)))) / (killsPerLevel(lvl) * killXpAt(lvl)));
 
 export function gearBonuses(gearList, classId = null) {
   const b = { atk: 0, def: 0, hp: 0, mp: 0, spd: 0, dmg: 0, power: 0, wtype: null, crit: 0, ls: 0, thorns: 0, regen: 0, mpOnHit: 0, slowOnHit: 0, stun: 0 };
@@ -75,7 +84,7 @@ export function computeRewards(enemies, playerLevel, rng) {
   let xp = 0, gold = 0; const drops = {}; let pages = 0, ichor = 0, shades = 0;
   for (const e of enemies) {
     const d = ENEMIES[e.key], over = playerLevel - e.level;
-    xp += Math.round(d.xp * (1 + 0.12 * (e.level - 1)) * Math.max(0.25, 1 - 0.12 * Math.max(0, over)));
+    xp += Math.round(d.xp * (1 + 0.12 * (e.level - 1)) * Math.max(0.25, 1 - 0.12 * Math.max(0, over)) * xpSlow(e.level));
     gold += rng.int(d.gold[0], d.gold[1]) + e.level * 2;
     for (const [id, p, a, b] of d.drops) if (rng.chance(p)) drops[id] = (drops[id] ?? 0) + rng.int(a, b);
     if (d.torn && rng.chance(d.torn)) { drops.torn_page = (drops.torn_page ?? 0) + 1; pages++; }

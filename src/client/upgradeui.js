@@ -96,7 +96,7 @@ export function startUpgrade(tk) {
   const press = () => {
     if (locked) return; const now = performance.now();
     if (phase === 'heat') { if (!heatGo) { heatGo = true; t0 = now; act.textContent = 'HOLD TO HEAT'; msg.textContent = 'HOLD Space to push the heat up, let go to let it sink. Keep the marker in the middle of the gold zone.'; } if (!holding) { holding = true; holdStart = Math.round(now - t0); sfx('step', 60); } return; }
-    if (now < gate.until || gate.needUp) return; if (phase === 'fold') strike(); else if (phase === 'quench') dunk();
+    if (now < gate.until || gate.needUp) return; if (phase === 'fold') strike(); else if (phase === 'quench') dunk(); else if (phase === 'runeDone') leaveRune();
   };
   const release = () => { if (phase === 'heat' && holding) { holding = false; data.heat.push([holdStart, Math.round(performance.now() - t0)]); } };
   const kd = (e) => { if (e.code === 'Space' && !/INPUT|TEXTAREA/.test(e.target?.tagName ?? '')) { e.preventDefault(); if (!e.repeat) { spaceDown = true; press(); } } };
@@ -140,7 +140,14 @@ export function startUpgrade(tk) {
     scene = createRuneScene(g0.id, spec.rune, { onProgress: (p) => { timeBar.firstChild.style.width = `${Math.min(100, p * 100)}%`; }, onComplete: () => endRune(), onTimeout: () => endRune() }); sceneHolder.replaceChildren(scene.el); sceneHolder.style.display = '';
     act.onclick = () => { if (phase === 'rune' && scene.started() && performance.now() - born > 800) endRune(); };
   }
-  function endRune() { if (phase !== 'rune') return; phase = 'wait'; cancelAnimationFrame(raf); data.rune = scene.finish(); const p = scene.progress(); scene.destroy(); scene = null; sceneHolder.style.display = 'none'; act.onclick = null; msg.textContent = p > 0.85 ? 'A clean rune.' : p > 0.5 ? 'It will hold.' : 'The rune is patchy…'; setTimeout(startQuench, 700); }
+  // The rune ends when you reach the END, press DONE or time runs out - and then it WAITS: the finished rune stays on screen with its verdict until you
+  // press CONTINUE (or Space). Nothing slips past on its own timer.
+  function endRune() {
+    if (phase !== 'rune') return; phase = 'runeDone'; arm(500); data.rune = scene.finish(); const p = scene.progress();
+    msg.textContent = `${p > 0.85 ? 'A clean rune.' : p > 0.5 ? 'It will hold.' : 'The rune is patchy...'} (${Math.round(Math.min(1, p) * 100)}% traced)`; msg.style.color = p > 0.85 ? '#8cff9a' : p > 0.5 ? '#ffe9a8' : '#ff9a8c';
+    act.textContent = 'CONTINUE TO QUENCH'; act.disabled = false; act.onclick = () => { if (phase === 'runeDone' && performance.now() >= gate.until) leaveRune(); };
+  }
+  function leaveRune() { if (phase !== 'runeDone') return; phase = 'wait'; scene?.destroy(); scene = null; sceneHolder.style.display = 'none'; act.onclick = null; msg.style.color = ''; startQuench(); }
   // 4 · QUENCH
   function startQuench() {
     phase = 'choose'; setStage(3, '#7fd8ff'); stageHolder.style.display = ''; msg.textContent = 'Choose the bath. It decides what the metal becomes.'; msg.style.color = ''; act.style.display = 'none'; fbar.style.display = 'none'; timeBar.style.display = 'none'; hits.replaceChildren(); thermo.style.display = 'none';

@@ -10,10 +10,12 @@ import { C, q, drawText, drawTag, pdisc, pring, pline, prect } from './px.js';
 import { upColor } from '../upgrade.js';
 
 const rnd = Math.random, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const W = 176, H = 150, INK = '#0c0814';
-function canvas() {
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; cv.className = 'forge-stage';
-  cv.style.cssText = 'width:100%;max-width:528px;image-rendering:pixelated;display:block;margin:0 auto;background:#120a14;box-shadow:inset 0 0 0 3px #3a2d52,0 0 0 3px #0c0814;touch-action:none;cursor:crosshair';
+const W = 176, H = 172, INK = '#0c0814';
+// Each scene has the height it needs. It is shown at a WHOLE number of screen pixels per art pixel (3x when the window has the room, else 2x),
+// so the pixels stay square and crisp and the window never grows taller than the screen.
+function canvas(h = H) {
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = h; cv.className = 'forge-stage'; const k = typeof innerHeight === 'number' && innerHeight >= h * 3 + 430 ? 3 : 2;
+  cv.style.cssText = `width:${W * k}px;max-width:100%;image-rendering:pixelated;display:block;margin:0 auto;background:#120a14;box-shadow:inset 0 0 0 3px #3a2d52,0 0 0 3px #0c0814;touch-action:none;cursor:crosshair`;
   const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; return [cv, g];
 }
 const px = (g, x, y, c, w = C, h = C) => { g.fillStyle = c; g.fillRect(q(x), q(y), w, h); };
@@ -24,9 +26,9 @@ const icon = (g, id, x, y, tintCol = null, a = 0) => {                      // t
 };
 // brick wall lit by a lamp, and the work bench — the same wall as the forge scene
 function room(g, t, top = 96) {
-  g.fillStyle = '#1a1018'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#1a1018'; g.fillRect(0, 0, W, 200);
   for (let y = 0; y < top; y += 6) for (let x = ((y / 6) % 2) * 8 - 8; x < W; x += 16) { const d = Math.hypot(x + 8 - W / 2, y - 40) / 90, warm = Math.max(0, 1 - d); px(g, x, y, warm > 0.55 ? '#4a2a28' : warm > 0.25 ? '#3a2428' : '#2a1c2a', 15, 5); px(g, x, y, warm > 0.55 ? '#6a3a2c' : '#3a2a3c', 15, 1); }
-  g.fillStyle = '#34202a'; g.fillRect(0, top, W, H - top); for (let x = 0; x < W; x += 8) px(g, x, top, '#4e3038', 7, 2); prect(g, 0, top + 2, W, 2, '#2a1a20');
+  g.fillStyle = '#34202a'; g.fillRect(0, top, W, 200 - top); for (let x = 0; x < W; x += 8) px(g, x, top, '#4e3038', 7, 2); prect(g, 0, top + 2, W, 2, '#2a1a20');
   pdisc(g, W / 2, 34, 54, 'rgba(255,170,90,.07)', 1); pdisc(g, W / 2, 34, 34, 'rgba(255,190,110,.09)', 1);               // lamp light, dithered
   px(g, W / 2 - 1, 0, '#6a4a2a', 2, 12); px(g, W / 2 - 5, 12, '#c8a050', 10, 4); px(g, W / 2 - 3, 16, Math.floor(t / 160) % 2 ? '#ffd890' : '#ffb860', 6, 2);   // the lamp
 }
@@ -37,10 +39,10 @@ const stoneTex = (g, x, y, w, h, base, lite, dark) => { px(g, x, y, base, w, h);
 
 // ── ENGRAVING: trace the piece's rune ───────────────────────────────────────────────────────────────────────────────────────────────────
 export function createRuneScene(itemId, rune, { onProgress, onComplete, onTimeout } = {}) {
-  const [cv, g] = canvas(), RW = 88, RH = 88, RX = 66, RY = 4, tol = rune.tol, pts = rune.pts, samples = [], trail = [], sparks = [], path = dense(pts);
+  const [cv, g] = canvas(124), RW = 88, RH = 88, RX = 66, RY = 4, tol = rune.tol, pts = rune.pts, samples = [], trail = [], sparks = [], path = dense(pts);
   const s0 = pts[0], s1 = pts.at(-1), covered = new Uint8Array(path.length), at = ([u, v]) => [RX + u * RW, RY + v * RH];
   let pressed = false, armed = false, mx = 0.5, my = 0.5, t0 = 0, alive = true, finished = false, coveredN = 0, lastSample = 0, ptr = false, raf = 0, hint = 0, doneAt = 0, born = performance.now();
-  const norm = (e) => { const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H; return [(x - RX) / RW, (y - RY) / RH]; };
+  const norm = (e) => { const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * cv.height; return [(x - RX) / RW, (y - RY) / RH]; };
   const move = (e) => { [mx, my] = norm(e); ptr = true; };
   const down = (e) => {
     e.preventDefault(); cv.setPointerCapture?.(e.pointerId); move(e); if (performance.now() - born < 500 || finished) return;
@@ -76,14 +78,13 @@ export function createRuneScene(itemId, rune, { onProgress, onComplete, onTimeou
     for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.age += dt; if (s.age > s.life) { sparks.splice(i, 1); continue; } s.vy += 110 * dt; s.x += s.vx * dt; s.y += s.vy * dt; spark(g, s); }
     if (ptr && !finished) { const [cx, cy] = at([mx, my]); pline(g, cx, cy, cx + 12, cy - 14, '#14101c', 3); pline(g, cx + 1, cy - 1, cx + 8, cy - 9, '#b8c0ca', 1); pline(g, cx + 8, cy - 9, cx + 13, cy - 15, '#b07a44', 1); }
     // the piece, and progress
-    px(g, 6, 26, '#1c1220', 40, 40); px(g, 6, 26, '#3a2d52', 40, C); icon(g, itemId, 8, 28);          // the icon is 36×36 (16 + its outline, at 2×): a 40×40 box leaves 2px all round
-    bar(g, 6, 78, 40, 6, progress(), finished ? '#6adf8a' : '#e0b24a');
-    const p = progress(); drawText(g, `${Math.round(p * 100)}%`, 6, 88, '#ffd36a');
+    px(g, 6, 30, '#1c1220', 40, 40); px(g, 6, 30, '#3a2d52', 40, C); icon(g, itemId, 8, 32);          // the icon is 36×36 (16 + its outline, at 2×): a 40×40 box leaves 2px all round
+    const p = progress();
     if (armed && !finished) { const left = Math.max(0, (rune.limit - (now - t0)) / 1000); drawText(g, `${left.toFixed(0)}S`, W - 6, 6, left < 5 ? '#ff8a6a' : '#c8bcd8', { align: 'right' }); }
-    drawText(g, (rune.name ?? 'RUNE'), W / 2, 102, '#9adfff', { align: 'center' });
-    if (finished) drawText(g, p >= 0.95 ? 'RUNE COMPLETE' : 'TIME', W / 2, 118, p >= 0.95 ? '#8cff9a' : '#ff9a8c', { align: 'center' });
-    else if (!armed) { drawText(g, hint > 0 ? 'PRESS THE GREEN RING' : 'HOLD ON GREEN RING', W / 2, 118, hint > 0 ? '#ff9a8c' : '#ffe9a8', { align: 'center' }); hint = Math.max(0, hint - dt); }
-    else if (!pressed) drawText(g, 'FOLLOW THE GLOW', W / 2, 118, '#ffe9a8', { align: 'center' });
+    drawText(g, (rune.name ?? 'RUNE'), W / 2, 100, '#9adfff', { align: 'center' });
+    if (finished) drawText(g, p >= 0.95 ? 'RUNE COMPLETE' : 'TIME', W / 2, 112, p >= 0.95 ? '#8cff9a' : '#ff9a8c', { align: 'center' });
+    else if (!armed) { drawText(g, hint > 0 ? 'PRESS THE GREEN RING' : 'HOLD ON GREEN RING', W / 2, 112, hint > 0 ? '#ff9a8c' : '#ffe9a8', { align: 'center' }); hint = Math.max(0, hint - dt); }
+    else if (!pressed) drawText(g, 'FOLLOW THE GLOW', W / 2, 112, '#ffe9a8', { align: 'center' });
   }
   let last = performance.now();
   const loop = (now) => { if (!alive) return; raf = requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now; step(now); draw(now, dt); };
@@ -95,7 +96,7 @@ export function createRuneScene(itemId, rune, { onProgress, onComplete, onTimeou
 // The stone slides back and forth by itself. Tap (click, Space, or an arrow key) every time it reaches an end. Each tap that comes at a
 // steady pace polishes the edge a little more.
 export function createPolishScene(itemId, polish, { onStroke } = {}) {
-  const [cv, g] = canvas(); cv.style.cursor = 'pointer';
+  const [cv, g] = canvas(122); cv.style.cursor = 'pointer';
   const specks = Array.from({ length: 36 }, () => ({ x: 62 + rnd() * 52, y: 22 + rnd() * 34, on: true }));
   const strokes = [], mid = (polish.lo + polish.hi) / 2, sparks = []; let last = 0, alive = true, good = 0, flashT = 0, lastGood = true, raf = 0, msg = '', msgT = 0, started = 0, interacted = false;
   const beatAt = (now) => { const ph = ((now - started) / mid) % 2; return ph < 1 ? ph : 2 - ph; };   // 0 at one end, 1 at the other
@@ -121,10 +122,9 @@ export function createPolishScene(itemId, polish, { onStroke } = {}) {
     for (const [ex, on] of [[24, started && b < 0.07], [152, started && b > 0.93]]) pring(g, ex, 76, on ? 10 : 8, on ? 4 : 2, on ? '#8cff9a' : 'rgba(255,220,140,.7)');
     flashT = Math.max(0, flashT - dt); if (flashT > 0) { const c = lastGood ? '#8cff9a' : '#ff8a6a'; px(g, 24, 8, c, 128, 2); px(g, 24, 86, c, 128, 2); px(g, 24, 8, c, 2, 80); px(g, 150, 8, c, 2, 80); }
     for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.age += dt; if (s.age > s.life) { sparks.splice(i, 1); continue; } s.vy += 100 * dt; s.x += s.vx * dt; s.y += s.vy * dt; spark(g, s); }
-    bar(g, 8, 106, 160, 6, good / polish.need, '#e0b24a');
-    drawText(g, `POLISH ${good} / ${polish.need}`, 8, 6, '#c8e8ff', { outline: INK });
-    msgT = Math.max(0, msgT - dt); if (msgT > 0) drawText(g, msg, W / 2, 122, lastGood ? '#8cffa0' : '#ffb08a', { align: 'center' });
-    else drawText(g, interacted ? 'TAP AT EITHER END' : 'CLICK AT AN END', W / 2, 122, atEnd ? '#8cff9a' : '#ffe9a8', { align: 'center' });
+    drawText(g, `POLISH ${good} / ${polish.need}`, W / 2, 94, '#c8e8ff', { align: 'center' });
+    msgT = Math.max(0, msgT - dt); if (msgT > 0) drawText(g, msg, W / 2, 109, lastGood ? '#8cffa0' : '#ffb08a', { align: 'center' });
+    else drawText(g, interacted ? 'TAP AT EITHER END' : 'CLICK AT AN END', W / 2, 109, atEnd ? '#8cff9a' : '#ffe9a8', { align: 'center' });
   }
   let lastT = performance.now();
   const loop = (now) => { if (!alive) return; raf = requestAnimationFrame(loop); const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now; draw(now, dt); };
@@ -148,13 +148,13 @@ export function createRevealScene(itemId, res) {
     for (let i = rings.length - 1; i >= 0; i--) { const r = rings[i]; if (r.d > 0) { r.d -= dt * 1000; continue; } r.r += 80 * dt; if (r.r > 70) { rings.splice(i, 1); continue; } pring(g, cx, 20, r.r, 2, r.r < 40 ? '#ffe9a8' : '#a8884a'); }
     for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.age += dt; if (s.age > s.life) { sparks.splice(i, 1); continue; } s.vy += s.g * dt; s.x += s.vx * dt; s.y += s.vy * dt; spark(g, s); }
     if (!res.ok && settle > 0) { pline(g, cx - 8, 8, cx - 2, 20, '#0c0814', 1); pline(g, cx - 2, 20, cx - 8, 32, '#0c0814', 1); pline(g, cx - 2, 20, cx + 8, 28, '#0c0814', 1); }
-    if (settle >= 1) { drawTag(g, res.ok ? `+${res.to}` : 'FAILED', cx, 90, res.ok ? col : '#ff9a8c', { scale: 1 }); if (!res.ok) drawText(g, res.dropped ? `DOWN TO +${res.to}` : 'NO CHANGE', cx, 95, '#c8bcd8', { align: 'center' }); }
-    if (res.ok && (res.steps ?? 1) > 1 && settle >= 1) drawTag(g, res.steps === 2 ? 'CRITICAL FORGE X2' : 'CRITICAL FORGE X3', cx, 105, res.steps === 3 ? '#ff9aff' : '#ffe36b', { scale: 1 });
+    if (settle >= 1) { drawTag(g, res.ok ? `+${res.to}` : 'FAILED', cx, 88, res.ok ? col : '#ff9a8c', { scale: 1 }); if (!res.ok) drawText(g, res.dropped ? `DOWN TO +${res.to}` : 'NO CHANGE', cx, 95, '#c8bcd8', { align: 'center' }); }
+    if (res.ok && (res.steps ?? 1) > 1 && settle >= 1) drawTag(g, res.steps === 2 ? 'CRITICAL FORGE X2' : 'CRITICAL FORGE X3', cx, 110, res.steps === 3 ? '#ff9aff' : '#ffe36b', { scale: 1 });
     // the chance bar and the roll marker
-    const bx = 14, bw = 148, by = 128; px(g, bx - 2, by - 2, '#3a2d52', bw + 4, 14); px(g, bx, by, '#5a2a30', bw, 10); px(g, bx, by, '#3d9a4e', q(bw * res.chance), 10); px(g, bx, by, '#8cffa0', q(bw * res.chance), C);
+    const bx = 14, bw = 148, by = 132; px(g, bx - 2, by - 2, '#3a2d52', bw + 4, 14); px(g, bx, by, '#5a2a30', bw, 10); px(g, bx, by, '#3d9a4e', q(bw * res.chance), 10); px(g, bx, by, '#8cffa0', q(bw * res.chance), C);
     for (let i = 1; i < 10; i++) px(g, bx + q((bw * i) / 10), by + 6, 'rgba(0,0,0,.4)', C, 4);
     const mxp = bx + q(bw * marker); px(g, mxp - 1, by - 5, '#ffffff', C, 20); px(g, mxp - 3, by - 8, '#ffe36b', 6, C); px(g, mxp - 1, by - 6, '#ffe36b', C, C);
-    drawText(g, `SUCCESS ${(res.chance * 100).toFixed(res.chance < 0.1 ? 1 : 0)}%`, bx, by - 14, '#ffe9a8', { outline: INK }); drawText(g, `ROLL ${(marker * 100).toFixed(0)}`, bx + bw, by - 14, '#c8bcd8', { align: 'right', outline: INK });
+    drawText(g, `SUCCESS ${(res.chance * 100).toFixed(res.chance < 0.1 ? 1 : 0)}%`, bx, by - 18, '#ffe9a8', { outline: INK }); drawTag(g, `ROLL ${(marker * 100).toFixed(0)}`, Math.max(30, Math.min(W - 30, mxp)), by + 34, '#c8bcd8', { scale: 1 });   // under the bar, at the marker, so it never meets the SUCCESS label
   }
   let last = performance.now(); const loop = (now) => { if (!alive) return; raf = requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now; draw(now, dt); }; raf = requestAnimationFrame(loop);
   return { el: cv, duration: SWEEP + HOLD, destroy() { alive = false; cancelAnimationFrame(raf); } };

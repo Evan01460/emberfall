@@ -11,14 +11,16 @@ export { MAX_LEVEL, HP_SCALE };
 // Beyond level 30 each level takes progressively longer, so the road to 100 is a real journey.
 export const xpForLevel = (lvl) => Math.round(40 * Math.pow(lvl, 1.55) * (lvl > 30 ? 1 + (lvl - 30) * 0.12 : 1));
 // ── how fast levels come from fighting ────────────────────────────────────────────────────────────────────────────────────────────────────
-// A monster of your own level used to give so much that a level took 4-9 kills at the start and only 12-19 at the end of the game, because the XP per
-// kill grew about as fast as the XP needed. The aim now is an old-MMO curve: kills per level grow almost exponentially, from 10 at level 1 to ~15 at
-// level 10, ~33 at 30, ~76 at 50, ~175 at 75 and ~600 at 100 (about 14,000 same-level kills for the whole climb). KILL_XP is what one same-level monster pays on average (measured from the monster table); every combat reward
-// is scaled by xpSlow(), which is just "the XP that level needs" divided by "kills we want" × "what a kill pays".
-const KILL_XP = [[1, 22], [6, 89], [17, 821], [38, 4331], [55, 8755], [79, 16244], [100, 24916]];
-export const killXpAt = (lvl) => { const L = Math.max(1, Math.min(100, lvl)); let i = 1; while (i < KILL_XP.length - 1 && KILL_XP[i][0] < L) i++; const [l0, x0] = KILL_XP[i - 1], [l1, x1] = KILL_XP[i]; return Math.exp(Math.log(x0) + (Math.log(x1) - Math.log(x0)) * (L - l0) / (l1 - l0)); };
-export const killsPerLevel = (lvl) => 10 * Math.exp(0.0414 * (Math.max(1, Math.min(100, lvl)) - 1));   // x60 from level 1 to 100: almost exponential, like an old MMO
-export const xpSlow = (lvl) => Math.min(1, xpForLevel(Math.max(1, Math.min(100, Math.round(lvl)))) / (killsPerLevel(lvl) * killXpAt(lvl)));
+// An old-MMO curve: kills per level grow almost exponentially. Kills of same-level monsters needed to REACH a level, in total: ~270 for level 30,
+// ~900 for level 50, ~3,200 for level 75 and ~15,000 for level 100 (the last level alone is about 1,100 kills). KILL_XP is what one same-level monster
+// pays on average (measured from the monster table); every combat reward is scaled by xpSlow(), which is "the XP that level needs" divided by
+// "kills we want" x "what a kill pays".
+const KILL_XP = [[1, 22], [5, 59], [9, 190], [16, 700], [25, 1985], [34, 3597], [40, 4604], [46, 6137], [55, 8439], [67, 11595], [75, 14722], [84, 18610], [92, 21705], [100, 25152]];
+const KILLS = [[1, 4.1], [30, 18.4], [50, 49.3], [75, 158.5], [88, 434], [100, 1137]];
+const lerpLog = (T, lvl) => { const L = Math.max(1, Math.min(100, lvl)); let i = 1; while (i < T.length - 1 && T[i][0] < L) i++; const [l0, x0] = T[i - 1], [l1, x1] = T[i]; return Math.exp(Math.log(x0) + (Math.log(x1) - Math.log(x0)) * (L - l0) / (l1 - l0)); };
+export const killXpAt = (lvl) => lerpLog(KILL_XP, lvl);
+export const killsPerLevel = (lvl) => lerpLog(KILLS, lvl);
+export const xpSlow = (lvl) => Math.min(3, xpForLevel(Math.max(1, Math.min(100, Math.round(lvl)))) / (killsPerLevel(lvl) * killXpAt(lvl)));
 
 export function gearBonuses(gearList, classId = null) {
   const b = { atk: 0, def: 0, hp: 0, mp: 0, spd: 0, dmg: 0, power: 0, wtype: null, crit: 0, ls: 0, thorns: 0, regen: 0, mpOnHit: 0, slowOnHit: 0, stun: 0 };

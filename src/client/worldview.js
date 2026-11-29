@@ -12,8 +12,9 @@ import { actionFor } from './keys.js';
 import { drawBadge, drawTitle, TITLE_COL } from './badges.js';
 import { titleInfo } from '../rules.js';
 import { MountainLayer } from './mountain.js';
+import { GroundLayer, isGround } from './ground.js';
 import { hash as hash2, C, q, blit, flipped, drawText, drawTag, cellAt, pdisc, pring, pline, prect, vignette, hex } from './px.js';
-import { groundTile, wallSprite, doorSprite, treeSprite, rockSprite, cliffSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
+import { groundTile, wallSprite, doorSprite, treeSprite, rockSprite, rugTile, cliffSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
 import { uiIcon } from './icons.js';
 import { navTarget } from './worldmap.js';
 import { drawHazards } from './hazards.js';
@@ -61,6 +62,7 @@ export class WorldView {
   get vh() { return this.cv.height / this.Z; }
   setMap(id) {
     this.mapId = id; this.map = getMap(id); this.doors.clear();
+    this.ground = new GroundLayer(this.map);
     this.mountains = !this.map.cave && this.map.theme !== 'cave' && this.map.theme !== 'hollow' ? new MountainLayer(this.map) : null;   // outdoor rock is mountain relief
     { const L = [], R = { lamp: 100, campfire: 84, furnace: 64, fireplace: 64, window: 46, fountain: 40, obelisk: 50 }; for (const d of this.map.decor) if (R[d.kind]) L.push({ x: (d.x + (d.w ?? 1) / 2) * TS, y: (d.y + 0.5) * TS, r: R[d.kind], w: d.kind === 'window' }); for (const p of this.map.points) if (['camp', 'waystone', 'forge', 'cauldron', 'exchange', 'board'].includes(p.kind)) L.push({ x: p.x * TS, y: p.y * TS, r: p.kind === 'waystone' ? 80 : 60 }); this.lights = L; }
     const m = this.map, c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
@@ -174,7 +176,7 @@ export class WorldView {
   }
   draw() {
     const g = this.g, m = this.map; if (!m) return;
-    const t = this.t, Z = this.Z, W = this.cv.width, H = this.cv.height, th = m.theme, stone = m.id === 'archive';
+    const t = this.t, Z = this.Z, W = this.cv.width, H = this.cv.height, th = m.theme, stone = m.id === 'archive' || !!m.dungeon || !!m.raidArena;
     g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = '#05030a'; g.fillRect(0, 0, W, H);
     const sh = this.shake > 0 ? Math.round((Math.random() - 0.5) * 6 * this.shake) : 0;
     // The camera trails the player a little, but it must move in lock-step with the player's SNAPPED draw position: otherwise the two round at
@@ -185,15 +187,17 @@ export class WorldView {
     const x0 = Math.max(0, Math.floor(camX / TS) - 1), y0 = Math.max(0, Math.floor(camY / TS) - 1), x1 = Math.min(m.w - 1, Math.ceil((camX + this.vw) / TS) + 1), y1 = Math.min(m.h - 1, Math.ceil((camY + this.vh) / TS) + 3);
     const list = [], wf = Math.floor(t / 420) % 3, f3 = Math.floor(t / 170) % 3, f2 = Math.floor(t / 320) % 2;
     const tAt = (x, y) => (x < 0 || y < 0 || x >= m.w || y >= m.h ? T.WALL : m.tiles[y * m.w + x]);
+    this.ground.draw(g, camX, camY, this.vw, this.vh, TS, wf);
     for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
       const tt = m.tiles[ty * m.w + tx], v = Math.floor(((tx * 7 + ty * 13) % 4 + 4) % 4); let base = tt;
       if (tt === T.TREE) base = T.GRASS; else if (tt === T.ROCK) base = th === 'hollow' ? T.HOLLOW : this.mountains ? T.ROCK : T.SAND; else if (tt === T.CRYSTAL) base = T.HOLLOW; else if (tt === T.WALL || tt === T.SHELF || tt === T.DOOR) base = T.FLOOR;
-      g.drawImage(groundTile(base, v, th, stone, tt === T.WATER ? wf : 0), tx * TS, ty * TS, TS, TS);
+      if (tt === T.RUG) { const mask = (tAt(tx, ty - 1) !== T.RUG ? 1 : 0) | (tAt(tx + 1, ty) !== T.RUG ? 2 : 0) | (tAt(tx, ty + 1) !== T.RUG ? 4 : 0) | (tAt(tx - 1, ty) !== T.RUG ? 8 : 0); g.drawImage(rugTile(th, mask, tx & 3, ty & 3), tx * TS, ty * TS, TS, TS); }
+      else if (!isGround(tt)) g.drawImage(groundTile(base, v, th, stone, 0), tx * TS, ty * TS, TS, TS);
       const foot = (ty + 1) * TS, cxp = tx * TS + TS / 2;
       if (tt === T.WALL) { const capped = tAt(tx, ty - 1) !== T.WALL; list.push({ y: foot, fn: () => g.drawImage(wallSprite(th, capped, v & 1), tx * TS, foot - 40, TS, 40) }); }
       else if (tt === T.DOOR) { const open = this.doorOpenAmount(tx, ty); list.push({ y: ty * TS + 1, fn: () => g.drawImage(doorSprite(th, open), tx * TS, foot - 40, TS, 40) }); }
-      else if (tt === T.TREE) list.push({ y: foot - 2, fn: () => { blit(g, shadowSprite(22), cxp + 3, foot + 1); blit(g, treeSprite(th, (tx * 3 + ty * 5) % 3, f2 && (tx + ty) % 2 ? 1 : 0), cxp, foot + 2); } });
-      else if (tt === T.ROCK) { if (this.mountains) { if (tAt(tx, ty + 1) !== T.ROCK && ty + 1 < m.h) list.push({ y: foot, fn: () => blit(g, cliffSprite(th, ((tx * 7 + ty * 13) % 3 + 3) % 3), cxp, foot) }); } else list.push({ y: foot - 2, fn: () => blit(g, rockSprite(th, (tx + ty * 3) % 4), cxp, foot) }); }
+      else if (tt === T.TREE) { const hv = hash2(tx, ty, 17), tv = Math.floor(hv * 9), jx = Math.round((hash2(tx, ty, 18) - 0.5) * 8), jy = Math.round((hash2(tx, ty, 19) - 0.5) * 4), flip = hash2(tx, ty, 20) < 0.5; list.push({ y: foot - 2 + jy, fn: () => { blit(g, shadowSprite(26), cxp + 3 + jx, foot + 1 + jy); const spr = treeSprite(th, tv, f2 && (tx + ty) % 2 ? 1 : 0), ppx = G.pos.x * TS, ppy = G.pos.y * TS, cover = foot + jy + 2 > ppy && Math.abs(cxp + jx - ppx) < 22 && ppy > foot + jy - 66; if (cover) g.globalAlpha = 0.5; blit(g, flip ? flipped(spr) : spr, cxp + jx, foot + 2 + jy); g.globalAlpha = 1; } }); }
+      else if (tt === T.ROCK) { if (!this.mountains) list.push({ y: foot - 2, fn: () => blit(g, rockSprite(th, (tx + ty * 3) % 4), cxp, foot) }); }
       else if (tt === T.CRYSTAL) list.push({ y: foot - 2, fn: () => blit(g, crystalSprite((Math.floor(t / 500) + tx + ty) % 2), cxp, foot) });
       else if (tt === T.SHELF) list.push({ y: foot, fn: () => blit(g, shelfSprite((tx + ty) % 3), cxp, foot) });
       else if (tt === T.CHASM) { g.fillStyle = 'rgba(120,60,200,.10)'; g.fillRect(tx * TS, ty * TS, TS, TS); }

@@ -59,8 +59,18 @@ export function groundTile(type, v, theme, stone = false, frame = 0) {
         break;
       }
       case T.FLOOR: case T.DOOR: case T.SHELF: case T.WALL: {
-        if (stone) { pen.r(0, 0, 16, 16, P.stone[2]); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { pen.r(i * 8 + 1, j * 8 + 1, 7, 7, P.stone[hash(i, j, v) < 0.3 ? 1 : 0]); pen.r(i * 8 + 1, j * 8 + 1, 7, 1, P.stone[3]); } for (let i = 0; i < 4; i++) pen.p(Math.floor(hash(i, v, 31) * 16), Math.floor(hash(i, v, 32) * 16), P.stone[3]); }
-        else { for (let j = 0; j < 4; j++) { const c = P.floor[hash(j, v, 3) < 0.4 ? 1 : 0]; pen.r(0, j * 4, 16, 3, c); pen.r(0, j * 4 + 3, 16, 1, P.floor[2]); pen.r(0, j * 4, 16, 1, P.floor[3]); const nx = ((j + v) % 2) * 8 + 2; pen.p(nx, j * 4 + 1, P.floor[2]); pen.p(nx + 8 > 15 ? 14 : nx + 8, j * 4 + 1, P.floor[2]); } }
+        if (stone) {                                                       // flagstones: irregular slabs of varied tone, mortar, chips, cracks and moss
+          const S = P.stone; pen.r(0, 0, 16, 16, S[2]);
+          const cut = [3 + Math.floor(hash(0, v, 81) * 3), 8 + Math.floor(hash(1, v, 82) * 3)], cuts = [[0, cut[0], cut[1], 16], [0, 5 + Math.floor(hash(2, v, 83) * 5), 16]];
+          const rows = [[0, cut[0]], [cut[0], cut[1]], [cut[1], 16]];
+          rows.forEach(([ya, yb], ri) => { const split = 4 + Math.floor(hash(ri, v, 84) * 8); [[0, split], [split, 16]].forEach(([xa, xb], si) => {
+            const tone = hash(ri * 2 + si, v, 85), c = tone < 0.3 ? S[1] : S[0];
+            for (let y = ya + 1; y < yb; y++) for (let x = xa + 1; x < xb; x++) { const r = hash(x, y, v * 3 + ri); pen.p(x, y, r < 0.1 ? S[2] : r > 0.9 ? S[3] : c); }
+            pen.r(xa + 1, ya + 1, xb - xa - 1, 1, S[3]); pen.r(xa + 1, ya + 1, 1, yb - ya - 1, S[3]);
+            if (hash(ri, si, v + 90) < 0.35) { const cx = xa + 2 + Math.floor(hash(si, v, 86) * Math.max(1, xb - xa - 4)), cy = ya + 2; pen.p(cx, cy, S[2]); pen.p(cx + 1, cy + 1, S[2]); pen.p(cx + 1, cy + 2, S[2]); }   // a crack
+            if (hash(ri, si, v + 95) < 0.18) { pen.p(xb - 2, yb - 2, '#4f7a3a'); pen.p(xb - 3, yb - 2, '#5f8a44'); pen.p(xb - 2, yb - 3, '#4f7a3a'); }                                                 // moss
+          }); });
+        } else { for (let j = 0; j < 4; j++) { const c = P.floor[hash(j, v, 3) < 0.4 ? 1 : 0], off = Math.floor(hash(j, v, 4) * 12) + 2; for (let x = 0; x < 16; x++) { const g2 = hash(x >> 1, j, v + 7), cc = g2 < 0.18 ? P.floor[2] : g2 > 0.85 ? P.floor[3] : c; pen.r(x, j * 4 + 1, 1, 2, cc); pen.p(x, j * 4, g2 < 0.5 ? P.floor[3] : c); } pen.r(0, j * 4 + 3, 16, 1, P.floor[2]); pen.p(off, j * 4 + 1, P.floor[2]); pen.p((off + 8) % 16, j * 4 + 2, P.floor[2]); pen.r(off === 0 ? 1 : off - 1, j * 4, 1, 4, P.floor[2]); } }
         break;
       }
       case T.RUG: pen.r(0, 0, 16, 16, P.rug[0]); pen.r(1, 1, 14, 14, P.rug[3]); pen.r(2, 2, 12, 12, P.rug[1]); for (let i = 0; i < 4; i++) pen.p(7 - i + 2, 4 + i, P.rug[2]); for (let i = 0; i < 4; i++) { pen.p(8 + i, 4 + i, P.rug[2]); pen.p(7 - i + 0, 11 - i, P.rug[2]); pen.p(8 + i, 11 - i, P.rug[2]); } pen.r(7, 7, 2, 2, P.rug[3]); break;
@@ -70,15 +80,39 @@ export function groundTile(type, v, theme, stone = false, frame = 0) {
   }, { outline: null }));
 }
 
+// A rug is one carpet, not a grid of boxes: the woven field and its diamond lattice run on across tiles; only a rim on the sides that face bare floor.
+export function rugTile(theme, mask, ox, oy) {      // mask bits: 1 north edge, 2 east, 4 south, 8 west (those sides have no rug beyond them)
+  return memo(`rg${theme}:${mask}:${ox}:${oy}`, () => sprite(16, 16, (pen) => {
+    const R = PAL[theme].rug;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const X = x + ox * 16, Y = y + oy * 16, weave = hash(X >> 0, Y, 91) < 0.12, lat = ((X + Y) % 8 === 0 || (X - Y + 64) % 8 === 0), dot = (X % 8 === 4 && Y % 8 === 4);
+      pen.p(x, y, dot ? R[3] : lat ? R[2] : weave ? tint(R[1], R[2], 0.35) : R[1]);
+    }
+    const rim = (x, y, w, h, outer) => { pen.r(x, y, w, h, outer ? R[0] : R[3]); };
+    if (mask & 1) { rim(0, 0, 16, 1, true); rim(0, 1, 16, 1, false); } if (mask & 4) { rim(0, 15, 16, 1, true); rim(0, 14, 16, 1, false); }
+    if (mask & 8) { rim(0, 0, 1, 16, true); rim(1, 0, 1, 16, false); } if (mask & 2) { rim(15, 0, 1, 16, true); rim(14, 0, 1, 16, false); }
+  }, { outline: null }));
+}
+
 // ── tall wall / door / shelf (16 wide × 20 tall; bottom aligned to the tile) ─
 export function wallSprite(theme, capped, v = 0) {
   return memo(`w${theme}:${capped}:${v}`, () => sprite(16, 20, (pen) => {
-    const P = PAL[theme].wall;
-    pen.r(0, 4, 16, 16, P[0]);
-    for (let j = 0; j < 4; j++) { const y = 4 + j * 4; pen.r(0, y + 3, 16, 1, P[2]); for (let i = 0; i < 2; i++) { const x = ((j + v) % 2) * 4 + i * 8; pen.r(x, y, 1, 3, P[2]); pen.r(x + 1, y, 6, 1, P[3]); if (hash(i, j, v) < 0.3) pen.r(x + 2, y + 1, 4, 2, P[1]); } }
-    if (capped) { pen.r(0, 0, 16, 4, P[3]); pen.r(0, 3, 16, 1, P[1]); pen.r(0, 0, 16, 1, tint('#ffffff', P[3], 0.5)); for (let i = 0; i < 4; i++) pen.p(2 + i * 4, 1, P[0]); }
+    const P = PAL[theme].wall, moss = theme === 'main' || theme === 'swamp';
+    // the face: four courses of dressed blocks, each with a lit top edge and left edge, a shaded base and a mortar joint
+    for (let course = 0; course < 4; course++) {
+      const y0 = 4 + course * 4; let x = -((course * 3 + v * 2) % 6);
+      while (x < 16) {
+        const w = 5 + Math.floor(hash(x + 9, course, v) * 4), xa = Math.max(0, x), xb = Math.min(16, x + w), tone = hash(x, course, v + 11), c = tone < 0.28 ? P[1] : tone > 0.88 ? shade(P[0], 1.1) : P[0];
+        for (let yy = y0; yy < y0 + 4; yy++) for (let xx = xa; xx < xb; xx++) { const r = hash(xx, yy, v * 13 + course); let col = c; if (yy === y0) col = P[3]; else if (yy === y0 + 3) col = P[2]; else if (xx === xa && x >= 0) col = tint(c, P[3], 0.5); else if (xx === xb - 1) col = shade(c, 0.84); else if (r < 0.1) col = shade(c, 0.9); else if (r > 0.93) col = tint(c, P[3], 0.4); pen.p(xx, yy, col); }
+        if (xb < 16) pen.r(xb, y0, 1, 4, P[2]);                                                                       // the vertical joint
+        if (hash(x, course, v + 21) < 0.14) { pen.p(xa + 2, y0 + 1, P[2]); pen.p(xa + 3, y0 + 2, P[2]); }              // a hairline crack
+        x += w + 1;
+      }
+    }
+    if (moss) for (let i = 0; i < 16; i++) if (hash(i, 7, v) < 0.3) { const h2 = 1 + Math.floor(hash(i, 8, v) * 3); for (let k = 0; k < h2; k++) pen.p(i, 19 - k, hash(i, k, v) < 0.5 ? '#3f6a30' : '#56863d'); }   // moss creeping up from the foot
+    if (capped) { pen.r(0, 0, 16, 4, P[3]); for (let i = 0; i < 4; i++) { const xw = i * 4; pen.r(xw, 1, 3, 2, tint(P[3], P[1], 0.25)); pen.p(xw + 3, 1, P[2]); pen.p(xw + 3, 2, P[2]); } pen.r(0, 3, 16, 1, P[1]); pen.r(0, 0, 16, 1, tint('#ffffff', P[3], 0.55)); }   // coping stones
     else pen.r(0, 0, 16, 4, P[0]);
-    pen.r(0, 19, 16, 1, P[2]);
+    pen.r(0, 19, 16, 1, shade(P[2], 0.8));
   }, { outline: null }));
 }
 export function doorSprite(theme, open, stoneInterior = false) {   // open: 0..3
@@ -95,7 +129,7 @@ export function doorSprite(theme, open, stoneInterior = false) {   // open: 0..3
 }
 
 // ── tall natural props (outlined, anchored at bottom-centre) ────────────────
-export function treeSprite(theme, v, t = 0) {
+function legacyTreeSprite(theme, v, t = 0) {
   return memo(`t${theme}:${v}:${t}`, () => sprite(22, 28, (pen) => {
     const P = PAL[theme], L = P.leaf, tr = P.trunk, sway = t ? 1 : 0;
     if (theme === 'desert') {                                    // saguaro cactus
@@ -441,6 +475,60 @@ Object.assign(MON, MON2);   // the five new realms' creatures (src/client/sprite
 export function monsterSprite(shape, color, frame, flash = false) {
   const key = `m:${shape}:${color}:${frame}:${flash}`;
   return memo(key, () => { const base = memo(`m:${shape}:${color}:${frame}`, () => (MON[shape] ?? MON.hound)(color, frame)); return flash ? flashed(base) : base; });
+}
+// ── trees ──────────────────────────────────────────────────────────────────
+// Broadleaf trees are built from overlapping spherical leaf clusters: every pixel is lit by the normal of the cluster on top (light from the north-west),
+// dithered between five tones, with dark where one cluster tucks under another, leafy speckle, a bark-shaded trunk with a root flare and branches that disappear
+// into the crown. Conifers are tiered boughs, lit on the left, shaded on the right, snow-capped. v picks the shape and the size.
+const LIGHT = (() => { const l = [-0.55, -0.75, 0.42], n = Math.hypot(...l); return l.map((c) => c / n); })();
+const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+function broadleaf(theme, v, t) {
+  return memo(`bt${theme}:${v}:${t}`, () => sprite(30, 32, (pen) => {
+    const P = PAL[theme], L = P.leaf, tr = P.trunk, sway = t ? 1 : 0, sz = [0.84, 0.94, 1.04][v % 3], ptn = Math.floor(v / 3) % 3;
+    const hi = L[3], lt = L[1], base = L[0], dk = tint(L[0], L[2], 0.55), deep = L[2], TONES = [deep, dk, base, lt, hi];
+    // the trunk first (the crown covers its top)
+    const tx = 15, tw = 5; for (let y = 16; y < 32; y++) { const flare = y > 27 ? (y - 27) : 0; for (let x = tx - 2 - flare; x <= tx + 2 + flare; x++) { const f = (x - (tx - 2)) / tw, r = hash(x, y, v + 3); pen.p(x, y, f < 0.3 ? tr[1] : f > 0.7 ? shade(tr[0], 0.62) : (r < 0.25 ? shade(tr[0], 0.85) : tr[0])); } }
+    for (let y = 18; y < 30; y += 3) pen.p(tx - 1 + (y % 2), y, shade(tr[0], 0.55));
+    // crown clusters: [x, y, radius]; the upper ones sway
+    const sets = [[[15, 13, 9], [8, 17, 6.2], [22, 17, 6.2], [15, 7, 6], [10, 11, 5], [20, 11, 5]], [[15, 12, 9.5], [7, 15, 5.5], [23, 15, 5.5], [11, 6, 5.5], [20, 6, 5], [15, 18, 5.5]], [[12, 12, 8], [21, 13, 7.5], [16, 6, 6], [8, 17, 5.5], [23, 19, 5], [15, 18, 6]]][ptn];
+    const cl = sets.map(([x, y, r], i) => ({ x: x + (y < 11 ? sway : 0), y: (y * 0.84 - 1) * sz + (1 - sz) * 12, r: r * sz * 0.96, z: r * 0.25 + (i === 0 ? 3 : 0) + hash(i, v, 9) * 2 }));
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 30; x++) {
+      let best = null, bh = -1e9, second = -1e9;
+      for (const c of cl) { const dx = x + 0.5 - c.x, dy = y + 0.5 - c.y, d2 = dx * dx + dy * dy; if (d2 >= c.r * c.r) continue; const hz = Math.sqrt(c.r * c.r - d2), hgt = hz + c.z; if (hgt > bh) { second = bh; bh = hgt; best = { c, dx, dy, hz }; } else if (hgt > second) second = hgt; }
+      if (!best) continue;
+      const { c, dx, dy, hz } = best, nx = dx / c.r, ny = dy / c.r, nz = hz / c.r, lit = nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2];
+      let k = (lit + 0.45) / 1.35;                                                                      // 0..1 across the sphere
+      if (second > -1e8 && bh - second < 2.4) k -= 0.22 * (1 - (bh - second) / 2.4);                    // tucked under a neighbouring cluster: darker
+      const r = hash(x, y, v * 11 + 5); k += (r - 0.5) * 0.22;                                          // leafy speckle
+      const ti = Math.max(0, Math.min(4, k * 4.6 + (BAY[(x & 3) + (y & 3) * 4] / 16 - 0.5) * 0.9));
+      pen.p(x, y, TONES[Math.round(ti)]);
+      if (r > 0.965 && k > 0.35) pen.p(x, y, hi); else if (r < 0.04) pen.p(x, y, deep);
+    }
+  }));
+}
+function conifer(theme, v, t) {
+  return memo(`pt${theme}:${v}:${t}`, () => sprite(26, 40, (pen) => {
+    const P = PAL[theme], L = P.leaf, tr = P.trunk, sz = [0.88, 1, 1.1][v % 3], cx = 13 + (t ? 0 : 0), tiers = 5 + (v % 2);
+    pen.r(cx - 1, 31, 3, 9, tr[0]); pen.r(cx - 1, 31, 1, 9, tr[1]); pen.r(cx + 1, 31, 1, 9, shade(tr[0], 0.6));
+    for (let i = tiers - 1; i >= 0; i--) {                                                           // from the lowest bough up, so higher ones overlap
+      const top = Math.round((3 + i * (26 / tiers)) * 1), hgt = Math.round((9 + (tiers - i) * 0.3) * sz), wid = Math.round((5 + i * (15 / tiers)) * sz * 0.5 + 3);
+      for (let y = 0; y < hgt; y++) {
+        const half = Math.max(1, Math.round(wid * (0.15 + 0.85 * (y / (hgt - 1)))));
+        for (let x = -half; x <= half; x++) {
+          const r = hash(x + 20, y + i * 7, v), left = x < 0 ? 1 : x === 0 ? 0.5 : 0, edge = Math.abs(x) >= half - 1;
+          let c = x < -half * 0.15 ? (r < 0.2 ? L[3] : L[1]) : x > half * 0.15 ? (r < 0.25 ? L[0] : L[2]) : L[0];
+          if (y > hgt - 3) c = shade(c, 0.82);                                                         // the underside of a bough
+          if (theme === 'snow' && (y < 3 + (i === 0 ? 3 : 0) || (edge && y < hgt * 0.5 && r < 0.7)) && !(y > hgt - 3)) c = x > half * 0.2 ? '#b2c2dc' : r < 0.18 ? '#d8e6f8' : '#f6faff';   // snow on the boughs
+          pen.p(cx + x, top + y, c); void left;
+        }
+      }
+    }
+  }));
+}
+export function treeSprite(theme, v, t = 0) {
+  if (theme === 'main') return broadleaf(theme, v, t);
+  if (theme === 'snow') return conifer(theme, v, t);
+  return legacyTreeSprite(theme, v, t);
 }
 export function shadowSprite(w) {
   return memo(`sh:${w}`, () => sprite(w, 4, (p) => { p.ell(w / 2, 2, w / 2, 1.6, 'rgba(0,0,0,.38)'); p.ell(w / 2, 2, w / 2 - 2, 0.9, 'rgba(0,0,0,.2)'); }, { outline: null }));

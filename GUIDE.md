@@ -287,3 +287,4 @@ Before every attack except **All In** the Desperado rolls dice (one per projecti
 * **Gilt is scarce:** monsters, chests, dungeon clears and raids pay about a third of what they used to; shop (town-ware) gear costs three times as much and shops buy gear back at a fifth of its value. Earn gear through drops and smiths; use the Exchange for trade.
 * **Power ladder:** hidden classes hit a little harder than ascended base classes; mythic classes (one per server) hit about 2.5× harder than hidden ones and have far more health.
 * **Regions** are drawn with rivers, lakes, beaches, glades and winding roads; the online server is woken as soon as you open the game, so logging in needs only one click.
+* **Regions differ in size and shape:** coastlines, valleys, highlands, lake basins, archipelagos and marshes; sizes from small side valleys to sprawling crown regions. Dungeons differ in size and have chambers of different shapes and hidden alcoves with chests.

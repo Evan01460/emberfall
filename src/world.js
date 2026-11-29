@@ -7,6 +7,7 @@ import { HAND_TOWNS } from './wares.js';
 import { EXP_ZONES, SPIRE_ZONES, SPIRE_FLOORS, FAR_EDGES, FAR_POS, REALM_EDGES, REALM_POS, KINGDOM_EDGES, KINGDOM_POS } from './expansion.js';
 import { RAIDS } from './raids.js';
 import { Rng } from './rng.js';
+import { regionSize } from './regionsize.js';
 
 export const TS = 32;
 export const T = { GRASS: 0, PATH: 1, WATER: 2, TREE: 3, ROCK: 4, WALL: 5, FLOOR: 6, SAND: 7, HOLLOW: 8, CRYSTAL: 9, DOOR: 10, COBBLE: 11, BRIDGE: 12, SHELF: 13, RUG: 14, VOID: 15, CHASM: 16 };
@@ -313,7 +314,8 @@ function road(m, rng, a, b, wd = 3) {
       const nx = x + dx, ny = y + dy; if (nx < 1 || ny < 1 || nx >= w - 1 || ny >= h - 1) continue; const j = ny * w + nx; if (closed[j]) continue;
       const t = m.tiles[j]; let c = ROAD_COST(t); if (c === Infinity && j !== goal && j !== start) continue; if (c === Infinity) c = 1;
       if (dc > 1 && (t === T.WATER || tc === T.WATER)) continue;                      // bridges run straight
-      const ng = g[i] + dc * (c + (c > 0.5 ? wob(nx, ny) * 0.9 : 0)); if (ng < g[j]) { g[j] = ng; from[j] = i; push(ng + Math.hypot(gx - nx, gy - ny) * 0.9, j); }
+      const edgeD = Math.min(nx, ny, w - 1 - nx, h - 1 - ny), nearEnd = Math.hypot(nx - sx, ny - sy) < 9 || Math.hypot(nx - gx, ny - gy) < 9, pen = edgeD < 5 && !nearEnd ? 25 : 0;
+      const ng = g[i] + dc * (c + pen + (c > 0.5 ? wob(nx, ny) * 0.9 : 0)); if (ng < g[j]) { g[j] = ng; from[j] = i; push(ng + Math.hypot(gx - nx, gy - ny) * 0.9, j); }
     }
   }
   const path = []; if (found) for (let i = goal; i !== -1; i = from[i]) path.push(i);
@@ -437,6 +439,7 @@ const LM = {
     blob(m, x, y, 5, T.PATH, rng); for (let i = -3; i <= 3; i++) { set(m, x + i, y - 3, T.ROCK); } for (const [dx, dy] of [[-4, -2], [4, -2], [-4, -1], [4, -1], [-3, -3], [3, -3]]) set(m, x + dx, y + dy, T.ROCK);
     rect(m, x - 2, y - 2, 5, 2, T.ROCK); rect(m, x - 1, y - 2, 3, 2, T.PATH);
     portal(m, x - 1, y - 2, 3, 1, { map: L.to, x: 0, y: 0 }, L.label, { toKey: 'spawn' });
+    m[`mouth_${L.to}`] = { x: x + 0.5, y: y + 2.5 };
     pt(m, 'sign', `dungeonsign${x}`, x + 3, y + 1, { name: L.signName ?? 'Warning Sign', lines: L.lines ?? ['DANGER. Turn back. (Someone has added: "Or bring friends. The loot is good.")'] });
     return { x, y: y + 2 };
   },
@@ -461,39 +464,138 @@ const LM = {
 };
 
 // Spec → outdoor zone.
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════
+// TERRAIN ENGINE v2. Every outdoor region is built the way land is built:
+//   1. an ELEVATION field (warped fractal noise) bent by the region's ARCHETYPE - a coastline, a valley between ridges, a highland massif, a basin with a
+//      lake, an archipelago, a flat marsh, or open meadow - so no two regions share a silhouette;
+//   2. the sea / lakes are the low ground; a priority-flood drains the whole map to the sea and the edges, and the flow it accumulates IS the river
+//      network (tributaries join, rivers widen downstream, depressions fill into lakes);
+//   3. climate paints it: beaches along water, rock on the heights, forest where it is wet (thin at the fringe, dense in the heart, with glades);
+//   4. landmarks are then placed on the best ground near their intended spot, roads route round the terrain, and the archetype adds a set piece of its own
+//      (standing stones on the summit, a ruined islet in the lake, a lighthouse on the coast).
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════
+const smooth01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+function quantile(vals, mask, frac) {                                    // the value that `frac` of the masked cells lie above
+  const a = []; for (let i = 0; i < vals.length; i++) if (!mask || mask[i]) a.push(vals[i]);
+  if (!a.length) return Infinity; a.sort((p, q) => p - q); return a[Math.max(0, Math.min(a.length - 1, Math.floor((1 - frac) * a.length)))];
+}
+const SHAPE_BY_BIOME = { ashen: ['highland', 'basin', 'valley'], ruin: ['meadow', 'valley', 'highland'], sylvan: ['meadow', 'basin', 'valley', 'coast'], dune: ['highland', 'valley', 'meadow'], storm: ['coast', 'archipelago', 'highland'],
+  marsh: ['swamp', 'basin'], bone: ['valley', 'highland'], frost: ['highland', 'valley', 'basin', 'coast'], sky: ['highland', 'archipelago'], void: ['archipelago', 'basin', 'valley'], reef: ['archipelago', 'coast'],
+  gear: ['valley', 'meadow', 'basin'], spore: ['swamp', 'basin', 'meadow'], wyrm: ['highland', 'valley'], star: ['archipelago', 'basin', 'meadow'], kingdom: ['meadow', 'coast', 'valley', 'basin'] };
+const SHAPE_BY_THEME = { swamp: ['swamp', 'basin'], desert: ['highland', 'valley', 'meadow'], snow: ['highland', 'valley', 'coast'], volcano: ['highland', 'basin'], coral: ['archipelago', 'coast'], main: ['meadow', 'valley', 'coast', 'basin', 'highland'] };
+function pickShape(S) {
+  const sides = new Set((S.portals ?? []).map((p) => p.side)), free = ['n', 's', 'e', 'w'].filter((d) => !sides.has(d));
+  const list = S.shape ? [S.shape] : SHAPE_BY_BIOME[S.biome] ?? SHAPE_BY_THEME[S.theme] ?? ['meadow', 'valley', 'highland', 'basin', 'coast'];
+  let shape = list[Math.floor(hh(S.seed, 5, 9) * list.length)];
+  let side = null; if (shape === 'coast') { if (free.length) side = free[Math.floor(hh(S.seed, 6, 9) * free.length)]; else shape = 'basin'; }
+  return { shape, side };
+}
+function waterDistance(m, maxd) {                                         // tiles to the nearest water (4-neighbour BFS), capped
+  const w = m.w, h = m.h, d = new Uint8Array(w * h).fill(255), q = []; for (let i = 0; i < w * h; i++) if (m.tiles[i] === T.WATER) { d[i] = 0; q.push(i); }
+  for (let k = 0; k < q.length; k++) { const i = q[k], x = i % w, y = (i / w) | 0; if (d[i] >= maxd) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const j = ny * w + nx; if (d[j] === 255) { d[j] = d[i] + 1; q.push(j); } } }
+  return d;
+}
+function paintTerrain(S, m) {
+  const { w, h, seed } = S, N = w * h, g = S.ground, { shape, side } = pickShape(S); m.shape = shape;
+  const base = noiseField(w, h, seed + 3, S.fs ?? 18, 4, 9), det = noiseField(w, h, seed + 19, 6, 2, 2), moist0 = noiseField(w, h, seed + 23, 20, 3, 8), tex = noiseField(w, h, seed + 41, 9, 3, 3);
+  const cx = 0.35 + hh(seed, 1, 1) * 0.3, cy = 0.35 + hh(seed, 2, 1) * 0.3, axis = hh(seed, 3, 1) < 0.5 ? 0 : 1, e = new Float32Array(N), interior = new Uint8Array(N);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, nx = x / (w - 1), ny = y / (h - 1); let v = base[i] * 0.78 + det[i] * 0.22;
+    if (shape === 'coast') { const d = side === 'n' ? ny : side === 's' ? 1 - ny : side === 'w' ? nx : 1 - nx; v -= 0.58 * smooth01(1 - d / 0.3); }
+    else if (shape === 'valley') { const t = axis ? Math.abs(nx - 0.5) * 2 : Math.abs(ny - 0.5) * 2; v += 0.52 * Math.pow(t, 1.8) - 0.15; }
+    else if (shape === 'highland') v += 0.56 * Math.exp(-(((nx - cx) / 0.3) ** 2 + ((ny - cy) / 0.32) ** 2)) - 0.06;
+    else if (shape === 'basin') v -= 0.52 * Math.exp(-(((nx - cx) / 0.24) ** 2 + ((ny - cy) / 0.26) ** 2));
+    else if (shape === 'archipelago') v = 0.5 + (v - 0.5) * 1.55;
+    else if (shape === 'swamp') v = 0.5 + (v - 0.5) * 0.4;
+    e[i] = v; interior[i] = Math.min(x, y, w - 1 - x, h - 1 - y) >= 10 ? 1 : 0;
+  }
+  const wb = S.water != null ? 0.02 + (1 - S.water) * 0.32 : 0.015;
+  const waterFrac = { coast: Math.max(0.2, wb * 1.1), valley: wb * 0.6, highland: wb * 0.5, basin: Math.max(0.14, wb), archipelago: Math.max(0.32, wb * 1.5), swamp: Math.max(0.16, wb), meadow: wb }[shape];
+  const sea = quantile(e, interior, 1 - waterFrac), water0 = new Uint8Array(N); for (let i = 0; i < N; i++) if (e[i] < sea) water0[i] = 1;
+  // ── drainage: priority-flood from the sea and the map edge; parents form the drainage tree, accumulated flow is the river network ──
+  const fe = new Float32Array(N), par = new Int32Array(N).fill(-1), seen = new Uint8Array(N), order = [], heap = [];
+  const hpush = (f, i) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+  const hpop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let t = k; if (l < heap.length && heap[l][0] < heap[t][0]) t = l; if (r < heap.length && heap[r][0] < heap[t][0]) t = r; if (t === k) break; [heap[t], heap[k]] = [heap[k], heap[t]]; k = t; } } return top; };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (water0[i] || x === 0 || y === 0 || x === w - 1 || y === h - 1) { seen[i] = 1; fe[i] = e[i]; hpush(e[i], i); } }
+  while (heap.length) {
+    const [f, i] = hpop(); order.push(i); const x = i % w, y = (i / w) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const j = ny * w + nx; if (seen[j]) continue; seen[j] = 1; fe[j] = Math.max(e[j], f + 1e-5); par[j] = i; hpush(fe[j], j); }
+  }
+  const acc = new Float32Array(N); for (let i = 0; i < N; i++) acc[i] = 0.6 + moist0[i] * 0.9;
+  for (let k = order.length - 1; k >= 0; k--) { const i = order[k]; if (par[i] >= 0) acc[par[i]] += acc[i]; }
+  const land = new Uint8Array(N); for (let i = 0; i < N; i++) land[i] = interior[i] && !water0[i] ? 1 : 0;
+  const riverFrac = ({ meadow: 0.012, coast: 0.013, valley: 0.018, highland: 0.008, basin: 0.012, archipelago: 0.004, swamp: 0.014 }[shape]) * (0.75 + hh(seed, 8, 2) * 0.5) * (S.river === false ? 0 : 1);
+  const thr = quantile(acc, land, riverFrac), wet = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    if (water0[i]) { wet[i] = 1; continue; }
+    if (fe[i] - e[i] > 0.045 && interior[i]) wet[i] = 1;                    // a depression: a lake
+    if (riverFrac > 0 && acc[i] > thr && interior[i]) {
+      wet[i] = 1; const x = i % w, y = (i / w) | 0, wid = acc[i] > thr * 7 ? 3 : acc[i] > thr * 2.6 ? 2 : 1;
+      if (wid >= 2) { wet[Math.min(N - 1, i + 1)] = 1; wet[Math.min(N - 1, i + w)] = 1; } if (wid >= 3) { wet[i - 1] = 1; wet[i - w] = 1; wet[Math.min(N - 1, i + w + 1)] = 1; }
+      void x; void y;
+    }
+  }
+  // no puddles: a pond smaller than ~30 tiles that is not part of the sea or a river is dried up
+  { const lab = new Int32Array(N).fill(-1); for (let i = 0; i < N; i++) { if (!wet[i] || lab[i] >= 0) continue; const comp = [i]; lab[i] = i; let touch = false; for (let k = 0; k < comp.length; k++) { const c = comp[k], x = c % w, y = (c / w) | 0; if (x < 12 || y < 12 || x >= w - 12 || y >= h - 12 || water0[c]) touch = true; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const j = ny * w + nx; if (wet[j] && lab[j] < 0) { lab[j] = i; comp.push(j); } } } if (!touch && comp.length < 30) for (const c of comp) wet[c] = 0; } }
+  // ── ground painting ──
+  for (let i = 0; i < N; i++) m.tiles[i] = g;
+  if (S.patch) { const q = quantile(tex, interior, Math.max(0.05, Math.min(0.6, 1 - S.patch[0]))); for (let i = 0; i < N; i++) if (tex[i] > q) m.tiles[i] = S.patch[1]; }
+  const rockFrac = Math.min(0.26, (S.rocks != null ? (1 - S.rocks) * 0.9 : 0.015) * { highland: 1.5, valley: 1.3, swamp: 0.25, archipelago: 0.5, coast: 0.8, basin: 0.8, meadow: 1 }[shape]);
+  const ev = new Float32Array(N); for (let i = 0; i < N; i++) ev[i] = e[i] + (tex[i] - 0.5) * 0.08;
+  const rockMask = new Uint8Array(N); for (let i = 0; i < N; i++) rockMask[i] = land[i] && !wet[i] ? 1 : 0;
+  const qr = quantile(ev, rockMask, rockFrac), rock = new Uint8Array(N); for (let i = 0; i < N; i++) if (rockMask[i] && ev[i] > qr && g !== T.ROCK) rock[i] = 1;
+  for (let i = 0; i < N; i++) if (wet[i]) m.tiles[i] = T.WATER; else if (rock[i]) m.tiles[i] = T.ROCK;
+  // beaches along the water (not in bogs, snow or fungal ground)
+  const wd = waterDistance(m, 3);
+  if (g !== T.SAND && g !== T.ROCK && !['swamp', 'snow', 'fungal'].includes(S.theme)) for (let i = 0; i < N; i++) if (m.tiles[i] !== T.WATER && m.tiles[i] !== T.ROCK && (wd[i] <= 1 || (wd[i] === 2 && tex[i] > 0.5))) m.tiles[i] = T.SAND;
+  // forest: where it is wet - sparse at the fringe, dense in the heart, with glades
+  if (S.trees != null) {
+    const moist = new Float32Array(N); for (let i = 0; i < N; i++) moist[i] = moist0[i] + (wd[i] <= 6 ? (6 - wd[i]) * 0.025 : 0) - Math.max(0, e[i] - 0.62) * 0.4;
+    const tm = new Uint8Array(N); for (let i = 0; i < N; i++) tm[i] = land[i] && m.tiles[i] !== T.WATER && m.tiles[i] !== T.ROCK && wd[i] > 1 ? 1 : 0;
+    const q = quantile(moist, tm, Math.max(0.03, Math.min(0.62, (1 - S.trees) * 1.15))), thin = S.thin ?? 0.12;
+    for (let i = 0; i < N; i++) if (tm[i]) {
+      const d = moist[i] - q; if (d > 0) { if (rng_(seed, i) < Math.min(1, 0.25 + d * 7) * (1 - thin) * (tex[i] > 0.68 ? 0.3 : 1)) m.tiles[i] = T.TREE; }
+      else if (d > -0.04 && rng_(seed, i + 7) < 0.14) m.tiles[i] = T.TREE;
+    }
+  }
+  // the border: a ragged band of trees/rock, thicker in places
+  const edgeT = S.edge ?? T.TREE;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const d = Math.min(x, y, w - 1 - x, h - 1 - y), i = y * w + x; if (d < 3 || (d < 10 && tex[i] > 0.36 + (d - 3) * 0.06 && !(edgeT === T.TREE && rng_(seed, i + 13) < 0.12))) m.tiles[i] = edgeT; }
+  return { shape, side, e, wd, land };
+}
+const rng_ = (seed, i) => hh(i & 0xffff, i >>> 16, seed + 99);
+// footprint of each landmark (w, h) used to find good ground for it
+const FOOT = { village: [34, 24], castle: [48, 40], camp: [15, 13], ruin: [18, 12], tower: [12, 11], shrine: [12, 11], lair: [22, 22], oasis: [20, 20], pier: [16, 20], dungeon: [13, 11], pyramid: [24, 18], citadel: [32, 24], standing: [15, 15], islet: [22, 22] };
+function snapSpot(m, kind, tx, ty, placed, R0) {
+  let r = null; for (const k of [1, 2.2, 4, 9]) { r = snapOnce(m, kind, tx, ty, placed, Math.round(R0 * k)); if (r.sc < 400) break; }   // widen the search while the spot still collides with another landmark
+  return r.at;
+}
+function snapOnce(m, kind, tx, ty, placed, R) {
+  const [fw, fh] = FOOT[kind] ?? [14, 12]; let best = null, bs = 1e9;
+  for (let dy = -R; dy <= R; dy += 3) for (let dx = -R; dx <= R; dx += 3) {
+    const x = clamp(tx + dx, 12, m.w - 13), y = clamp(ty + dy, 10, m.h - 14); let bad = 0, n = 0;
+    for (let j = y - (fh >> 1); j <= y + (fh >> 1); j += 2) for (let i = x - (fw >> 1); i <= x + (fw >> 1); i += 2) { const t = tileAt(m, i, j); n++; bad += t === T.WATER ? 3 : t === T.ROCK ? 2.5 : t === T.TREE ? 0.6 : 0; }
+    let sc = bad / n * 12 + Math.hypot(x - tx, y - ty) * 0.12;
+    for (const p of placed) if (Math.hypot(x - p.x, y - p.y) < p.r + Math.max(fw, fh) * 0.5 + 4) sc += 500;
+    if (sc < bs) { bs = sc; best = [x, y]; }
+  }
+  return { at: best ?? [clamp(tx, 12, m.w - 13), clamp(ty, 10, m.h - 14)], sc: bs };
+}
+// the archetype's own set piece
+LM.standing = function (m, rng, x, y, L) {
+  blob(m, x, y, 7, L.ground ?? T.GRASS, rng); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; deco(m, 'pillar', x + Math.round(Math.cos(a) * 5), y + Math.round(Math.sin(a) * 5)); }
+  pt(m, 'sign', `stones${x}`, x, y + 1, { name: 'The Standing Stones', lines: L.lines ?? ['Eight stones, older than the road and older than the kingdoms that built it. The grass inside the ring never grows long.'] }); pt(m, 'chest', `stoneschest${x}`, x, y - 1, { name: 'Cairn Offering' });
+  m.eliteSpawns.push({ x: x + 3, y: y + 3 }); return { x, y: y + 8 };
+};
+LM.islet = function (m, rng, x, y, L) {
+  blob(m, x, y, 10, T.SAND, rng); return LM.ruin(m, rng, x, y, { w: 11, h: 8, chest: L.chest ?? 'Drowned Reliquary' });
+};
+
 function genOutdoor(S) {
   const { id, name, w, h, theme, seed } = S, m = mk(id, name, w, h, S.ground, theme), rng = new Rng(seed);
   m.eliteSpawns = [];
-  const f1 = noiseField(w, h, seed + 1, S.fs ?? 18, 3, 7), f2 = noiseField(w, h, seed + 7, S.ws ?? 24, 3, 9), f3 = noiseField(w, h, seed + 13, 10, 3, 3);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x; let t = S.ground;
-    if (S.patch && f3[i] > S.patch[0]) t = S.patch[1];
-    if (S.rocks != null && f3[i] > S.rocks) t = T.ROCK;
-    if (S.trees != null && f1[i] > S.trees && !(S.rocks != null && f3[i] > S.rocks)) {
-      // a forest thickens towards its heart: sparse at the fringe, dense inside, with the odd glade
-      const dens = Math.min(1, 0.22 + (f1[i] - S.trees) * 8) * (1 - (S.thin ?? 0.12)) * (f3[i] > 0.66 ? 0.35 : 1);
-      t = rng.chance(dens) ? T.TREE : S.ground;
-    } else if (t === S.ground && S.trees != null && f1[i] > S.trees - 0.05 && rng.chance(0.16)) t = T.TREE;   // lone trees along the fringe
-    if (S.water != null && f2[i] > S.water) t = T.WATER;
-    m.tiles[i] = t;
-  }
-  // a river: the zero-contour of a slow warped noise winds across the map like a real one (and closes into the odd lake); it is as wide as the
-  // noise is flat there, so it narrows and broadens by itself
-  if (S.river === true || (S.river == null && S.ground === T.GRASS && hh(seed, 7, 3) < 0.5)) {
-    const fr = noiseField(w, h, seed + 31, 46, 2, 16), rw = 0.012 + hh(seed, 9, 4) * 0.014;
-    for (let i = 0; i < w * h; i++) if (Math.abs(fr[i] - 0.5) < rw + (f3[i] - 0.5) * 0.02 && m.tiles[i] !== T.ROCK) m.tiles[i] = T.WATER;
-  }
-  // beaches: grass beside water turns to sand
-  if (S.ground !== T.SAND && S.ground !== T.ROCK) {
-    const wet = new Uint8Array(w * h); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (m.tiles[y * w + x] === T.WATER) wet[y * w + x] = 1;
-    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (m.tiles[i] !== S.ground || m.tiles[i] === T.WATER) continue; let n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) n += wet[(y + dy) * w + x + dx]; if (n && f3[i] > 0.3) m.tiles[i] = T.SAND; }
-  }
-  // the border is a ragged band of trees/rock, thicker in places - not a ruled frame
-  const edgeT = S.edge ?? T.TREE;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const d = Math.min(x, y, w - 1 - x, h - 1 - y), i = y * w + x;
-    if (d < 3 || (d < 10 && f3[i] > 0.36 + (d - 3) * 0.06 && !(edgeT === T.TREE && rng.chance(0.12)))) m.tiles[i] = edgeT;
-  }
+  const K = clamp((w * h) / (144 * 104), 0.55, 2.1);                 // regions differ in size now: spawns, nodes and chests scale with the area
+  const TER = paintTerrain(S, m);
   const nodes = [];
   const at = (f, n) => Math.round(f * (n - 1));
   for (const p of S.portals) {                                         // edge exits
@@ -502,10 +604,18 @@ function genOutdoor(S) {
     else if (p.side === 'w') { rx = 0; ry = at(along, h) - 2; rw = 1; rh = 5; ax = 5; ay = ry + 2; } else { rx = w - 1; ry = at(along, h) - 2; rw = 1; rh = 5; ax = w - 6; ay = ry + 2; }
     rect(m, Math.min(rx, ax) - (rw > 1 ? 0 : 0), Math.min(ry, ay), Math.abs(ax - rx) + rw, Math.abs(ay - ry) + rh, T.PATH); rect(m, ax - 3, ay - 3, 7, 7, S.clear ?? T.PATH);
     portal(m, rx, ry, rw, rh, p.to, p.label); nodes.push({ x: ax, y: ay, hub: true });
+    for (let j = -9; j <= 9; j++) for (let i = -10; i <= 10; i++) { const d = (i / 10) ** 2 + (j / 9) ** 2; if (d < 1 + (hh(ax + i, ay + j, 41) - 0.5) * 0.5 && inb(m, ax + i, ay + j) && !SOLIDISH.has(tileAt(m, ax + i, ay + j))) set(m, ax + i, ay + j, tileAt(m, ax + i, ay + j) === T.PATH ? T.PATH : S.ground); }   // an open glade where you arrive
   }
   m.spawn = { x: nodes[0].x + 0.5, y: nodes[0].y + 0.5 };
-  for (const L of S.landmarks) {
-    const x = clamp(Math.round(L.at[0] * w), 12, w - 13), y = clamp(Math.round(L.at[1] * h), 10, h - 14), n = LM[L.t](m, rng, x, y, L); if (n) nodes.push(n);
+  // the archetype's own set piece, on the right ground: standing stones on the summit, a ruined islet in the lake, a lighthouse on the coast
+  const lms = [...S.landmarks], placed = nodes.filter((n) => n.hub).map((n) => ({ x: n.x, y: n.y, r: 12 }));
+  if (TER.shape === 'highland') { let bi = -1, bv = -1; for (let i = 0; i < w * h; i++) { const x = i % w, y = (i / w) | 0; if (TER.land[i] && x > 24 && y > 20 && x < w - 24 && y < h - 24 && TER.e[i] > bv && m.tiles[i] !== T.WATER) { bv = TER.e[i]; bi = i; } } if (bi >= 0) lms.push({ t: 'standing', abs: [bi % w, (bi / w) | 0] }); }
+  if (TER.shape === 'basin') { const q = []; const d = new Int16Array(w * h).fill(-1); for (let i = 0; i < w * h; i++) if (m.tiles[i] !== T.WATER) { d[i] = 0; q.push(i); } for (let k = 0; k < q.length; k++) { const i = q[k], x = i % w, y = (i / w) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const j = ny * w + nx; if (d[j] < 0) { d[j] = d[i] + 1; q.push(j); } } } let bi = -1, bv = 0; for (let i = 0; i < w * h; i++) if (d[i] > bv && (i % w) > 20 && (i % w) < w - 20 && ((i / w) | 0) > 18 && ((i / w) | 0) < h - 22) { bv = d[i]; bi = i; } if (bi >= 0 && bv >= 7) lms.push({ t: 'islet', abs: [bi % w, (bi / w) | 0] }); }
+  if (TER.shape === 'coast') { const c = []; for (let y = 16; y < h - 16; y++) for (let x = 16; x < w - 16; x++) { const i = y * w + x; if (TER.land[i] && TER.wd[i] === 3 && m.tiles[i] !== T.ROCK && m.tiles[i] !== T.TREE) c.push([x, y]); } if (c.length) { const [x, y] = c[Math.floor(rng.range(0, c.length - 0.001))]; lms.push({ t: 'tower', abs: [x, y], name: 'Lighthouse Log', lines: ['The lamp has been lit every night for ninety years. The keeper went out to trim the wick one evening and the light has burned on its own since.'] }); } }
+  const R = Math.round(0.14 * Math.min(w, h));
+  for (const L of lms) {
+    let x, y; if (L.abs) [x, y] = L.abs; else { const tx = clamp(Math.round(L.at[0] * w), 12, w - 13), ty = clamp(Math.round(L.at[1] * h), 10, h - 14); [x, y] = snapSpot(m, L.t, tx, ty, placed, R); }
+    const n = LM[L.t](m, rng, x, y, L.t === 'standing' ? { ...L, ground: S.ground } : L); placed.push({ x, y, r: Math.max(...(FOOT[L.t] ?? [14, 12])) / 2 }); if (n) nodes.push(n);
   }
   // Prim: connect every node to the nearest already-connected one, so everything is reachable.
   const conn = [nodes[0]], rest = nodes.slice(1);
@@ -519,13 +629,13 @@ function genOutdoor(S) {
   const vill = nodes.find((n) => n.village)?.village;
   const keep = [[m.spawn.x, m.spawn.y, 6]]; if (vill) keep.push([vill.x + 15, vill.y + 8, 22]);
   const resNodes = S.nodes ?? {};
-  for (const [type, n] of Object.entries(resNodes)) for (const [x, y] of place(m, rng, n, { gap: 6, avoid: keep })) pt(m, 'node', `${type}${x}_${y}`, x, y, { node: type });
+  for (const [type, n] of Object.entries(resNodes)) for (const [x, y] of place(m, rng, Math.round(n * K), { gap: 6, avoid: keep })) pt(m, 'node', `${type}${x}_${y}`, x, y, { node: type });
   const mobAvoid = [...keep, ...(vill ? [[vill.x + 15, vill.y + 8, 24]] : [])];
   m.mobSpawns = m.mobSpawns.filter((s) => !(vill && s.x > vill.x - 3 && s.x < vill.x + 33 && s.y > vill.y - 5 && s.y < vill.y + 22));
-  for (const [x, y] of place(m, rng, S.mobs ?? 30, { gap: 6, avoid: mobAvoid })) m.mobSpawns.push({ x, y });
-  chests(m, rng, S.chests ?? 6, { gap: 16, avoid: mobAvoid }, S.chestName ?? 'Chest');
-  for (const [kind, n, opts] of S.deco ?? []) decoScatter(m, rng, kind, n, opts ?? {}, { gap: 3, avoid: mobAvoid });
-  for (const [x, y] of place(m, rng, S.waystones ?? 0, { gap: 30, avoid: mobAvoid })) pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' });
+  for (const [x, y] of place(m, rng, Math.round((S.mobs ?? 30) * K), { gap: 6, avoid: mobAvoid })) m.mobSpawns.push({ x, y });
+  chests(m, rng, Math.round((S.chests ?? 6) * Math.pow(K, 0.8)), { gap: 16, avoid: mobAvoid }, S.chestName ?? 'Chest');
+  for (const [kind, n, opts] of S.deco ?? []) decoScatter(m, rng, kind, Math.round(n * K), opts ?? {}, { gap: 3, avoid: mobAvoid });
+  for (const [x, y] of place(m, rng, Math.max(S.waystones ?? 0, K > 1.5 ? 2 : 0), { gap: 30, avoid: mobAvoid })) pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' });
   ensureReach(m, rng);
   return m;
 }
@@ -590,17 +700,32 @@ function genCave(S) {
 // ── DUNGEONS: rooms joined by corridors, dark, with a stairwell down and (on the last floor) a boss ──────────────
 function genDungeon(S) {
   const { id, name, w, h, theme, seed } = S, m = mk(id, name, w, h, T.WALL, theme), rng = new Rng(seed); m.dark = true; m.dungeon = true; m.eliteSpawns = [];
-  const rooms = [];
-  for (let tries = 0; tries < 400 && rooms.length < (S.rooms ?? 9); tries++) {
-    const rw = rng.int(8, 14), rh = rng.int(7, 11), rx = rng.int(3, w - rw - 4), ry = rng.int(3, h - rh - 4);
+  const rooms = [], want = S.rooms ?? 9, big = w * h > 84 * 60 * 1.3;
+  for (let tries = 0; tries < 900 && rooms.length < want; tries++) {
+    const rw = rng.int(8, big ? 17 : 14), rh = rng.int(7, big ? 12 : 11), rx = rng.int(3, w - rw - 4), ry = rng.int(3, h - rh - 4);
     if (rooms.some((r) => rx < r.x + r.w + 3 && rx + rw + 3 > r.x && ry < r.y + r.h + 3 && ry + rh + 3 > r.y)) continue;
-    rooms.push({ x: rx, y: ry, w: rw, h: rh, cx: rx + Math.floor(rw / 2), cy: ry + Math.floor(rh / 2) });
+    rooms.push({ x: rx, y: ry, w: rw, h: rh, cx: rx + Math.floor(rw / 2), cy: ry + Math.floor(rh / 2), shape: 'rect' });
   }
   rooms.sort((a, b) => a.cx - b.cx);
-  for (const r of rooms) { rect(m, r.x, r.y, r.w, r.h, T.FLOOR); }
-  const corridor = (a, b) => { rect(m, Math.min(a.cx, b.cx), a.cy, Math.abs(a.cx - b.cx) + 2, 2, T.FLOOR); rect(m, b.cx, Math.min(a.cy, b.cy), 2, Math.abs(a.cy - b.cy) + 2, T.FLOOR); };
-  for (let i = 0; i < rooms.length - 1; i++) corridor(rooms[i], rooms[i + 1]);
-  for (let i = 0; i < 3; i++) { const a = rooms[rng.int(0, rooms.length - 1)], b = rooms[rng.int(0, rooms.length - 1)]; if (a !== b) corridor(a, b); }
+  // every chamber has its own character: ovals, crosses, chamfered halls and pillared halls instead of identical boxes (the entry and the boss room stay square)
+  const floorT = theme === 'snow' ? T.COBBLE : T.FLOOR;
+  const entry0 = rooms[0], far0 = rooms.slice(1).sort((a, b) => Math.hypot(b.cx - entry0.cx, b.cy - entry0.cy) - Math.hypot(a.cx - entry0.cx, a.cy - entry0.cy))[0];
+  rooms.forEach((r) => { if (r !== entry0 && r !== far0) r.shape = ['rect', 'oval', 'cross', 'chamfer', 'oval', 'hall'][rng.int(0, 5)]; });
+  for (const r of rooms) {
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      const nx = (x - (r.x + (r.w - 1) / 2)) / (r.w / 2), ny = (y - (r.y + (r.h - 1) / 2)) / (r.h / 2), ax = Math.abs(nx), ay = Math.abs(ny);
+      const inside = r.shape === 'oval' ? ax ** 3 + ay ** 3 <= 1.02 : r.shape === 'cross' ? (ax <= 0.42 || ay <= 0.42) : r.shape === 'chamfer' ? ax + ay <= 1.55 : true;
+      if (inside) set(m, x, y, floorT);
+    }
+  }
+  // corridors wind: a Z-shaped dogleg with a random elbow, two or three wide
+  const corridor = (a, b, wd = 2) => {
+    const mx = Math.round(a.cx + (b.cx - a.cx) * rng.range(0.25, 0.75)), my = Math.round(a.cy + (b.cy - a.cy) * rng.range(0.25, 0.75)), horiz = rng.chance(0.5);
+    const seg = (x1, y1, x2, y2) => rect(m, Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1) + wd, Math.abs(y2 - y1) + wd, floorT);
+    if (horiz) { seg(a.cx, a.cy, mx, a.cy); seg(mx, a.cy, mx, b.cy); seg(mx, b.cy, b.cx, b.cy); } else { seg(a.cx, a.cy, a.cx, my); seg(a.cx, my, b.cx, my); seg(b.cx, my, b.cx, b.cy); }
+  };
+  for (let i = 0; i < rooms.length - 1; i++) corridor(rooms[i], rooms[i + 1], rng.chance(0.3) ? 3 : 2);
+  for (let i = 0; i < Math.max(3, Math.round(rooms.length / 3)); i++) { const a = rooms[rng.int(0, rooms.length - 1)], b = rooms[rng.int(0, rooms.length - 1)]; if (a !== b) corridor(a, b); }
   const entry = rooms[0], far = rooms.slice(1).sort((a, b) => Math.hypot(b.cx - entry.cx, b.cy - entry.cy) - Math.hypot(a.cx - entry.cx, a.cy - entry.cy))[0];
   m.spawn = { x: entry.cx + 0.5, y: entry.cy + 1.5 };
   const upTo = S.up.to;
@@ -614,11 +739,28 @@ function genDungeon(S) {
   for (const r of rooms) if (r !== entry) for (let k = 0; k < rng.int(2, 4); k++) { const x = rng.int(r.x + 2, r.x + r.w - 3), y = rng.int(r.y + 2, r.y + r.h - 3); if (!isBlockedTile(m, x, y) && !m.points.some((q) => Math.abs(q.x - x) + Math.abs(q.y - y) < 2)) m.mobSpawns.push({ x, y }); }
   if (S.boss) { const bx = far.cx, by = far.cy; m.bossSpawn = { x: bx, y: by }; m.mobSpawns = m.mobSpawns.filter((q) => !(q.x > far.x - 1 && q.x < far.x + far.w + 1 && q.y > far.y - 1 && q.y < far.y + far.h + 1 && Math.hypot(q.x - bx, q.y - by) < 3)); pt(m, 'chest', 'bosschest', far.x + 1, far.y + far.h - 2, { name: S.bossChest ?? 'Boss Hoard' }); pt(m, 'chest', 'bosschest2', far.x + far.w - 2, far.y + far.h - 2, { name: S.bossChest ?? 'Boss Hoard' }); }
   const mids = rooms.filter((r) => r !== entry && r !== far); for (let i = 0; i < (S.elites ?? 2) && mids.length; i++) { const r = mids.splice(rng.int(0, mids.length - 1), 1)[0]; m.eliteSpawns.push({ x: r.cx, y: r.cy }); }
+  // dressing: pillared halls, a hazard (a pit or a pool) in the heart of some chambers, an altar in the round ones - all clear of the walkable ring - and
+  // treasure alcoves cut into the walls
+  for (const r of rooms) {
+    if (r === entry || r === far) continue;
+    if (r.shape === 'hall') for (let y = r.y + 2; y < r.y + r.h - 2; y += 3) for (let x = r.x + 2; x < r.x + r.w - 2; x += 3) if (!isBlockedTile(m, x, y) && !m.points.some((q) => Math.abs(q.x - x) + Math.abs(q.y - y) < 2)) { deco(m, 'pillar', x, y); if (!everythingReachable(m)) { m.decor.pop(); m.solid[y * m.w + x] = 0; } }
+    else if (r.w >= 10 && r.h >= 9 && rng.chance(0.4)) { const hz = theme === 'volcano' || theme === 'cave' ? T.CHASM : T.WATER; rect(m, r.cx - 1, r.cy - 1, 3, 2, hz); if (!everythingReachable(m)) rect(m, r.cx - 1, r.cy - 1, 3, 2, floorT); }
+    else if (r.shape === 'oval' && rng.chance(0.5)) { deco(m, 'table', r.cx, r.cy, { w: 1, h: 1 }); if (!everythingReachable(m)) { m.decor.pop(); m.solid[r.cy * m.w + r.cx] = 0; } }
+  }
+  for (let k = 0, made = 0; k < 40 && made < Math.max(2, Math.round(rooms.length / 3)); k++) {
+    const r = rooms[rng.int(1, rooms.length - 1)], ax = r.cx + rng.int(-2, 2), ay = r.y - 4; if (r === far || ay < 2 || tileAt(m, ax, r.y) !== floorT) continue;
+    let free = true; for (let y = ay - 1; y <= r.y; y++) for (let x = ax - 2; x <= ax + 2; x++) if (tileAt(m, x, y) !== T.WALL && y < r.y) free = false;
+    if (!free) continue; rect(m, ax - 1, ay, 3, r.y - ay, floorT); pt(m, 'chest', `alcove${ax}_${ay}`, ax, ay, { name: 'Hidden Alcove' }); deco(m, 'lamp', ax - 1, ay); made++;
+  }
   chests(m, rng, S.chests ?? 4, { gap: 10, avoid }, S.chestName ?? 'Dungeon Chest');
   return m;
 }
 const DUN = {};
-const dungeon = (key, name, theme, seed, lvlNote, extra) => { DUN[key] = { kind: 'dun', id: key, name, w: 84, h: 60, theme, seed, ...extra }; };
+// dungeons differ in size too: a cramped tomb, a sprawling mine; boss floors run broader. More chambers for more floor.
+const dungeon = (key, name, theme, seed, lvlNote, extra) => {
+  const r1 = hh(seed, 11, 5), r2 = hh(seed, 12, 5); let w = 64 + Math.floor(r1 * 7) * 8; if (extra?.boss) w += 8; const h = Math.max(48, Math.min(84, Math.round((w * (0.62 + r2 * 0.2)) / 2) * 2));
+  DUN[key] = { kind: 'dun', id: key, name, w, h, theme, seed, ...extra, rooms: Math.max(6, Math.min(18, Math.round((extra?.rooms ?? 9) * (w * h) / (84 * 60)))) };
+};
 // entrances live in the overworld as 'dungeon' landmarks; each dungeon has 2 floors
 dungeon('goblin_warrens_1', 'Goblin Warrens — Upper', 'swamp', 3101, 0, { rooms: 9, elites: 2, deco: [['barrel', 8], ['crates', 8], ['bones', 12, { solid: false }]], chestName: 'Goblin Stash', up: { label: 'Out to Greenmeadow', to: { map: 'greenmeadow', x: 0, y: 0 } }, exitKey: 1, down: { label: 'Down into the Warrens', to: { map: 'goblin_warrens_2' } } });
 dungeon('goblin_warrens_2', 'Goblin Warrens — Throne', 'swamp', 3102, 0, { rooms: 8, elites: 2, boss: true, bossChest: 'Goblin King\'s Hoard', deco: [['barrel', 6], ['bones', 10, { solid: false }]], up: { label: 'Up the stairs', to: { map: 'goblin_warrens_1' }, toKey: 'stairs' } });
@@ -695,7 +837,7 @@ for (const e of EXP_ZONES) {
       ? { rooms: 10, elites: 3, deco: [['pillar', 8], ['bones', 12, { solid: false }], ['crates', 5]], chestName: `${nm.split(' — ')[0]} Chest`, up: { label: `Out to ${EXP_ZONES.find((z) => z.id === zn).name}`, to: { map: zn, x: 0, y: 0 } }, down: { label: 'Down into the Heart', to: { map: `${e.dk}_2` } } }
       : { rooms: 9, elites: 4, boss: true, bossChest: `${nm.split(' — ')[0]} Hoard`, deco: [['pillar', 8], ['bones', 10, { solid: false }]], up: { label: 'Up the stairs', to: { map: `${e.dk}_1` }, toKey: 'stairs' } });
   } else if (e.kind) {
-    Z[e.id] = { kind: e.kind, id: e.id, name: e.name, w: e.w, h: e.h, theme: e.theme, seed: e.seed, ground: TG[e.ground], patch: e.patch ? [e.patch[0], TG[e.patch[1]]] : undefined, edge: e.edge ? TG[e.edge] : undefined, clear: e.clear ? TG[e.clear] : undefined,
+    Z[e.id] = { kind: e.kind, id: e.id, name: e.name, ...(e.kind === 'out' ? regionSize(e) : { w: e.w, h: e.h }), biome: e.biome, role: e.role, theme: e.theme, seed: e.seed, ground: TG[e.ground], patch: e.patch ? [e.patch[0], TG[e.patch[1]]] : undefined, edge: e.edge ? TG[e.edge] : undefined, clear: e.clear ? TG[e.clear] : undefined,
       trees: e.trees, thin: e.thin, water: e.water, rocks: e.rocks, fs: e.fs, fill: e.fill, pool: e.pool, crystal: e.crystal, portals: [], landmarks: e.landmarks, nodes: e.nodes, mobs: e.mobs, elites: e.elites, chests: e.chests, deco: e.deco, waystones: e.waystones };
   }
 }
@@ -709,7 +851,8 @@ for (const f of SPIRE_ZONES) {
 Z.greenmeadow.landmarks.push({ t: 'dungeon', at: [0.92, 0.42], to: 'spire_1', label: 'The Endless Spire (Lv 4+)', signName: 'The Endless Spire', lines: ['THE ENDLESS SPIRE. Nobody has found the top. Each floor is harder than the last, and the stairs only go down. (Lv 4 and up)'] });
 
 // Return coordinates for dungeon entrances: just below the cave mouth that leads in.
-for (const dkey of Object.keys(DUN)) { const S = DUN[dkey]; if (S.up.to.x === 0) { const zone = Z[S.up.to.map], L = zone.landmarks.find((l) => l.to === dkey); S.up.to = { map: S.up.to.map, x: Math.max(12, Math.min(zone.w - 13, Math.round(L.at[0] * zone.w))) + 0.5, y: Math.max(10, Math.min(zone.h - 14, Math.round(L.at[1] * zone.h))) + 2.5 }; } }
+for (const dkey of Object.keys(DUN)) { const S = DUN[dkey]; if (S.up.to.x === 0) { S.up.toKey = `mouth_${dkey}`;   // the region records where its cave mouth ended up (landmarks are placed on the best ground, not at a fixed spot)
+     const zone = Z[S.up.to.map], L = zone.landmarks.find((l) => l.to === dkey); S.up.to = { map: S.up.to.map, x: Math.max(12, Math.min(zone.w - 13, Math.round(L.at[0] * zone.w))) + 0.5, y: Math.max(10, Math.min(zone.h - 14, Math.round(L.at[1] * zone.h))) + 2.5 }; } }
 const approach = (id, side, at) => { const S = Z[id], a = at ?? 0.5; return side === 's' ? { x: Math.round(a * (S.w - 1)) + 0.5, y: S.h - 5.5 } : side === 'n' ? { x: Math.round(a * (S.w - 1)) + 0.5, y: 5.5 } : side === 'w' ? { x: 5.5, y: Math.round(a * (S.h - 1)) + 0.5 } : { x: S.w - 5.5, y: Math.round(a * (S.h - 1)) + 0.5 }; };
 const link = (a, sa, aa, b, sb, ab, la, lb) => { Z[a].portals.push({ side: sa, at: aa, label: la, to: { map: b, ...approach(b, sb, ab) } }); Z[b].portals.push({ side: sb, at: ab, label: lb, to: { map: a, ...approach(a, sa, aa) } }); };
 // The first portal of each zone is its spawn ("arrival") point.

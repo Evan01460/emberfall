@@ -170,6 +170,8 @@ for (const c of Object.values(CLASSES)) for (const [id, l] of c.skills) {
   sk.src ??= 'level'; sk.cls = [...new Set([...(sk.cls ?? []), c.id])]; (sk.lv ??= {})[c.id] = l;
 }
 for (const sk of Object.values(SKILLS)) { sk.cls ??= []; sk.src ??= 'level'; sk.id ??= ''; }
+import { applyTune } from './skilltune.js';
+applyTune(SKILLS);                                 // the balance table: see skilltune.js and tools/skillbalance.mjs
 // Skill Tomes: bound items that teach a skill (class-restricted at use time).
 export const TOMES = Object.values(SKILLS).filter((x) => x.src === 'tome').map((x) => x.id);
 

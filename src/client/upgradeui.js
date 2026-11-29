@@ -13,6 +13,8 @@ import { createRuneScene, createPolishScene, createRevealScene } from './upgrade
 import { heatStart, heatStep, heatBand, markerPos, strikeScore, QUENCH, gearName } from '../rules.js';
 import { upMult, baseChance, finalChance, QUICK_SCORE, upColor, MAX_UP, upLevel } from '../upgrade.js';
 import { sfx } from './sfx.js';
+import { IMBUE_STATS, imbueText } from '../imbue.js';
+import { flatScale } from '../gearscale.js';
 
 const send = (m) => G.net.send(m);
 const pct = (v) => `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`;
@@ -55,6 +57,16 @@ export function openUpgradeStation(preUid = null) {
       h('div', { class: 'updetail' }, !g ? h('div', { class: 'dim', style: { padding: '30px 10px', textAlign: 'center' } }, h('p', {}, 'Pick a piece on the left.'), h('p', {}, 'Each step makes it stronger — and is harder than the last. Only Blacksmiths can do the work; others ask one (Character → Trading).')) : detail(g, info, me)));
   }, { wide: true, icon: 'forge', onClose: () => { G.upInfoCb = null; } });
 }
+// the Blacksmith's imbues: extra stats added to the piece (src/imbue.js)
+const MODE_TEXT = { random: 'Your skill is still young: the metal chooses the stat.', pick3: 'Choose one of the three stats this piece offers.', any: 'A master smith: choose any stat that suits the piece.' };
+function imbuePanel(g, info) {
+  const im = info.imbue; if (!im || !info.smith) return null; const k = flatScale(g.id);
+  const used = im.used.map((b) => h('span', { class: 'tag g' }, imbueText(b, k)));
+  const next = im.options?.length ? h('div', {}, h('div', { class: 'dim', style: { fontSize: '12px', margin: '4px 0' } }, MODE_TEXT[im.mode]), matRow(im.cost ?? []),
+    h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '4px 0' } }, im.options.map((o) => h('button', { class: 'btn small gold', title: `${IMBUE_STATS[o.s].name}: costs ${im.fee}g and the materials above`, disabled: (im.cost ?? []).some((c) => c.have < c.n), onclick: () => send({ t: 'imbue', uid: g.uid, stat: o.s }) }, `+ ${imbueText({ s: o.s, v: o.v }, k)}`))), h('div', { class: 'dim', style: { fontSize: '11px' } }, `Work fee ${fmt(im.fee)}g`))
+    : h('div', { class: 'dim', style: { fontSize: '12px', margin: '4px 0' } }, im.slots >= im.max ? 'Fully imbued.' : im.used.length >= im.slots ? `The next imbue slot opens when the piece is tempered to +${(im.used.length + 1 - (ITEMS[g.id]?.unique ? 1 : 0)) * 5}.` : 'No stat suits the next slot.');
+  return h('div', { class: 'card', style: { margin: '8px 0', padding: '8px 12px' } }, h('b', {}, `Imbues ${im.used.length} / ${im.slots}`), h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '4px 0' } }, used.length ? used : [h('span', { class: 'dim', style: { fontSize: '12px' } }, 'none yet')]), next);
+}
 function detail(g, info, me) {
   if (!info || info.uid !== g.uid) return h('p', { class: 'dim' }, 'Reading the metal…');
   const L = info.up, smith = !!info.smith, short = info.mats.some((m) => m.have < m.n), lowLvl = info.myLvl < info.needLvl;
@@ -65,6 +77,7 @@ function detail(g, info, me) {
     h('div', { class: 'dim', style: { fontSize: '12px', margin: '8px 0 2px' } }, 'Materials for this step'), matRow(info.mats), chanceBar(info.chance, info.bonus, L),
     h('p', { class: 'dim', style: { fontSize: '12px', margin: '6px 0' } }, failNote(info)),
     critNote(info.crit),
+    imbuePanel(g, info),
     h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, h('span', { class: `tag ${lowLvl ? 'r' : 'g'}` }, `smith level ${info.needLvl}${lowLvl ? ` (you are ${info.myLvl})` : ' ✓'}`), h('span', { class: 'tag' }, 'stand at a forge')),
     !smith ? h('div', { class: 'card hl', style: { margin: '8px 0' } }, h('b', {}, 'Only a Blacksmith can upgrade gear.'), h('p', { class: 'dim', style: { fontSize: '12px', margin: '4px 0' } }, `Ask one: give them the piece, the materials above and a fee (suggested ${fmt(info.fee)}g). It is all held safely until the work is done.`), h('button', { class: 'btn small gold', onclick: () => { closeWindow('upstation'); G.openUpgradeReq?.(g.uid); } }, 'Ask a Blacksmith')) : null,
     smith ? h('div', { class: 'row', style: { marginTop: '10px', gap: '8px', flexWrap: 'wrap' } },

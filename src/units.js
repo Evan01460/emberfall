@@ -4,8 +4,11 @@ import { clamp } from './rng.js';
 import { modsOf, statusOf } from './loadout.js';
 import { sumGearFx } from './custom.js';
 import { flatScale } from './gearscale.js';
+import { UX } from './uniques.js';
+import { IMBUE_STATS } from './imbue.js';
 import { upMult } from './upgrade.js';
 import { SLOTS } from './gearsets.js';
+import { GOLD_RATE } from './economy.js';
 
 export { MAX_LEVEL, HP_SCALE };
 // Beyond level 30 each level takes progressively longer, so the road to 100 is a real journey.
@@ -16,7 +19,7 @@ export const xpForLevel = (lvl) => Math.round(40 * Math.pow(lvl, 1.55) * (lvl > 
 // pays on average (measured from the monster table); every combat reward is scaled by xpSlow(), which is "the XP that level needs" divided by
 // "kills we want" x "what a kill pays".
 const KILL_XP = [[1, 22], [5, 59], [9, 190], [16, 700], [25, 1985], [34, 3597], [40, 4604], [46, 6137], [55, 8439], [67, 11595], [75, 14722], [84, 18610], [92, 21705], [100, 25152]];
-const KILLS = [[1, 4.1], [30, 18.4], [50, 49.3], [75, 158.5], [88, 434], [100, 1137]];
+const KILLS = [[1, 5.5], [30, 25.8], [50, 69], [75, 222], [88, 608], [100, 1592]].map(([l, k]) => [l, k]);   // 1.4x the first curve: ~380 kills to 30, ~1,250 to 50, ~4,400 to 75, ~21,000 to 100
 const lerpLog = (T, lvl) => { const L = Math.max(1, Math.min(100, lvl)); let i = 1; while (i < T.length - 1 && T[i][0] < L) i++; const [l0, x0] = T[i - 1], [l1, x1] = T[i]; return Math.exp(Math.log(x0) + (Math.log(x1) - Math.log(x0)) * (L - l0) / (l1 - l0)); };
 export const killXpAt = (lvl) => lerpLog(KILL_XP, lvl);
 export const killsPerLevel = (lvl) => lerpLog(KILLS, lvl);
@@ -33,6 +36,8 @@ export function gearBonuses(gearList, classId = null) {
     b.mp += (it.mp ?? 0) * m * f; b.spd += Math.floor((it.spd ?? 0) * m);
     if (it.wtype) b.wtype = it.wtype;
     const fk = flatScale(g.id); sumGearFx(g.fx, b, fk); sumGearFx(g.ench, b, fk);
+    if (g.imb) for (const x of g.imb) { const d = IMBUE_STATS[x.s]; if (d) b[x.s] = (b[x.s] ?? 0) + x.v * (d.flat ? fk : 1); }   // a Blacksmith's imbues
+    if (it.ux) for (const x of it.ux) { const d = UX[x]; if (d) for (const [k, v] of Object.entries(d.mods)) b[k] = (b[k] ?? 0) + v * (k === 'atk' || k === 'def' || k === 'hp' || k === 'mp' ? fk : 1); }   // a unique's built-in effects
     const af = g.affix && AFFIXES.find((a) => a.id === g.affix);
     if (af) { b.dmg += af.dmg ?? 0; b.mp += (af.mp ?? 0) * fk; b.power += af.power ?? 0; b.def += (af.def ?? 0) * fk; b.hp += (af.hp ?? 0) * fk; }
   }
@@ -86,8 +91,12 @@ export function computeRewards(enemies, playerLevel, rng) {
   let xp = 0, gold = 0; const drops = {}; let pages = 0, ichor = 0, shades = 0;
   for (const e of enemies) {
     const d = ENEMIES[e.key], over = playerLevel - e.level;
-    xp += Math.round(d.xp * (1 + 0.12 * (e.level - 1)) * Math.max(0.25, 1 - 0.12 * Math.max(0, over)) * xpSlow(e.level));
-    gold += rng.int(d.gold[0], d.gold[1]) + e.level * 2;
+    let x = d.xp * (1 + 0.12 * (e.level - 1)) * Math.max(0.25, 1 - 0.12 * Math.max(0, over)) * xpSlow(e.level);
+    // elites and bosses pay a LITTLE more than an ordinary monster of their level - never the 10-20x their stat block used to give, which let people
+    // farm a lair boss for levels (an elite is worth ~2 kills, a boss ~4; they respawn in minutes)
+    if (e.boss || e.elite) x = Math.min(x, killXpAt(e.level) * xpSlow(e.level) * (e.boss ? 4 : 2));
+    xp += Math.round(x);
+    gold += Math.max(1, Math.round((rng.int(d.gold[0], d.gold[1]) + e.level * 2) * GOLD_RATE));
     for (const [id, p, a, b] of d.drops) if (rng.chance(p)) drops[id] = (drops[id] ?? 0) + rng.int(a, b);
     if (d.torn && rng.chance(d.torn)) { drops.torn_page = (drops.torn_page ?? 0) + 1; pages++; }
     if (d.ichor && rng.chance(d.ichor)) { drops.hollow_ichor = (drops.hollow_ichor ?? 0) + 1; ichor++; }

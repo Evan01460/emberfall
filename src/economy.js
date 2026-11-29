@@ -10,6 +10,9 @@ import { ITEMS, qualityPriceMult } from './data.js';
 import { clamp } from './rng.js';
 
 export const TRADE_ITEMS = Object.keys(ITEMS).filter((k) => ITEMS[k].k !== 'quest');
+// Income is deliberately scarce: monster/chest/dungeon gilt is scaled by GOLD_RATE, shop (town ware) gear costs WARE_MARKUP x its base value,
+// and a shopkeeper pays only GEAR_BUYBACK of an item's value for gear you sell. Good gear should be earned (drops, forging) far more often than bought.
+export const GOLD_RATE = 0.3, WARE_MARKUP = 3, GEAR_BUYBACK = 0.2;
 export const VENDOR_STOCK = ['iron_ore', 'coal', 'hide', 'herb', 'ink', 'parchment'];
 const BOTS = ['Kessa the Hauler', 'Old Brannoch', 'Vey & Daughters', 'Pale Tamsin', 'Gorrick Ironhand', 'Mother Ashlee', 'Dunmore', 'The Quiet Cart', 'Lio of the Lanterns', 'Harrow Wick'];
 const MERCHANT_BOTS = ['Silvertongue Imre', 'Quill & Co.', 'Madam Ocher'];
@@ -69,7 +72,7 @@ export function vendorSellPrice(itemId) { return VENDOR_STOCK.includes(itemId) ?
 export function vendorBuyPrice(itemId, q) {
   const it = ITEMS[itemId];
   if (it.k === 'quest') return Math.round(it.v * 0.5);
-  return Math.max(1, Math.round(it.v * 0.4 * (it.k === 'gear' ? qualityPriceMult(q ?? 0.5) / qualityPriceMult(0.5) : 1)));
+  return Math.max(1, Math.round(it.v * (it.k === 'gear' ? GEAR_BUYBACK : 0.4) * (it.k === 'gear' ? qualityPriceMult(q ?? 0.5) / qualityPriceMult(0.5) : 1)));
 }
 
 export function listingsFor(m, itemId) {

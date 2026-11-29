@@ -15,8 +15,8 @@
 // changes how everything looks. Hazards always leave somewhere safe to stand, and they use the same damage formula as ordinary monster
 // attacks, so gear and defence work the same against them.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-import { ENEMIES } from '../data.js';
-import { dist } from '../world.js';
+import { ENEMIES, ZONES } from '../data.js';
+import { dist, getMap, blockedAt } from '../world.js';
 import { mobHit } from '../units.js';
 
 const MOB_DMG = 1.3, TAU = Math.PI * 2;
@@ -44,14 +44,23 @@ const NAMES = {
   wheel: ['Wheel of', 'Keep moving - roll through a beam if you must'], rings: ['Shockwaves of', 'Roll through each ring'], nova: ['Nova of', 'Stay out of the ring - then step in'], orbs: ['Orbs of', 'Dodge the orbs when they fly'],
   lanes: ['Lanes of', 'Step out of the lines'], spots: ['Sanctuary of', 'Run into a lit circle'], rain: ['Rain of', 'Keep moving - some are aimed at you'], blades: ['Blink and cut:', 'Move out of each cut'], grid: ['Floor of', 'Stand on a safe tile'],
   closing: ['Closing', 'Stay inside the circle'], walls: ['Walls of', 'Find the gap or roll through'],
+  brood: ['Brood of', 'Kill the spawn before they swarm you'], charge: ['Charge of', 'Step out of the line - it runs you down'], molten: ['Pools of', 'Do not stand in the glowing pools'],
 };
 const EL_NAME = { fire: 'Fire', ice: 'Frost', void: 'the Void', storm: 'Storm', earth: 'Stone', poison: 'Blight', holy: 'Light' };
 
+// Every lair and dungeon boss has a signature MECHANIC (see LAIR_BOSSES in culture.js): its own ordered list of patterns, led by what it is known for, so
+// two bosses of one element no longer fight alike. `brood` calls its spawn, `charge` runs you down, `molten` leaves burning pools, and so on.
+export const MECH = {
+  brood: ['brood', 'rain', 'nova', 'rings'], molten: ['molten', 'rain', 'lanes', 'nova'], pillars: ['spots', 'rings', 'walls', 'nova'], meteor: ['rain', 'lanes', 'blades', 'rain'], charge: ['charge', 'rings', 'walls', 'grid'],
+  blizzard: ['closing', 'walls', 'orbs', 'grid'], freeze: ['grid', 'spots', 'orbs', 'closing'], tides: ['walls', 'rings', 'closing', 'rain'], poison: ['molten', 'closing', 'orbs', 'spots'], orbs: ['orbs', 'wheel', 'lanes', 'rings'],
+  sinkholes: ['spots', 'rain', 'grid', 'rings'], clones: ['blades', 'lanes', 'orbs', 'wheel'], lightning: ['lanes', 'grid', 'rain', 'wheel'], darkness: ['closing', 'spots', 'orbs', 'blades'], beams: ['wheel', 'lanes', 'spots', 'walls'],
+};
 // Per-boss plan: its element, difficulty (0..1 from its level) and the patterns it knows. Deterministic from its key.
 export function planFor(key, level) {
   const info = ENEMIES[key] ?? {}, el = info.el ?? elementOf(info.color), d = clamp((level - 1) / 99, 0, 1), fav = FAVOUR[el], h = hash(key), start = h % 2;
   const n = level < 12 ? 2 : level < 30 ? 3 : level < 55 ? 4 : 5, pats = []; for (let i = 0; pats.length < n && i < fav.length * 2; i++) { const p = fav[(start + i) % fav.length]; if (!pats.includes(p)) pats.push(p); }
-  return { el, d, pats, phase: 1, next: 0, busy: 0, last: null, said: false };
+  if (info.mech && MECH[info.mech]) { pats.length = 0; for (const p of MECH[info.mech]) if (!pats.includes(p)) pats.push(p); }   // a boss with a signature mechanic fights its own way
+  return { el, d, pats, phase: 1, next: 0, busy: 0, last: null, said: false, mech: info.mech ?? null };
 }
 
 // ─── geometry ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -134,6 +143,25 @@ export const PATTERNS = {
     for (let i = 0; i < n; i++) { const dir = a + (i % 2) * Math.PI, ox = c.mob.x - Math.cos(dir) * 13, oy = c.mob.y - Math.sin(dir) * 13; c.add({ k: 'wall', x: ox, y: oy, a: dir, span: 24, w: 1.0, gapAt: (c.rng() - 0.5) * 10, gapW: 4.2 - 0.6 * c.d, speed: 6.2 + 1.5 * c.d, warn: warn + i * 1800, act: 4600, pow: 22 }); }
     c.busy(warn + n * 1800 + 2000);
   },
+  // the signature mechanics (MECH): the boss calls its spawn, runs you down, or leaves hazards that stay
+  brood(c) {
+    const mob = c.mob, map = mob.map, base = String(mob.key).replace(/_b$/, ''), key = ENEMIES[`${base}_m0`] ? `${base}_m0` : null; if (!key) { c.add({ k: 'circle', x: mob.x, y: mob.y, r: 5, warn: 1200, act: 300, pow: 20 }); c.busy(2200); return; }
+    const alive = c.srv.mobs.filter((x) => x.bossAdd === mob.id && !x.deadUntil && x.hp > 0).length, n = Math.min(2 + c.ph, 5 - alive);
+    for (let i = 0; i < n; i++) { const a = (i / Math.max(1, n)) * TAU + c.rng(), x = mob.x + Math.cos(a) * 3.2, y = mob.y + Math.sin(a) * 3.2; if (blockedAt(getMap(map), x, y)) continue;
+      const add = c.srv.newMob(map, ZONES[map], x, y, false, false, { forceKey: key, forceLevel: Math.max(1, mob.level - 1), temp: true }); add.bossAdd = mob.id; c.srv.mobs.push(add); add.target = c.players[0]?.id ?? null; }
+    c.add({ k: 'circle', x: mob.x, y: mob.y, r: 3, warn: 600, act: 200, pow: 0, tell: true }); c.busy(5200);
+  },
+  charge(c) {
+    const tgt = c.aim(); if (!tgt) return; const mob = c.mob, a = ang(mob.x, mob.y, tgt.x, tgt.y), warn = warnMs(c, 1300), len = 15, ex = mob.x + Math.cos(a) * len, ey = mob.y + Math.sin(a) * len;
+    c.add({ k: 'line', x: mob.x, y: mob.y, a, len, w: 2.4, warn, act: 220, pow: 30 }); c.after(warn, () => { if (!blockedAt(getMap(mob.map), ex, ey)) c.teleport(ex, ey); });
+    if (c.ph >= 2) { const tgt2 = c.aim(), a2 = ang(ex, ey, tgt2?.x ?? mob.x, tgt2?.y ?? mob.y); c.add({ k: 'line', x: ex, y: ey, a: a2, len, w: 2.4, warn: warn + 1100, act: 220, pow: 30, delay: 0 }); }
+    c.busy(warn + (c.ph >= 2 ? 2600 : 1600));
+  },
+  molten(c) {
+    const pl = c.players.length ? c.players : [c.mob], n = 3 + c.ph, over = warnMs(c, 1200);
+    for (let i = 0; i < n; i++) { const t = pl[i % pl.length], a = c.rng() * TAU, d = c.rng() * 3; c.add({ k: 'circle', x: t.x + Math.cos(a) * d, y: t.y + Math.sin(a) * d, r: 2.1 + c.rng() * 0.6, warn: over + i * 350, act: 8500, tick: 650, pow: 8 }); }
+    c.busy(over + 3200);
+  },
   closing(c) {
     const warn = warnMs(c, 1700); c.add({ k: 'closing', x: c.mob.x, y: c.mob.y, r: 13, r1: 4.6, warn, act: 6800, pow: 8, tick: 420 }); c.busy(warn + 6800);
   },
@@ -149,13 +177,13 @@ export const bossMethods = {
     if (hz.k === 'orb') hz.go = hz.a;     // re-aimed at its target until it is let go
     this.haz.push(hz); return hz;
   },
-  clearHazards(mobId) { if (this.haz) this.haz = this.haz.filter((h) => h.owner !== mobId); },
+  clearHazards(mobId) { if (this.haz) this.haz = this.haz.filter((h) => h.owner !== mobId); this.mobs = this.mobs.filter((m) => m.bossAdd !== mobId); },   // and its spawn die with it
 
   // cast one pattern for `mob`
   castPattern(mob, plan, name, nw) {
     const players = [...this.sessions.values()].filter((S) => S.map === mob.map && !S.dead && dist(S.x, S.y, mob.x, mob.y) < 40), srv = this;
     const c = {
-      mob, d: plan.d, ph: plan.phase, el: plan.el, nw, players, rng: Math.random,
+      mob, d: plan.d, ph: plan.phase, el: plan.el, nw, players, rng: Math.random, srv,
       add: (b) => srv.addHazard(mob, b, plan), after: (ms, fn) => srv.timers.push({ at: nw + ms, fn: () => { if (!mob.deadUntil && mob.hp > 0) fn(); } }),
       aim: () => (players.length ? players[Math.floor(c.rng() * players.length)] : null), busy: (ms) => { plan.busy = Math.max(plan.busy, nw + ms); },
       teleport: (x, y) => { this.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x: mob.x, y: mob.y }); mob.x = x; mob.y = y; this.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x, y }); },

@@ -6,11 +6,13 @@
 // when every boss of a wing is dead the survivors are rewarded, healed and carried to the next wing. A raider who dies is returned to
 // town (as everywhere in Emberfall); when nobody is left standing the raid resets and has to be started again.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+import { GOLD_RATE } from '../economy.js';
 import { RAIDS } from '../raids.js';
 import { ENEMIES, ZONES, ITEMS, AFFIXES, TOMES, tierOf, fitsOf } from '../data.js';
 import { eligibleTomes } from '../loadout.js';
 import { GEAR_FX } from '../custom.js';
 import { xpForLevel, xpSlow } from '../units.js';
+import { UNIQUE_DROPS } from '../uniques.js';
 import { getMap, dist } from '../world.js';
 import * as R from '../rules.js';
 
@@ -45,7 +47,7 @@ export const raidMethods = {
   startWing(run, idx, crew) {
     const R0 = run.raid, W = R0.wings[idx], arena = W.id, nw = this.now();
     this.mobs = this.mobs.filter((x) => !(x.map === arena && x.temp));
-    Object.assign(run, { wing: idx, wingStart: nw, intermission: false, bossIds: [], triggered: new Set(), spawners: [], meteorSpecs: [], pending: [], twinEnraged: false, softEnraged: false, shieldOn: false, shielded: false });
+    Object.assign(run, { wing: idx, wingStart: nw, intermission: false, bossIds: [], triggered: new Set(), spawners: [], meteorSpecs: [], soakSpecs: [], castSpecs: [], cast: null, pending: [], twinEnraged: false, softEnraged: false, shieldOn: false, shielded: false });
     const n = W.bosses.length, bs = getMap(arena).bossSpawn;
     W.bosses.forEach((b, i) => {
       const x = bs.x + (i - (n - 1) / 2) * 9, y = bs.y, mob = this.newMob(arena, ZONES[arena], x, y, true, false, { forceKey: b.key, forceLevel: W.lvl, temp: true, raidBoss: true });
@@ -92,6 +94,8 @@ export const raidMethods = {
         if (p.adds) run.spawners.push({ ...p.adds, next: nw + 1500, boss: b.id });
         if (p.meteors) run.meteorSpecs.push({ ...p.meteors, next: nw + 2500 });
         if (p.shield) run.shieldOn = true;
+        if (p.soak) run.soakSpecs.push({ ...p.soak, next: nw + 2500 });
+        if (p.interrupt) run.castSpecs.push({ ...p.interrupt, next: nw + 4000, boss: b.id });
       });
     }
     // adds
@@ -104,13 +108,20 @@ export const raidMethods = {
     if (run.shieldOn) { const now2 = this.mobs.some((x) => x.map === arena && x.raidAdd && !x.deadUntil && x.hp > 0); for (const b of live) b.immune = now2; if (now2 !== run.shielded) { run.shielded = now2; this.raidSay(alive, now2 ? 'SHIELDED' : 'THE SHIELD FALLS', now2 ? 'Kill the servants — the boss takes almost no damage.' : 'It is exposed. Burn it down!'); } }
     // meteors: a red ring where a raider stands, detonating 1.5 s later
     for (const mt of run.meteorSpecs) if (nw >= mt.next && alive.length) { mt.next = nw + mt.every; const n = Math.min(alive.length, 1 + Math.floor(alive.length / 3)); for (let i = 0; i < n; i++) { const t = alive[Math.floor(Math.random() * alive.length)]; run.pending.push({ at: nw + 1500, x: t.x, y: t.y, r: mt.radius, pct: mt.pct }); this.emit(arena, { t: 'aura', x: t.x, y: t.y, r: mt.radius, c: 'rage' }); } }
-    run.pending = run.pending.filter((mt) => { if (nw < mt.at) return true; this.emit(arena, { t: 'boom', x: mt.x, y: mt.y, r: mt.r, ty: 'blunt', who: 'm0', g: 'flame' }); for (const o of alive) if (!o.dead && dist(o.x, o.y, mt.x, mt.y) < mt.r + 0.4) this.hurtPlayer(o, Math.round(o.rt.maxHp * mt.pct), { hpUnits: true }); return false; });
+    // soak: a huge ring under a raider, 2.2 s later: its damage is SHARED by everyone inside it
+    for (const sk of run.soakSpecs) if (nw >= sk.next && alive.length) { sk.next = nw + sk.every; const t = alive[Math.floor(Math.random() * alive.length)]; run.pending.push({ at: nw + 2200, x: t.x, y: t.y, r: sk.r, pct: sk.pct, soak: true }); this.emit(arena, { t: 'aura', x: t.x, y: t.y, r: sk.r, c: 'rage' }); this.raidSay(alive, 'STACK', 'A ring lands under a raider - stand in it together.'); }
+    // interrupt: a long cast - stunning the boss stops it, otherwise the whole raid pays
+    if (run.cast) { const c = run.cast, bb = this.mobs.find((x) => x.id === c.boss);
+      if (!bb || bb.deadUntil || bb.hp <= 0) run.cast = null; else if (bb.stunUntil > nw) { this.raidSay(alive, 'INTERRUPTED', `${c.name} is broken.`); run.cast = null; }
+      else if (nw >= c.until) { this.raidSay(alive, c.name.toUpperCase(), 'It lands.'); this.emit(arena, { t: 'boom', x: bb.x, y: bb.y, r: 14, ty: 'blunt', who: 'm0', g: 'flame' }); for (const o of alive) if (!o.dead) this.hurtPlayer(o, Math.round(o.rt.maxHp * c.pct), { hpUnits: true }); run.cast = null; } }
+    else for (const cs of run.castSpecs) if (nw >= cs.next) { const bb = this.mobs.find((x) => x.id === cs.boss && !x.deadUntil && x.hp > 0); cs.next = nw + cs.every; if (!bb) continue; run.cast = { name: cs.name, until: nw + cs.ms, pct: cs.pct, boss: bb.id }; this.raidSay(alive, `CASTING: ${cs.name.toUpperCase()}`, 'STUN THE BOSS before the cast ends!'); this.emit(arena, { t: 'aura', x: bb.x, y: bb.y, r: 3, c: 'rage' }); break; }
+    run.pending = run.pending.filter((mt) => { if (nw < mt.at) return true; this.emit(arena, { t: 'boom', x: mt.x, y: mt.y, r: mt.r, ty: 'blunt', who: 'm0', g: 'flame' }); { const inside = alive.filter((o) => !o.dead && dist(o.x, o.y, mt.x, mt.y) < mt.r + 0.4); for (const o of inside) this.hurtPlayer(o, Math.round(o.rt.maxHp * mt.pct / (mt.soak ? inside.length : 1)), { hpUnits: true }); } return false; });
   },
 
   // rewards: gilt, XP, usually a piece of raid-forged gear with a powerful effect, sometimes a tome or starmetal
   raidLoot2(S, run, idx, final) {
     const R0 = run.raid, P = S.P, got = [], L = R0.lootLevel, mult = final ? 2.4 : 1 + idx * 0.25;
-    const gilt = Math.round(L * 40 * mult); P.gilt += gilt; got.push(`${gilt}g`);
+    const gilt = Math.round(L * 40 * mult * GOLD_RATE * 1.5); P.gilt += gilt; got.push(`${gilt}g`);
     const xp = Math.round(xpForLevel(Math.max(1, Math.min(P.level, L))) * xpSlow(Math.min(P.level, L)) * 0.12 * mult); if (xp > 0) { const ups = R.gainXp(P, xp); if (ups.length) this.toast(S, `* Level ${ups.at(-1)}!`, 'good'); }
     if (final || this.rng.chance(0.5)) {
       const tiers = final ? R0.tier.slice(-2) : R0.tier;
@@ -120,6 +131,7 @@ export const raidMethods = {
         const g = R.addGear(P, { id: gearId, q: this.rng.range(final ? 0.88 : 0.8, 0.99), affix: this.rng.pick(AFFIXES).id, fx: ok.length ? [{ id: this.rng.pick(ok), k: final ? 1.25 : 1.12 }] : [], cname: `${R0.short.replace(/^the /i, '')}-forged ${ITEMS[gearId].n}` }); got.push(R.gearName(g));
       }
     }
+    for (const b of R0.wings[idx].bosses) for (const d of UNIQUE_DROPS[b.key] ?? []) if (d.rarity === 'raid' && this.rng.chance(final ? 0.7 : 0.38) && !P.gear.some((g) => g.id === d.id)) { R.addGear(P, { id: d.id, q: ITEMS[d.id].q0 ?? 0.97 }); got.push(`UNIQUE: ${ITEMS[d.id].n}`); this.toast(S, `* RAID UNIQUE: ${ITEMS[d.id].n}!`, 'secret'); }
     if (this.rng.chance(final ? 0.9 : 0.35)) { R.addItem(P, 'starmetal', 1); got.push('Starmetal Shard'); }
     const tm = eligibleTomes(P, TOMES).filter((id) => !R.count(P, `tome_${id}`)); if (tm.length && this.rng.chance(final ? 0.8 : 0.3)) { const id = this.rng.pick(tm); R.addItem(P, `tome_${id}`, 1); got.push(ITEMS[`tome_${id}`].n); }
     P.stats.raidBosses = (P.stats.raidBosses ?? 0) + 1;

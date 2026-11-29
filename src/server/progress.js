@@ -2,13 +2,15 @@
 // PROGRESSION — skills & loadouts, Ascension, hidden quests, and the mythic-class registry.
 // Mixed into GameServer. Everything here is authoritative; clients only ask.
 // ─────────────────────────────────────────────────────────────────────────────
-import { SKILLS, MYTHICS, ITEMS, CLASSES, ZONES } from '../data.js';
+import { SKILLS, MYTHICS, ITEMS, CLASSES, ZONES, TOMES } from '../data.js';
 import { getMap, isNight, dist, blockedAt } from '../world.js';
 import { QUESTS, stepIndex, questDone, eligible, isDawn } from '../quests.js';
 import * as L from '../loadout.js';
 import * as R from '../rules.js';
 import { advTier, advName } from '../advskills.js';
 import { xpSlow } from '../units.js';
+import { GOLD_RATE } from '../economy.js';
+import { MILESTONE_LEVELS, milestoneReward } from '../milestones.js';
 
 const MYTHIC_BLURB = {
   apostle: 'Roots wake in the ground beneath your feet. The World Tree has chosen you.',
@@ -66,6 +68,13 @@ export const progressMethods = {
     const P = S.P, from = S.seenLevel ?? P.level; S.seenLevel = P.level; if (P.level <= from) return;
     for (const s of L.knownSkills(P)) { const lv = L.skillLevel(s, P.classId); if ((s.src === 'level' || s.src === 'path') && lv > from && lv <= P.level) this.toast(S, `* New skill learned: ${s.name}.`, 'good'); }
     if (advTier(P.level, P.classId) > advTier(from, P.classId)) { const nm = advName(P.asc?.path, P.level, P.classId); this.toast(S, `* ADVANCEMENT${nm ? `: you are now a ${nm}` : ''}! Your stats grew${nm ? ' and a new skill awaits' : ''}.`, 'secret'); this.emit(S.map, { t: 'aura', x: S.x, y: S.y, r: 3, c: 'heal' }); }
+    // level milestones (src/milestones.js): the Veteran bonus is automatic; each milestone also pays out once
+    P.msClaimed ??= []; for (const lv of MILESTONE_LEVELS) if (lv > from && lv <= P.level && !P.msClaimed.includes(lv)) {
+      P.msClaimed.push(lv); const r = milestoneReward(lv), got = []; P.gilt += r.gilt; got.push(`${r.gilt}g`);
+      for (const [id, n] of Object.entries(r.items)) if (ITEMS[id] && n > 0) { R.addItem(P, id, Math.round(n)); got.push(`${Math.round(n)}x ${ITEMS[id].n}`); }
+      if (r.tome) { const pool = L.eligibleTomes(P, TOMES).filter((id) => !R.count(P, `tome_${id}`) && !(P.learned ?? []).includes(id)); if (pool.length) { const t = this.rng.pick(pool); R.addItem(P, `tome_${t}`, 1); got.push(ITEMS[`tome_${t}`].n); } }
+      this.toast(S, `* ${r.text} Cache: ${got.join(', ')}.`, 'secret');
+    }
     if (from < L.ASCEND_LVL && P.level >= L.ASCEND_LVL && L.canAscend(P)) this.toast(S, '* You may now ASCEND. Open your Character window (I) → Ascension.', 'secret');
     if (from < L.MASTERY_LVL && P.level >= L.MASTERY_LVL && L.canMaster(P)) this.toast(S, '* A second Ascension awaits: choose a Mastery in Character → Ascension.', 'secret');
   },
@@ -74,7 +83,7 @@ export const progressMethods = {
   dungeonClear(S, mob) {
     const z = ZONES[mob.map]; if (!z?.dungeon || !mob.boss) return;
     const P = S.P, day = Math.floor(this.now() / 86400000); P.dungeons ??= {}; if (P.dungeons[mob.map] === day) return; P.dungeons[mob.map] = day;
-    const gilt = z.lvl * 150, xp = Math.round(z.lvl * 160 * xpSlow(z.lvl)); P.gilt += gilt; const ups = R.gainXp(P, xp); P.stats.dungeons = (P.stats.dungeons ?? 0) + 1;
+    const gilt = Math.round(z.lvl * 150 * GOLD_RATE * 1.5), xp = Math.round(z.lvl * 160 * xpSlow(z.lvl)); P.gilt += gilt; const ups = R.gainXp(P, xp); P.stats.dungeons = (P.stats.dungeons ?? 0) + 1;
     this.toast(S, `* Dungeon cleared: ${z.name.split(' — ')[0]}! Daily bonus +${gilt}g, +${xp} XP${ups.length ? ` — LEVEL ${ups.at(-1)}!` : ''}`, 'secret');
   },
 
@@ -109,7 +118,7 @@ export const progressMethods = {
     const cx = d.x + (d.w ?? 1) / 2, cy = d.y + (d.h ?? 1) / 2; if (dist(S.x, S.y, cx, cy) > 2.8) return this.toast(S, 'Move closer.');
     const P = S.P, now = this.now(), key = `dec:${S.map}:${x},${y}`, L = Math.max(1, ZONES[S.map]?.lvl ?? 1), rng = this.rng, got = [];
     const cd = (ms) => { if (now < (P.cooldowns[key] ?? 0)) { this.toast(S, 'Nothing more here for now.'); return false; } P.cooldowns[key] = now + ms; return true; };
-    const gold = (a, b) => { const g = Math.round(rng.int(a, b) * (1 + L * 0.35)); P.gilt += g; got.push(`${g}g`); };
+    const gold = (a, b) => { const g = Math.max(1, Math.round(rng.int(a, b) * (1 + L * 0.35) * GOLD_RATE)); P.gilt += g; got.push(`${g}g`); };
     const item = (id2, p, a, b) => { if (rng.chance(p)) { const n = rng.int(a, b); R.addItem(P, id2, n); got.push(`${n}× ${ITEMS[id2].n}`); } };
     switch (d.kind) {
       case 'well': { if (!cd(90000)) return; S.hp = Math.min(S.rt.maxHp, S.hp + S.rt.maxHp * 0.3); S.mp = Math.min(S.rt.maxMp, S.mp + S.rt.maxMp * 0.3); this.toast(S, 'Cold, clear water. You feel better.', 'good'); this.emit(S.map, { t: 'aura', x: cx, y: cy, r: 1.2, c: 'heal' }); return this.touch(S); }

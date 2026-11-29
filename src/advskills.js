@@ -12,7 +12,9 @@
 // src/server/skillscripts.js; the visuals are src/client/scriptfx.js.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export const ADV_LEVELS = [35, 55, 80];
+// Levels are earlier than the first design (35 / 55 / 80, rank levels 12-80 and 20-90): levelling got much slower, so the things that define a build
+// - advancements, ranks, mastery - come sooner. The skill tables below were written against the old numbers and are remapped on registration.
+export const ADV_LEVELS = [28, 46, 66], ADV_OLD = [35, 55, 80];
 // stat tiers: [name, mods] per path (multipliers, applied cumulatively as you reach each level)
 const T = (a, b, c) => [a, b, c];
 export const ADV_NAMES = {
@@ -33,17 +35,18 @@ const GROUP_MODS = {
 // ── HIDDEN and MYTHIC classes ──────────────────────────────────────────────────────────────────────────────────────────────
 // They do not ascend; instead they RANK UP five times (hidden: 12 / 24 / 40 / 60 / 80, mythic: 20 / 35 / 50 / 70 / 90). Every rank gives a title, a
 // stat tier that is bigger than anything an ordinary class earns, and one new signature skill (src/hmskills.js).
+export const HM_OLD = { hidden: [12, 24, 40, 60, 80], mythic: [20, 35, 50, 70, 90] };
 export const HM = {
-  desperado: { lv: [12, 24, 40, 60, 80], names: ['Gambler', 'Card Shark', 'High Roller', 'Outlaw Legend', 'The House'] },
-  archivist: { lv: [12, 24, 40, 60, 80], names: ['Scribe', 'Lorekeeper', 'Grand Archivist', 'Author of Ends', 'The Last Page'] },
-  soulsmith: { lv: [12, 24, 40, 60, 80], names: ['Emberhand', 'Soulforger', 'Coldforge Master', 'Starsmith', 'Heart of the Forge'] },
-  broker: { lv: [12, 24, 40, 60, 80], names: ['Floor Trader', 'Market Maker', 'Hedge Lord', 'Oracle of the Exchange', 'The Invisible Hand'] },
-  transmuter: { lv: [12, 24, 40, 60, 80], names: ['Adept', 'Royal Alchemist', 'Quicksilver Sage', 'Opus Weaver', 'The Great Work'] },
-  apostle: { lv: [20, 35, 50, 70, 90], names: ['Seedbearer', 'Rootwalker', 'Canopy Warden', 'Heartwood Saint', 'Voice of Yggdrasil'] },
-  void_sovereign: { lv: [20, 35, 50, 70, 90], names: ['Rift Walker', 'Null Prince', 'Horizon King', 'Unmaker', 'The Last Dark'] },
-  titan_forgemaster: { lv: [20, 35, 50, 70, 90], names: ['Hammerlord', 'Slagking', 'Colossus Smith', 'Worldsmith', 'Anvil of Ages'] },
-  philosopher: { lv: [20, 35, 50, 70, 90], names: ['Quicksilver Heir', 'Stonebearer', 'Lord of Equivalence', 'Quintessent', 'Philosopher Eternal'] },
-  gilded: { lv: [20, 35, 50, 70, 90], names: ['Tycoon', 'Magnate Sovereign', 'Vaultlord', 'Golden Tyrant', 'Sovereign of Gold'] },
+  desperado: { lv: [10, 20, 32, 46, 62], names: ['Gambler', 'Card Shark', 'High Roller', 'Outlaw Legend', 'The House'] },
+  archivist: { lv: [10, 20, 32, 46, 62], names: ['Scribe', 'Lorekeeper', 'Grand Archivist', 'Author of Ends', 'The Last Page'] },
+  soulsmith: { lv: [10, 20, 32, 46, 62], names: ['Emberhand', 'Soulforger', 'Coldforge Master', 'Starsmith', 'Heart of the Forge'] },
+  broker: { lv: [10, 20, 32, 46, 62], names: ['Floor Trader', 'Market Maker', 'Hedge Lord', 'Oracle of the Exchange', 'The Invisible Hand'] },
+  transmuter: { lv: [10, 20, 32, 46, 62], names: ['Adept', 'Royal Alchemist', 'Quicksilver Sage', 'Opus Weaver', 'The Great Work'] },
+  apostle: { lv: [16, 28, 40, 54, 70], names: ['Seedbearer', 'Rootwalker', 'Canopy Warden', 'Heartwood Saint', 'Voice of Yggdrasil'] },
+  void_sovereign: { lv: [16, 28, 40, 54, 70], names: ['Rift Walker', 'Null Prince', 'Horizon King', 'Unmaker', 'The Last Dark'] },
+  titan_forgemaster: { lv: [16, 28, 40, 54, 70], names: ['Hammerlord', 'Slagking', 'Colossus Smith', 'Worldsmith', 'Anvil of Ages'] },
+  philosopher: { lv: [16, 28, 40, 54, 70], names: ['Quicksilver Heir', 'Stonebearer', 'Lord of Equivalence', 'Quintessent', 'Philosopher Eternal'] },
+  gilded: { lv: [16, 28, 40, 54, 70], names: ['Tycoon', 'Magnate Sovereign', 'Vaultlord', 'Golden Tyrant', 'Sovereign of Gold'] },
 };
 const HM_TIERS = [{ hp: 1.05, dmg: 1.04 }, { hp: 1.06, mp: 1.06, dmg: 1.05 }, { hp: 1.07, def: 1.06, dmg: 1.06, atk: 1.04 }, { hp: 1.08, mp: 1.08, dmg: 1.07, atk: 1.05 }, { hp: 1.1, def: 1.08, dmg: 1.1, atk: 1.07, mp: 1.1 }];
 const MYTHIC_ID = new Set(['apostle', 'void_sovereign', 'titan_forgemaster', 'philosopher', 'gilded']);
@@ -69,7 +72,7 @@ export const advName = (pathId, level, cls = null) => { if (cls && HM[cls]) retu
 // steps: { t: <primitive>, at: ms after the cast, ... }.  from: 'self' | 'cursor'.  See skillscripts.js for every parameter.
 export function registerAdvanced(add, sk, PATHS) {
   const W = 'warrior', M = 'mage', A = 'archer', B = 'blacksmith', AL = 'alchemist', ME = 'merchant';
-  const def = (pid, cls, id, name, lvl, o) => { add(sk(id, name, 'script', cls, { src: 'path', path: pid, lvl, ...o })); PATHS[pid].kit.push([id, lvl]); };
+  const def = (pid, cls, id, name, lvl0, o) => { const lvl = ADV_LEVELS[ADV_OLD.indexOf(lvl0)] ?? lvl0; add(sk(id, name, 'script', cls, { src: 'path', path: pid, lvl, ...o })); PATHS[pid].kit.push([id, lvl]); };
   // ── WARRIOR ──
   def('mana_sword', W, 'spectral_orbit', 'Spectral Orbit', 35, { cd: 18000, mp: 26, cast: 200, power: 30, theme: 'blade', col: '#9ad8ff', type: 'arcane', g: 'star', steps: [{ t: 'orbit', n: 5, R: 2.3, dur: 9000, tick: 450, power: 30, r: 0.8, spin: 3.2 }, { t: 'buff', dur: 9000, buff: { ls: 0.06, dmg: 0.08 } }], desc: 'Five spectral blades circle you for 9 seconds, cutting everything they touch and healing you a little. +8% damage while they spin.' });
   def('mana_sword', W, 'runic_cataclysm', 'Runic Cataclysm', 55, { cd: 24000, mp: 40, cast: 500, power: 78, at: 'cursor', range: 9, theme: 'rune', col: '#7fa8ff', type: 'arcane', g: 'void', steps: [{ t: 'rings', from: 'cursor', n: 3, gap: 650, speed: 7, w: 1.3, power: 78, warn: 900 }, { t: 'nova', at: 2300, from: 'cursor', r: 3.4, power: 120, stun: 1200 }], desc: 'Carve a rune at your cursor. After a breath it sends three shockwaves outward, then collapses in a stunning blast.' });

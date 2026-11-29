@@ -5,8 +5,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { EXTRA_SKILLS, PATHS, MYTHICS, COMBOS, HM_KITS } from './skilldata.js';
-import { buildGearSets, TIERS } from './gearsets.js';
-import { EXP_TIERS, EXP_ENEMIES, EXP_ZONES, SPIRE_ZONES, EXP_POTIONS } from './expansion.js';
+import { buildGearSets, TIERS, ARCH, registerGear } from './gearsets.js';
+import { buildUniques } from './uniques.js';
+import { buildWares } from './wares.js';
+import { EXP_TIERS, EXP_ENEMIES, EXP_ZONES, SPIRE_ZONES, EXP_POTIONS, VILLAGES, KINGDOM_TOWNS } from './expansion.js';
 import { RAIDS, RAID_ENEMIES } from './raids.js';
 import { NEW_ENEMIES, NEW_ZONES } from './content2.js';
 export { FIT_BONUS, ARCH, TIERS, fits, fitsOf, archOf, tierOf, classGear, ALL_CLASSES } from './gearsets.js';
@@ -457,6 +459,8 @@ export const NODE_TYPES = {
 };
 TIERS.push(...EXP_TIERS);   // Voidglass … Worldsteel: new ores, ingots, veins and a full set of gear each
 buildGearSets(ITEMS, RECIPES, NODE_TYPES);   // the full gear grid (every class, seven metal tiers), new ores, recipes and honest prices
+buildUniques({ ITEMS, ZONES, ENEMIES, TIERS, ARCH, registerGear, RAIDS });   // monster-exclusive legendary/rare gear (uniques.js)
+buildWares({ ITEMS, TIERS, ARCH, registerGear, VILLAGES, extra: { ...KINGDOM_TOWNS, aurelia_apothecary: { town: 'Aurelion Court', culture: 'sky', level: 8, style: 'castle' } } });   // each town's own wares (wares.js)
 
 // Percentage potions for the high levels (see ITEM_USE in rules.js).
 for (const p of EXP_POTIONS) { ITEMS[p.id] = { n: p.n, k: 'cons', v: p.v, icon: '', desc: p.pct ? `Restore ${Math.round(p.pct * 100)}% of your max HP. (key 5)` : `Restore ${Math.round(p.mpPct * 100)}% of your max Mana. (key 6)` }; RECIPES.push({ id: p.id, craft: 'alchemist', lvl: p.lvl, in: p.in, out: p.id, qty: 1, risk: 0.12 + p.lvl * 0.0015, diff: 0.3 }); }
@@ -468,6 +472,7 @@ for (const it of Object.values(ITEMS)) if (typeof it.desc === 'string') it.desc 
 export const HINTS = [
   { id: 'h_page1', text: 'A torn page, damp and inked in a hand that is not quite handwriting: "…the Lectern remembers who reads…"', cond: (p) => p.stats.pagesFound >= 1 },
   { id: 'h_page2', text: 'Two pages now. The margins are full of tallies — dice tallies. Something in the Drowned Archive wants these returned.', cond: (p) => p.stats.pagesFound >= 2 },
+  { id: 'h_page3', text: 'Pages again - but not from the Archive. The embalmers under the old kings kept their own ledgers, and the damp has torn them the same way.', cond: (p) => p.stats.pagesFound >= 2 && p.level >= 10 },
   { id: 'h_forge1', text: 'The slag in the Quarry has a cold pocket where it should be hot. Smelting a great deal of iron might draw attention.', cond: (p) => p.stats.ingots >= 6 },
   { id: 'h_forge2', text: 'You uncovered a Cold Forge behind the slag. It wants something that fell from the sky.', cond: (p) => p.flags.coldForge },
   { id: 'h_gamble1', text: 'Odd: you won a fight while one blow from death. A stranger would pay to see more of that.', cond: (p) => p.stats.lowSpWins >= 2 },

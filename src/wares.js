@@ -1,0 +1,54 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// TOWN WARES — every village's vendor sells the ordinary raw goods AND a few things you cannot buy anywhere else:
+//   · three pieces of gear in the town's own style (named after the town, a little stronger than the same metal crafted, one built-in effect, dear),
+//   · two ready-made draughts that suit the place (a miner's brew, a ferryman's tonic...).
+// What a town sells follows its culture (src/culture.js). Pure data + a builder that registers the gear like any other item.
+// ─────────────────────────────────────────────────────────────────────────────
+import { UX, statBlock } from './uniques.js';
+export const WARES = {};            // vendor key (a region id) -> { town, culture, level, gear: [item ids], draughts: [{ name, fx, n, price }] }
+// the hand-made villages (the generated ones register themselves in expansion.js VILLAGES)
+export const HAND_TOWNS = {
+  town: { town: 'Lanternfall', culture: 'ruin', level: 3, style: 'market' }, greenmeadow: { rumor: "The Boar King's tusks are rumoured to be the size of a plough. The bandits in the north camps pay him tribute in pigs.", town: 'Hollowbrook', culture: 'sylvan', level: 3, style: 'hamlet' }, saltmere: { rumor: 'Drowned sailors walk the shore at low tide. Do not answer if they ask the time.', town: 'Saltmere Harbor', culture: 'reef', level: 6, style: 'harbor' },
+  frostpeak: { rumor: 'The Frost Giant keeps the pass. The Ice Queen keeps the Frost Giant. Nobody keeps the Ice Queen.', town: 'Highfrost Hold', culture: 'frost', level: 13, style: 'fort' }, moonspire: { rumor: "On a clear night the Moon Queen's court rises from the cairns. The silver they leave behind is real.", town: 'Silverhold', culture: 'sky', level: 23, style: 'monastery' }, cinder_foundry: { rumor: 'The Forge Tyrant never sleeps and neither do his furnaces. The pay is excellent, the funerals are quick.', town: 'The Foundry Quarter', culture: 'ashen', level: 26, style: 'mining' },
+  aether_reach: { rumor: 'Things fall through the sky here. Most are stones. Keep the ones that hum.', town: 'Starfall Landing', culture: 'star', level: 29, style: 'monastery' },
+};
+// per culture: three archetypes of gear (see ARCH in gearsets.js), the built-in effects they carry, and two draughts [name, [effect ids from DRAUGHT_FX], potency]
+const STYLE = {
+  ashen:   { gear: ['hammer', 'mail', 'signet'],       ux: ['emberheart', 'stoneward', 'warbound'], dr: [['Slag-Tempered Tonic', ['ironskin', 'might']], ['Kiln Draught', ['renewal']]] },
+  frost:   { gear: ['mace', 'greathelm', 'wardring'],  ux: ['stoneward', 'frostbrand', 'thornmail'], dr: [['Hoarfrost Brandy', ['ironskin', 'renewal']], ['Northwind Tonic', ['focus']]] },
+  marsh:   { gear: ['spear', 'cap', 'band'],           ux: ['lifebloom', 'fleetfoot', 'bloodsong'], dr: [['Ferryman\'s Cordial', ['renewal']], ['Bog-Tea', ['mend', 'clarity']]] },
+  dune:    { gear: ['rapier', 'coat', 'galering'],     ux: ['stormcall', 'fleetfoot', 'deadeye'], dr: [['Caravan Water', ['renewal', 'focus']], ['Sunstone Tonic', ['might']]] },
+  sylvan:  { gear: ['bow', 'coat', 'band'],            ux: ['lifebloom', 'stormcall', 'fangbite'], dr: [['Greenwood Mead', ['renewal', 'mend']], ['Hunter\'s Draught', ['focus', 'bloodlust']]] },
+  ruin:    { gear: ['sword', 'helm', 'wardring'],      ux: ['warbound', 'ironhide', 'oathward'], dr: [['Digger\'s Brew', ['mend', 'ironskin']], ['Old Crown Spirits', ['might']]] },
+  bone:    { gear: ['staff', 'cowl', 'sagering'],      ux: ['gravewalk', 'manawell', 'hexbound'], dr: [['Vigil Wine', ['renewal', 'clarity']], ['Graveward Tonic', ['ironskin']]] },
+  storm:   { gear: ['spear', 'helm', 'galering'],      ux: ['stormcall', 'ironhide', 'deadeye'], dr: [['Rod-Keeper\'s Spirit', ['focus', 'might']], ['Thunderhead Ale', ['bloodlust']]] },
+  abyss:   { gear: ['hammer', 'greathelm', 'forgecharm'], ux: ['titanblood', 'stoneward', 'ironhide'], dr: [['Lamplight Stout', ['renewal', 'ironskin']], ['Delver\'s Dram', ['mend']]] },
+  crystal: { gear: ['wand', 'cowl', 'locket'],         ux: ['spellweave', 'manawell', 'hexbound'], dr: [['Prism Cordial', ['clarity', 'focus']], ['Facet Tonic', ['arcane_surge']]] },
+  sky:     { gear: ['staff', 'robe', 'sagering'],      ux: ['spellweave', 'hexbound', 'manawell'], dr: [['Cloudwater', ['clarity', 'renewal']], ['Stargazer\'s Draught', ['arcane_surge']]] },
+  void:    { gear: ['sword', 'plate', 'signet'],       ux: ['oathward', 'ironhide', 'fangbite'], dr: [['Sentinel\'s Ration', ['ironskin', 'renewal']], ['Wallkeeper Tonic', ['bulwark']]] },
+  reef:    { gear: ['rapier', 'coat', 'band'],         ux: ['fleetfoot', 'stormcall', 'bloodsong'], dr: [['Diver\'s Draught', ['renewal', 'focus']], ['Pearl Cordial', ['mend', 'clarity']]] },
+  gear:    { gear: ['pistol', 'mail', 'signet'],       ux: ['warbound', 'ironhide', 'deadeye'], dr: [['Steam Tonic', ['might', 'focus']], ['Tinker\'s Oil', ['ironskin']]] },
+  spore:   { gear: ['wand', 'robe', 'locket'],         ux: ['lifebloom', 'spellweave', 'gravewalk'], dr: [['Capbrew', ['renewal', 'mend']], ['Sporewine', ['bloodlust']]] },
+  wyrm:    { gear: ['mace', 'greathelm', 'signet'],    ux: ['titanblood', 'emberheart', 'stoneward'], dr: [['Drake-Hunter\'s Mead', ['might', 'ironskin']], ['Boneash Tonic', ['berserk']]] },
+  star:    { gear: ['staff', 'cowl', 'locket'],        ux: ['spellweave', 'manawell', 'hexbound'], dr: [['Moonmilk', ['clarity', 'renewal']], ['Listener\'s Draught', ['arcane_surge', 'focus']]] },
+  kingdom: { gear: ['sword', 'plate', 'wardring'],     ux: ['oathward', 'ironhide', 'warbound'], dr: [['Royal Reserve', ['mend', 'ironskin']], ['Court Tonic', ['focus', 'clarity']]] },
+};
+export function buildWares({ ITEMS, TIERS, ARCH, registerGear, VILLAGES, extra = {} }) {
+  const tierFor = (L) => { let t = TIERS[0]; for (const x of TIERS) if (x.lvl <= L + 2) t = x; return t; };
+  const towns = { ...HAND_TOWNS, ...VILLAGES, ...extra };
+  for (const [key, v] of Object.entries(towns)) {
+    const St = STYLE[v.culture] ?? STYLE.ruin, T = tierFor(v.level), ti = TIERS.indexOf(T), gear = [];
+    St.gear.forEach((ak, n) => {
+      const A = ARCH[ak]; if (!A) return; const id = `w_${key}_${n}`, boost = 1.12;
+      ITEMS[id] = { n: `${v.town} ${A.name}`, k: 'gear', slot: A.slot, icon: '', fits: A.fits, ware: key, ux: [St.ux[n % St.ux.length]], ...statBlock(T, A, boost, ti), q0: 0.8,
+        desc: `Made in ${v.town}, and sold nowhere else. ${UX[St.ux[n % St.ux.length]].name}.` };
+      const it = ITEMS[id]; it.v = Math.round(((T.atk + T.def * 2 + T.hp / 4) * 9 * boost) / 10) * 10; registerGear(id, T.id, ak); gear.push(id);
+    });
+    WARES[key] = { town: v.town, culture: v.culture, level: v.level, gear, draughts: St.dr.map(([name, ids], n) => ({ name, fx: ids.map((id) => ({ id, k: 1 + Math.min(0.5, v.level / 200) })), n: 3, price: Math.round((60 + v.level * 12) * (1 + n * 0.4)) })) };
+  }
+  return Object.keys(WARES).length;
+}
+
+// Renown: every purchase makes you better known in that town, and a town gives its regulars a better price (and the kingdom a title).
+export const RENOWN_TIERS = [{ at: 0, name: 'Stranger', off: 0 }, { at: 150, name: 'Known', off: 0.05 }, { at: 600, name: 'Trusted', off: 0.1 }, { at: 2000, name: 'Honoured', off: 0.15 }];
+export const renownTier = (n = 0) => [...RENOWN_TIERS].reverse().find((t) => n >= t.at);

@@ -65,3 +65,18 @@ export const RAIDS = {
   },
 };
 export const RAID_ARENA_IDS = Object.values(RAIDS).flatMap((r) => r.wings.map((w) => w.id));
+
+// ── mechanics that make the raid bosses fights of their own (engine: src/server/raids.js) ──────────────────────────────────────────────────────
+//   soak {every, r, pct}       a huge ring lands under a raider: alone it is almost lethal, shared between three or more it is a bruise ("stack!")
+//   interrupt {name, every, ms, pct}   the boss starts a cast; STUN it before the bar fills or the whole raid takes pct of its maximum health
+// (Combined with adds, meteors, shields and enrages that were already there.)
+const ph = (raid, wing, p) => RAIDS[raid].wings[wing].phases.push(p);
+ph('void_citadel', 0, { at: 0.8, say: ['STACK UP', "Krosh slams a gate-stone under a raider. Share the blow: alone it will kill."], soak: { every: 17000, r: 3.4, pct: 0.9 } });
+ph('void_citadel', 1, { at: 0.85, say: ['UNWRITE THE LIGHT', 'Frostmere starts a long cast. Stun her - or the whole raid pays.'], interrupt: { name: 'Unwrite the Light', every: 28000, ms: 5200, pct: 0.4 } });
+ph('void_citadel', 2, { at: 0.6, say: ['THE HOLLOW HYMN', 'A note that kills: silence the Choir before it ends.'], interrupt: { name: 'The Hollow Hymn', every: 26000, ms: 5400, pct: 0.45 } });
+ph('void_citadel', 3, { at: 0.5, say: ['COLLAPSE', 'The Emperor tears the floor open under a raider. Stack, or lose them.'], soak: { every: 15000, r: 3.8, pct: 0.95 }, interrupt: { name: 'Void Decree', every: 32000, ms: 5600, pct: 0.5 } });
+ph('wyrmcrown', 0, { at: 0.55, say: ['THE MATRIARCH SPITS', 'Acid lands under one of you. Share it.'], soak: { every: 16000, r: 3.4, pct: 0.9 } });
+ph('wyrmcrown', 1, { at: 0.7, say: ['BREATH OF TWO ELEMENTS', 'Both heads inhale at once. Stun one of them.'], interrupt: { name: 'Twin Breath', every: 27000, ms: 5200, pct: 0.42 } });
+ph('wyrmcrown', 2, { at: 0.65, say: ['CHAIN LIGHTNING', 'The stormcaller marks a raider. Stack to split the bolt.'], soak: { every: 14000, r: 3.6, pct: 0.92 } });
+ph('wyrmcrown', 3, { at: 0.5, say: ['THE DRAGON EXHALES', 'The Hollow Dragon draws breath. Interrupt it.'], interrupt: { name: 'Hollow Exhale', every: 26000, ms: 5400, pct: 0.48 } });
+ph('wyrmcrown', 4, { at: 0.45, say: ['AURELIAN ROARS', 'Golden fire under one of you - and a great breath to stop.'], soak: { every: 14000, r: 4, pct: 0.95 }, interrupt: { name: "Worldwyrm's Breath", every: 30000, ms: 5800, pct: 0.55 } });

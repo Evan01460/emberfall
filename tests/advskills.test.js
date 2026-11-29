@@ -9,19 +9,19 @@ import { rtStats } from '../src/units.js';
 
 const scripts = Object.values(SKILLS).filter((s) => s.kind === 'script' && s.path);   // advancement skills of the 15 paths (hidden/mythic ranks: hmskills.test.js)
 
-test('advancements: three tiers per path (35/55/80), one distinct skill each, all registered and unlockable by level', () => {
-  assert.deepEqual(ADV_LEVELS, [35, 55, 80]); assert.equal(scripts.length, Object.keys(PATHS).length * 3, '45 skills, 3 per path');
-  for (const [pid, p] of Object.entries(PATHS)) { const mine = scripts.filter((s) => s.path === pid).sort((a, b) => a.lvl - b.lvl); assert.deepEqual(mine.map((s) => s.lvl), [35, 55, 80], pid); assert.equal(ADV_NAMES[pid].length, 3); for (const s of mine) { assert.ok(p.kit.some(([id]) => id === s.id)); assert.ok(s.cd >= 14000 && s.mp > 0 && s.desc.length > 40 && s.steps.length >= 1 && s.theme && s.col && s.g, s.id); } }
+test('advancements: three tiers per path (28/46/66), one distinct skill each, all registered and unlockable by level', () => {
+  assert.deepEqual(ADV_LEVELS, [28, 46, 66]); assert.equal(scripts.length, Object.keys(PATHS).length * 3, '45 skills, 3 per path');
+  for (const [pid, p] of Object.entries(PATHS)) { const mine = scripts.filter((s) => s.path === pid).sort((a, b) => a.lvl - b.lvl); assert.deepEqual(mine.map((s) => s.lvl), [28, 46, 66], pid); assert.equal(ADV_NAMES[pid].length, 3); for (const s of mine) { assert.ok(p.kit.some(([id]) => id === s.id)); assert.ok(s.cd >= 14000 && s.mp > 0 && s.desc.length > 40 && s.steps.length >= 1 && s.theme && s.col && s.g, s.id); } }
   // every skill is a different recipe: no two share the same ordered mechanics and numbers
   const sig = new Set(scripts.map((s) => JSON.stringify(s.steps))); assert.equal(sig.size, scripts.length, 'no two skills are the same mechanic with the same numbers');
   // each path's three skills use different primary mechanics
   for (const pid of Object.keys(PATHS)) { const prim = scripts.filter((s) => s.path === pid).map((s) => s.steps[0].t); assert.equal(new Set(prim).size, 3, `${pid} three different mechanics: ${prim}`); }
   const kinds = new Set(scripts.flatMap((s) => s.steps.map((x) => x.t))); assert.ok(kinds.size >= 14, `at least 14 distinct mechanics (${[...kinds]})`);
   // unlock by level and path
-  const P = { classId: 'warrior', level: 34, asc: { path: 'mana_sword' }, learned: [] }; assert.ok(!L.knows(P, SKILLS.spectral_orbit)); P.level = 35; assert.ok(L.knows(P, SKILLS.spectral_orbit)); P.asc.path = 'brute'; assert.ok(!L.knows(P, SKILLS.spectral_orbit));
-  assert.equal(advTier(20), 0); assert.equal(advTier(35), 1); assert.equal(advTier(80), 3); assert.equal(advName('brute', 60), 'Colossus'); assert.equal(advName('brute', 10), null);
-  const m1 = advMods(35, 'warrior'), m3 = advMods(80, 'warrior'); assert.ok(m3.hp > m1.hp && m3.dmg > m1.dmg); assert.equal(Object.keys(advMods(10, 'mage')).length, 0);
-  const base = { classId: 'warrior', level: 34, gear: [], equip: {}, asc: { path: 'brute' }, stats: {}, learned: [] }, hi = { ...base, level: 80 }; assert.ok(rtStats(hi).dmgMult > rtStats(base).dmgMult);
+  const P = { classId: 'warrior', level: 27, asc: { path: 'mana_sword' }, learned: [] }; assert.ok(!L.knows(P, SKILLS.spectral_orbit)); P.level = 28; assert.ok(L.knows(P, SKILLS.spectral_orbit)); P.asc.path = 'brute'; assert.ok(!L.knows(P, SKILLS.spectral_orbit));
+  assert.equal(advTier(20), 0); assert.equal(advTier(28), 1); assert.equal(advTier(66), 3); assert.equal(advName('brute', 50), 'Colossus'); assert.equal(advName('brute', 10), null);
+  const m1 = advMods(28, 'warrior'), m3 = advMods(66, 'warrior'); assert.ok(m3.hp > m1.hp && m3.dmg > m1.dmg); assert.equal(Object.keys(advMods(10, 'mage')).length, 0);
+  const base = { classId: 'warrior', level: 27, gear: [], equip: {}, asc: { path: 'brute' }, stats: {}, learned: [] }, hi = { ...base, level: 66 }; assert.ok(rtStats(hi).dmgMult > rtStats(base).dmgMult);
 });
 
 test('every advancement skill can be cast, damages what it should, and cleans up after itself', () => {

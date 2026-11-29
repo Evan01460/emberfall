@@ -48,3 +48,20 @@ test('boss fight smoke: a boss scripted for a full minute never throws and actua
     assert.ok(casts >= 4, `${zone}: the boss cast patterns (${casts})`); assert.ok(boss.bs.phase === 3, 'reached phase 3');
   }
 });
+
+test('every lair boss has a signature mechanic of its own, and the new mechanics (brood, charge, molten pools) run', async () => {
+  const { MECH, planFor } = await import('../src/server/bosses.js'), { ENEMIES: EN, ZONES: ZN } = await import('../src/data.js'), { GameServer: GS } = await import('../src/server/gameserver.js');
+  const bosses = Object.entries(ZN).filter(([, z]) => z.boss && ENEMIES_has(z.boss)).map(([, z]) => z.boss).filter((k) => EN[k].mech);
+  function ENEMIES_has(k) { return !!EN[k]; }
+  assert.ok(bosses.length >= 60, `${bosses.length} bosses with a mechanic`);
+  const seqs = new Set(bosses.map((k) => planFor(k, 40).pats.join('>'))); assert.ok(seqs.size >= 10, `${seqs.size} different pattern sets`);
+  for (const k of bosses) assert.ok(MECH[EN[k].mech], `${k}: unknown mechanic ${EN[k].mech}`);
+  const clock = { t: 1_000_000 }, srv = new GS({ seed: 3, now: () => clock.t }), conn = { msgs: [], send() {}, session: null }; srv.join(conn, { name: 'Tester', create: { classId: 'warrior' } }); const S = conn.session;
+  const zid = Object.keys(ZN).find((id) => ZN[id].boss && EN[ZN[id].boss].mech === 'brood' && !ZN[id].dungeon), z = ZN[zid]; srv.travel(S, zid, getMapSpawn(zid).x, getMapSpawn(zid).y); S.immuneUntil = 1e12;
+  function getMapSpawn(id) { return srv.mobs.find((m) => m.map === id && m.boss) ?? { x: 30, y: 30 }; }
+  srv.tick(); const boss = srv.mobs.find((m) => m.map === zid && m.boss); assert.ok(boss, 'the lair boss exists'); S.x = boss.x + 3; S.y = boss.y; boss.target = S.id;
+  const plan = planFor(boss.key, boss.level); boss.bs = plan; assert.equal(plan.pats[0], 'brood');
+  const before = srv.mobs.length; srv.castPattern(boss, plan, 'brood', clock.t); assert.ok(srv.mobs.length >= before, 'brood spawns (or telegraphs) without error');
+  srv.castPattern(boss, plan, 'charge', clock.t); srv.castPattern(boss, plan, 'molten', clock.t); assert.ok(srv.haz.length >= 2, 'hazards were laid');
+  clock.t += 3000; srv.tick(); srv.clearHazards(boss.id); assert.ok(!srv.mobs.some((m) => m.bossAdd === boss.id), 'the spawn die with the boss'); void z;
+});

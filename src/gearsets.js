@@ -77,6 +77,7 @@ export const LEGACY = {
 };
 const gid = (t, a) => `${t}_${a}`;
 
+export const registerGear = (id, tierId, archKey) => { ITEM_TIER[id] = tierId; ITEM_ARCH[id] = archKey; };   // for unique drops (uniques.js)
 export const tierOf = (id) => ITEM_TIER[id] ?? null;
 export const archOf = (id) => ITEM_ARCH[id] ?? null;
 const ITEM_TIER = {}, ITEM_ARCH = {};

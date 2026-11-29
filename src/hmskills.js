@@ -18,10 +18,12 @@
 // src/client/scriptfx.js (new glyphs and familiars) and the projectile art in skillfx.js.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+import { HM, HM_OLD } from './advskills.js';
 export const HM_KITS = {};       // hidden class id -> [[skillId, level], ...]   (merged into CLASSES by data.js)
 
 export function registerHM(add, sk, MYTHICS) {
-  const def = (cls, lvl, id, name, o) => {
+  const def = (cls, lvl0, id, name, o) => {
+    const old = HM_OLD[MYTHICS[cls] ? 'mythic' : 'hidden'], lvl = HM[cls].lv[old.indexOf(lvl0)] ?? lvl0;   // rank levels moved earlier (see advskills.js)
     add(sk(id, name, 'script', [cls], { src: 'level', lvl, quiet: true, type: 'arcane', ...o }));
     if (MYTHICS[cls]) MYTHICS[cls].skills.push([id, lvl]); else (HM_KITS[cls] ??= []).push([id, lvl]);
   };

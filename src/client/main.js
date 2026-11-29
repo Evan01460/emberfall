@@ -143,7 +143,7 @@ function wire(net) {
     switch (m.panel) {
       case 'craft': return openCraft(m.family);
       case 'exchange': return openExchange(m.view);
-      case 'vendor': return openVendor();
+      case 'vendor': return openVendor(m);
       case 'tavern': return openTavern();
       case 'waystone': return openWaystone(m);
       case 'raid': return openRaid(m);
@@ -191,7 +191,7 @@ function wire(net) {
   net.on('reqs', (m) => { G.reqs = m.list ?? []; if (isOpen('character')) refreshWindow('character'); });
   net.on('adv', onAdvList); net.on('adv.cur', onAdvCur); net.on('recall', onRecall);
   net.on('upgs', (m) => { G.upgs = m.list ?? []; if (isOpen('character')) refreshWindow('character'); });
-  net.on('upgrade.info', (m) => { G.upInfo = { ...m.info, smith: m.smith, myLvl: m.myLvl, bonus: m.bonus, crit: m.crit }; G.upInfoCb?.(G.upInfo); if (isOpen('character')) refreshWindow('character'); });
+  net.on('upgrade.info', (m) => { G.upInfo = { ...m.info, smith: m.smith, myLvl: m.myLvl, bonus: m.bonus, crit: m.crit, imbue: m.imbue }; G.upInfoCb?.(G.upInfo); if (isOpen('character')) refreshWindow('character'); });
   net.on('upgrade.ticket', (m) => startUpgrade(m));
   net.on('upgrade.result', (m) => { showUpgradeResult(m); updateHud(); });
   net.on('upgrade.cancelled', () => closeWindow('upgrade'));

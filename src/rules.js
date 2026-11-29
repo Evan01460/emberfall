@@ -7,6 +7,7 @@ import { SLOTS } from './gearsets.js';
 import { ITEMS, RECIPES, CLASSES, HINTS, AFFIXES, NODE_TYPES, COMBAT_CLASSES, MAX_LEVEL, gradeOf, ENEMIES } from './data.js';
 import { valueOf, vendorBuyPrice, vendorSellPrice } from './economy.js';
 import { xpForLevel, rtStats } from './units.js';
+import { UNIQUE_DROPS } from './uniques.js';
 import { GEAR_FX, FX_BY_FORM, customName, customDiff, fxStrength, enchantSlots, craftSlots, canCustomise, craftTier } from './custom.js';
 import { ensureSkillState, resetForNewClass, eligibleTomes, loadoutOf, statusOf, perkOf } from './loadout.js';
 
@@ -51,7 +52,7 @@ export function removeItem(P, id, n = 1) {
   if (P.crafted && P.crafted[id] > count(P, id)) { P.crafted[id] = count(P, id); if (!P.crafted[id]) delete P.crafted[id]; }
   return true;
 }
-export function addGear(P, g) { const o = { uid: P.nextUid++, id: g.id, q: g.q, affix: g.affix ?? null }; if (g.crafted) o.crafted = true; if (g.fx?.length) o.fx = g.fx.map((e) => ({ ...e })); if (g.ench?.length) o.ench = g.ench.map((e) => ({ ...e })); if (g.cname) o.cname = g.cname; if (g.by) o.by = g.by; if (g.up > 0) o.up = Math.min(99, Math.floor(g.up)); P.gear.push(o); return o; }
+export function addGear(P, g) { const o = { uid: P.nextUid++, id: g.id, q: g.q, affix: g.affix ?? null }; if (g.crafted) o.crafted = true; if (g.fx?.length) o.fx = g.fx.map((e) => ({ ...e })); if (g.ench?.length) o.ench = g.ench.map((e) => ({ ...e })); if (g.imb?.length) o.imb = g.imb.map((e) => ({ ...e })); if (g.cname) o.cname = g.cname; if (g.by) o.by = g.by; if (g.up > 0) o.up = Math.min(99, Math.floor(g.up)); P.gear.push(o); return o; }
 export function gearName(g) {
   const af = g.affix && AFFIXES.find((a) => a.id === g.affix);
   return `${g.up > 0 ? `+${g.up} ` : ''}${customName(`${af ? af.name + ' ' : ''}${ITEMS[g.id].n}`, g.fx, g.cname)}`;
@@ -390,6 +391,14 @@ export function rollTome(P, enemyKey, boss, rng) {
   if (!ok.length) return null;
   return rng.chance(boss ? 0.45 : 0.045) ? rng.pick(ok) : null;
 }
+// Unique gear (uniques.js): each kill rolls the monster's own drop table; the piece goes straight into the bag.
+export function rollUniques(P, enemyKey, rng, bonus = 0) {
+  const out = []; for (const d of UNIQUE_DROPS[enemyKey] ?? []) {
+    if (!rng.chance(Math.min(0.5, d.chance * (1 + bonus)))) continue; const it = ITEMS[d.id]; if (!it || P.gear.some((g) => g.id === d.id && d.rarity === 'legend')) continue;   // one copy of each legendary at a time
+    addGear(P, { id: d.id, q: Math.min(1, Math.max(0.5, (it.q0 ?? 0.8) + (rng.next() - 0.5) * 0.08)) }); P.stats.uniques = (P.stats.uniques ?? 0) + 1; out.push(d.id);
+  }
+  return out;
+}
 export const ENEMIES_TOMES = {};
 for (const [k, e] of Object.entries(ENEMIES)) if (e.tomes) ENEMIES_TOMES[k] = e.tomes;
 
@@ -483,6 +492,8 @@ export const TITLES = [
   { name: 'Page-Turner', rar: 'rare', desc: 'Find 10 Torn Pages.', test: (P) => P.stats.pagesFound >= 10 }, { name: 'Starfinder', rar: 'epic', desc: 'Find 5 Starmetal Shards.', test: (P) => P.stats.starmetalFound >= 5 },
   // quest and raid titles: also derived from saved progress, so anyone who did these before titles existed still gets them
   { name: 'Vault Delver', rar: 'rare', desc: 'Open the Sunken Vault (The Weeping Wall).', test: (P) => !!P.quests?.vault?.done }, { name: 'Ringer', rar: 'rare', desc: 'Ring the Silent Bell.', test: (P) => !!P.quests?.bell?.done },
+  { name: 'Friend of the Crown', rar: 'epic', desc: 'Become Honoured in Aurelion.', test: (P) => (P.renown?.aurelia_crown ?? 0) >= 2000 },
+  { name: 'Hardened', rar: 'rare', desc: 'Reach level 40 (milestone).', test: (P) => P.level >= 40 }, { name: 'Warlord', rar: 'epic', desc: 'Reach level 60 (milestone).', test: (P) => P.level >= 60 }, { name: 'Paragon', rar: 'epic', desc: 'Reach level 80 (milestone).', test: (P) => P.level >= 80 }, { name: 'Living Legend', rar: 'legendary', desc: 'Reach level 100 (milestone).', test: (P) => P.level >= 100 },
   { name: 'Tyrant-Slayer', rar: 'epic', desc: 'Defeat the Ember Tyrant.', test: (P) => (P.stats.raids ?? 0) >= 1 }, { name: 'Tempered', rar: 'common', desc: 'Upgrade a piece of gear to +10.', test: (P) => (P.stats.maxUp ?? 0) >= 10 }, { name: 'Edge-Master', rar: 'rare', desc: 'Upgrade a piece of gear to +30.', test: (P) => (P.stats.maxUp ?? 0) >= 30 }, { name: 'Legendary Temperer', rar: 'epic', desc: 'Upgrade a piece of gear to +60.', test: (P) => (P.stats.maxUp ?? 0) >= 60 }, { name: 'Ninety-Nine', rar: 'legendary', desc: 'Upgrade a piece of gear to +99.', test: (P) => (P.stats.maxUp ?? 0) >= 99 }, { name: 'Pathfinder', rar: 'rare', desc: 'Master 3 regions (complete every goal in them).', test: (P) => Object.keys(P.adv?.mastered ?? {}).length >= 3 }, { name: 'Cartographer', rar: 'epic', desc: 'Master 12 regions.', test: (P) => Object.keys(P.adv?.mastered ?? {}).length >= 12 }, { name: 'World-Walker', rar: 'legendary', desc: 'Master 30 regions.', test: (P) => Object.keys(P.adv?.mastered ?? {}).length >= 30 }, { name: 'Spire-Walker', rar: 'rare', desc: 'Reach floor 25 of the Endless Spire.', test: (P) => (P.stats.spire ?? 0) >= 25 }, { name: 'Spire-Warden', rar: 'epic', desc: 'Reach floor 70 of the Endless Spire.', test: (P) => (P.stats.spire ?? 0) >= 70 }, { name: 'Spire-Crowned', rar: 'legendary', desc: 'Reach the summit — floor 120 of the Endless Spire.', test: (P) => (P.stats.spire ?? 0) >= 120 }, { name: 'Voidbreaker', rar: 'epic', desc: 'Clear the Citadel of the Void Emperor.', test: (P) => (P.stats.rc?.void_citadel ?? 0) >= 1 }, { name: 'Wyrmslayer', rar: 'legendary', desc: 'Clear the Wyrmcrown Sanctum.', test: (P) => (P.stats.rc?.wyrmcrown ?? 0) >= 1 }, { name: 'Titan-Breaker', rar: 'epic', desc: 'Break the Obsidian Titan with your guild.', test: (P) => (P.stats.graids ?? 0) >= 1 },
 ];
 export const titleInfo = (name) => TITLES.find((t) => t.name === name) ?? (CLASSES[Object.keys(CLASSES).find((k) => CLASSES[k].name === name)]?.mythic ? { name, rar: 'legendary', desc: `Claim the mythic class ${name}.` } : (name.startsWith('The ') ? { name, rar: 'epic', desc: `Awaken the hidden class ${name.slice(4)}.` } : { name, rar: 'epic', desc: 'A rare honour.' }));

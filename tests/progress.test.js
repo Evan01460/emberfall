@@ -342,7 +342,7 @@ test('dungeons: four two-floor dungeons you can walk through, with a daily first
   const gm = getMap('greenmeadow'), mouth = gm.portals.find((p) => p.to.map === 'goblin_warrens_1'); assert.ok(mouth, 'the cave mouth is in Greenmeadow');
   a.teleport('greenmeadow', mouth.x + 1.5, mouth.y + 0.5); a.send('move', { x: mouth.x + 1.5, y: mouth.y + 0.4, d: 'u', mv: 1 }); assert.equal(a.S.map, 'goblin_warrens_1', 'walking into the mouth enters the dungeon');
   const boss = srv.mobs.find((m) => m.map === 'goblin_warrens_2' && m.boss); a.teleport('goblin_warrens_2', boss.x - 2, boss.y); boss.threat[a.S.id] = clock.t; const g0 = a.P.gilt; srv.killMob(boss);
-  assert.ok(a.P.gilt >= g0 + 5 * 150, 'first clear bonus paid'); const g1 = a.P.gilt; boss.deadUntil = 0; boss.hp = 5; boss.threat[a.S.id] = clock.t; srv.killMob(boss); assert.ok(a.P.gilt - g1 < 5 * 150, 'only once a day');
+  assert.ok(a.P.gilt >= g0 + Math.round(5 * 150 * 0.3 * 1.5), 'first clear bonus paid'); const g1 = a.P.gilt; boss.deadUntil = 0; boss.hp = 5; boss.threat[a.S.id] = clock.t; srv.killMob(boss); assert.ok(a.P.gilt - g1 < Math.round(5 * 150 * 0.3 * 1.5), 'only once a day');
 });
 import { portalDest, blockedAt } from '../src/world.js';
 

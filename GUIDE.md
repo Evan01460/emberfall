@@ -126,8 +126,8 @@ Each rewards a powerful **class-specific hidden skill** (e.g. Warrior: Phantom E
 
 ## 7. Classes, Ascension and skills
 
-* **Level 8: Ascend.** Pick a path (e.g. Warrior → Mana Sword / Brute / Bulwark; Mage → Pyromancer / Warlock / Sage; Archer → Ranger / Sniper / Windrunner; Blacksmith → Weaponsmith / Armorsmith; Alchemist → Apothecary / Bombardier; Merchant → Auctioneer / Caravan Master). **Level 20: Mastery** — a second choice that adds an ultimate. Un-ascending costs **150 gilt × your level**.
-* **Levels 35 / 55 / 80: Advancements.** Your path grows past level 20: a new rank name, a stat tier and a new skill each time (three per path, 45 in all). They are built from mechanics — orbiting blades, rune rings, rotating beams, meteor rain, piercing lanes, chain lightning, vortices, leaping quakes, blink strikes, summoned familiars, banners, totems, wind walls, delayed bombs, shield domes — so each plays differently. Character → Ascension lists them.
+* **Level 8: Ascend (mastery at 16).** Pick a path (e.g. Warrior → Mana Sword / Brute / Bulwark; Mage → Pyromancer / Warlock / Sage; Archer → Ranger / Sniper / Windrunner; Blacksmith → Weaponsmith / Armorsmith; Alchemist → Apothecary / Bombardier; Merchant → Auctioneer / Caravan Master). **Level 20: Mastery** — a second choice that adds an ultimate. Un-ascending costs **150 gilt × your level**.
+* **Levels 28 / 46 / 66: Advancements.** Your path grows past level 20: a new rank name, a stat tier and a new skill each time (three per path, 45 in all). They are built from mechanics — orbiting blades, rune rings, rotating beams, meteor rain, piercing lanes, chain lightning, vortices, leaping quakes, blink strikes, summoned familiars, banners, totems, wind walls, delayed bombs, shield domes — so each plays differently. Character → Ascension lists them.
 * **4 skill slots.** You can only equip skills that fit your class. Sources: level-ups, **Skill Tomes**, your path, your mastery, **hidden quests**, mythic classes. Swapping is only possible out of combat.
 * **Fighting above your level is punished** (you deal much less, take more, and enemies sprint to catch you). Fight at or below your level.
 
@@ -259,7 +259,7 @@ Before every attack except **All In** the Desperado rolls dice (one per projecti
 
 * **Health ×10.** Everything that heals or shields you scales with it; flat life steal does not, so it matters far less. Old potions now heal ten times as much; the new percentage potions (alchemist, level 30+) are best for late fights.
 * **The Endless Spire** begins at the monument in Greenmeadow. Floor numbers are real levels of difficulty: do not go past floor 10 at level 10. The titles Spire-Walker (25), Spire-Warden (70) and Spire-Crowned (120) are earned simply by arriving.
-* **Raids:** talk to the Citadel Gatekeeper (a far region, level 40+) or the Wyrmcrown Warden (level 80+) with your party close by.
+* **Raids** (soak the shared blasts together, stun the caster to interrupt big casts; raid bosses drop unique gear): talk to the Citadel Gatekeeper (a far region, level 40+) or the Wyrmcrown Warden (level 80+) with your party close by.
   * Citadel wing 1: kill Krosh quickly — at half health he calls thralls. Wing 2: the Oracle twins heal and rage when the other dies; burst the second one down within seconds. Wing 3: kill the acolytes, the Choir takes only a tenth of the damage while any lives. Wing 4: the Emperor adds a court at 66%, falling stars at 40% (the red rings show where; step out), and everything at 18%.
   * Wyrmcrown follows the same rules with five wings; the Worldwyrm is the longest fight in the game.
   * Raids reset if everyone dies; a raid is also ended after 40 minutes. Only one group can be in each raid at a time.
@@ -273,3 +273,15 @@ Before every attack except **All In** the Desperado rolls dice (one per projecti
 * **Upgrades.** Success needs luck and skill: the minigame can lift a +40 step from 14% to about 18%, a smith's level and perks add a little more, and "Quick forge" skips the game. Do the early steps yourself and ask a stronger smith for the deep ones. Keep spare materials: echo shards from +20, starmetal from +50.
 * **Adventure log.** Mastering regions earns the titles Pathfinder (3), Cartographer (12) and World-Walker (30).
 
+
+
+---
+
+## Living world notes
+
+* **Levelling** is slow on purpose: about 370 kills of same-level monsters to level 30, 1,200 to level 50, 4,400 to 75, 21,000 to 100. Elites and bosses give at most 2× / 4× an ordinary kill's XP; their reward is loot. Every 5 levels from 30 is a milestone with a permanent stat bonus, gilt, titles and (from 40) a Skill Tome.
+* **Unique drops** come from rare enemies, elites, lair bosses and raid bosses (the toast says "UNIQUE DROP"). They have built-in effects, can be upgraded like any gear, and the rarest out-class crafted gear.
+* **Imbuing (Bag > Upgrade > Imbue):** every +5 on a piece opens an imbue slot (uniques +1). Smith level decides how much say you have: random stat → choose from offers → choose the stat and the roll. Stats are capped per tier.
+* **Kingdom of Aurelia** lies at the east edge of the old map; the Crown City has an armoury, a cathedral and a throne room. Each town sells goods found nowhere else; spending there raises your **renown** for discounts and a finer ware.
+* Region lair bosses each have a unique mechanic set; raid bosses add soak and interrupt phases.
+* **Gilt is scarce:** monsters, chests, dungeon clears and raids pay about a third of what they used to; shop (town-ware) gear costs three times as much and shops buy gear back at a fifth of its value. Earn gear through drops and smiths; use the Exchange for trade.

@@ -4,7 +4,7 @@
 // All hit detection (arcs, circles, projectiles) happens here; clients only draw it.
 // ─────────────────────────────────────────────────────────────────────────────
 import { clamp } from '../rng.js';
-import { ENEMIES, CLASSES, SKILLS, BASICS, MOVES, ZONES } from '../data.js';
+import { ITEMS, ENEMIES, CLASSES, SKILLS, BASICS, MOVES, ZONES } from '../data.js';
 import { getMap, blockedAt, inSafeZone, realmOf, dist, TS } from '../world.js';
 import { rtStats, enemyStats, shadeStats, enemyLevel, computeRewards, calcDamage, mobHit } from '../units.js';
 import { HP_SCALE } from '../data.js';
@@ -395,10 +395,11 @@ export const combatMethods = {
     for (const S of [...who]) { const pt = this.parties.get(S.partyId); if (pt) for (const id of pt.members) { const o = this.sessions.get(id); if (o && o.map === mob.map && dist(o.x, o.y, mob.x, mob.y) < 20) who.add(o); } }
     for (const S of who) {
       if (S.dead) continue;
-      const rw = computeRewards([{ key: mob.key, level: mob.level }], S.P.level, this.rng);
-      if (mob.elite) { rw.xp = Math.round(rw.xp * 2.5); rw.gold = Math.round(rw.gold * 2.5); }
+      const rw = computeRewards([{ key: mob.key, level: mob.level, boss: !!mob.boss, elite: !!mob.elite }], S.P.level, this.rng);
+      if (mob.elite) rw.gold = Math.round(rw.gold * 2.5);
       const gb = this.guildXpBonus?.(S.P) ?? 0; if (gb) rw.xp = Math.round(rw.xp * (1 + gb)); this.guildXp?.(S, mob.boss ? 12 : mob.elite ? 6 : 1);
       const tome = R.rollTome(S.P, mob.key, mob.boss || mob.elite, this.rng); if (tome) rw.drops[`tome_${tome}`] = 1;
+      const uniq = R.rollUniques(S.P, mob.key, this.rng, this.guildXpBonus?.(S.P) ?? 0); for (const id of uniq) this.toast(S, `* UNIQUE DROP: ${ITEMS[id].n}!`, 'secret');
       S.lastKillAt = now; if (S.rt.status?.stacks) S.voidStacks = Math.min(S.rt.status.stacks.max, (S.voidStacks ?? 0) + 1);
       this.questKill?.(S, mob); this.bountyEvent?.(S, 'kill', mob.key); if (mob.worldBoss) this.worldBossLoot?.(S); this.dungeonClear?.(S, mob); this.advKill?.(S, mob);
       const ups = R.applyKill(S.P, { rewards: rw, lowHp: S.hp < S.rt.maxHp * 0.25 });

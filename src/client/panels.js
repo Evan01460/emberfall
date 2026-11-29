@@ -2,7 +2,9 @@
 // panels simply render the latest state the server sent. All icons are pixel sprites.
 import { G, blockInput } from './state.js';
 import { ITEMS, CLASSES, SKILLS, BASICS, RECIPES, HINTS, gradeOf, AFFIXES, qualityStatMult, TYPE_ICON, fitsOf, classGear, FIT_BONUS, HP_SCALE } from '../data.js';
-import { scaledText } from '../gearscale.js';
+import { scaledText, flatScale } from '../gearscale.js';
+import { UX, uxText } from '../uniques.js';
+import { imbueText } from '../imbue.js';
 import { upMult } from '../upgrade.js';
 import { vendorBuyPrice, vendorSellPrice, TRADE_ITEMS } from '../economy.js';
 import { heatStart, heatStep, heatBand, markerPos, strikeScore, isCrafter, lockedStack, freeStack, QUENCH, REAGENTS } from '../rules.js';
@@ -45,7 +47,7 @@ export const refreshWindow = (n) => open[n]?.render();
 export const topWindow = () => Object.keys(open).at(-1);
 
 const itemLabel = (id, n) => h('span', { class: 'item' }, I.item(id, 22), n != null ? `${n}x ` : '', ITEMS[id].n);
-export const gearLabel = (g) => { const gr = gradeOf(g.q), af = g.affix && AFFIXES.find((a) => a.id === g.affix); return h('span', { class: 'item' }, I.item(g.id, 22), h('span', { class: 'grade', style: { color: gr.color } }, gearName(g)), h('span', { class: 'dim' }, `(${gr.name} ${Math.round(g.q * 100)}%)`), g.by ? h('span', { class: 'tag g', title: g.crafted ? 'Your own creation: it can only be sold to a Merchant or used to fill an order.' : `Forged by ${g.by}` }, `forged by ${g.by}`) : null, (g.fx?.length || g.ench?.length) ? h('span', { class: 'tag v' }, `${(g.fx?.length ?? 0) + (g.ench?.length ?? 0)} effect${(g.fx?.length ?? 0) + (g.ench?.length ?? 0) === 1 ? '' : 's'}`) : null); };
+export const gearLabel = (g) => { const gr = gradeOf(g.q), af = g.affix && AFFIXES.find((a) => a.id === g.affix); return h('span', { class: 'item' }, I.item(g.id, 22), h('span', { class: 'grade', style: { color: gr.color } }, gearName(g)), h('span', { class: 'dim' }, `(${gr.name} ${Math.round(g.q * 100)}%)`), g.by ? h('span', { class: 'tag g', title: g.crafted ? 'Your own creation: it can only be sold to a Merchant or used to fill an order.' : `Forged by ${g.by}` }, `forged by ${g.by}`) : null, ITEMS[g.id]?.unique ? h('span', { class: `tag ${ITEMS[g.id].unique === 'legend' ? 'r' : 'v'}`, title: `Dropped by ${ITEMS[g.id].from}` }, ITEMS[g.id].unique === 'legend' ? 'LEGENDARY' : 'UNIQUE') : null, (g.fx?.length || g.ench?.length) ? h('span', { class: 'tag v' }, `${(g.fx?.length ?? 0) + (g.ench?.length ?? 0)} effect${(g.fx?.length ?? 0) + (g.ench?.length ?? 0) === 1 ? '' : 's'}`) : null); };
 // "What should I wear?" — derived from the same table that decides the +10% class-fit bonus.
 function gearAdvice(me) {
   const g = classGear(me.classId), list = (a) => a.length ? a.join(', ') : '—';
@@ -68,6 +70,8 @@ export function gearStatText(g) {
   if (it.mp) out.push(`MP +${Math.round(it.mp * m)}`); if (it.spd) out.push(`Speed +${Math.floor(it.spd * m)}`); if (it.crit) out.push(`Crit +${Math.round(it.crit * 100)}%`); if (it.wtype) out.push(`${it.wtype} (+10% dmg)`);
   const af = g.affix && AFFIXES.find((a) => a.id === g.affix); if (af) out.push(`${af.name}: ${scaledText(af.text, g.id)}`);
   out.push(...gearFxLines(g));
+  if (it.ux) for (const x of it.ux) out.push(`${UX[x].name}: ${uxText(x, flatScale(g.id))}`);
+  if (g.imb?.length) for (const b of g.imb) out.push(`Imbued: ${imbueText(b, flatScale(g.id))}`);
   const fl = fitsOf(g.id); if (fl.length) out.push(`Made for: ${fl.map((c) => CLASSES[c]?.name ?? c).join(', ')}${G.me && fl.includes(G.me.classId) ? ` — SUITS YOUR CLASS (+${Math.round(FIT_BONUS * 100)}% stats)` : ''}`);
   return out.join(' / ');
 }
@@ -129,12 +133,15 @@ export function showSecretDone(m) {
 }
 
 // ── vendor & tavern ─────────────────────────────────────────────────────────
-export function openVendor() {
-  openWindow('vendor', 'Pell the Vendor', () => {
+export function openVendor(info = {}) {
+  openWindow('vendor', info.name ?? 'Vendor', () => {
     const buy = TRADE_ITEMS.filter((id) => vendorSellPrice(id)), me = G.me;
     const sell = Object.entries(me.items).filter(([id]) => ITEMS[id].k !== 'quest' && freeStack(me, id) > 0);
     return h('div', { class: 'grid g2' },
-      h('div', {}, h('h3', {}, 'Buy (steep prices - check the Exchange first)'), buy.map((id) => h('div', { class: 'row sb', style: { margin: '3px 0' } }, itemLabel(id), h('span', { class: 'row' }, h('span', { class: 'dim' }, `${vendorSellPrice(id)}g`), [1, 5, 10].map((n) => h('button', { class: 'btn small', onclick: () => send({ t: 'vendor.buy', itemId: id, qty: n }) }, `x${n}`)))))),
+      h('div', {}, info.ware ? h('div', { class: 'card hl', style: { margin: '0 0 8px', padding: '8px 10px' } }, h('h3', { style: { margin: '0 0 4px' } }, `Made only in ${info.ware.town}`), h('div', { class: 'dim', style: { fontSize: '11px', margin: '0 0 4px' } }, `Renown: ${info.ware.renown.name} (${info.ware.renown.points})${info.ware.renown.off ? ` - ${Math.round(info.ware.renown.off * 100)}% off` : ' - buy here to earn the town\'s trust'}`),
+        info.ware.gear.map((w) => h('div', { class: 'row sb', style: { margin: '4px 0', gap: '6px' } }, h('span', { class: 'item' }, I.item(w.id, 28), h('span', {}, h('div', {}, ITEMS[w.id].n), h('div', { class: 'dim', style: { fontSize: '11px' } }, [...statChips(w.id, ITEMS[w.id].q0 ?? 0.8).map((c) => c.textContent), ...ITEMS[w.id].ux.map((x) => `${UX[x].name}: ${uxText(x)}`)].join(' · ')))), h('button', { class: 'btn small gold', onclick: () => send({ t: 'vendor.ware', kind: 'gear', id: w.id }) }, `${fmt(w.price)}g`))),
+        info.ware.draughts.map((d) => h('div', { class: 'row sb', style: { margin: '4px 0', gap: '6px' } }, h('span', {}, h('div', {}, `${d.n}x ${d.name}`), h('div', { class: 'dim', style: { fontSize: '11px' } }, d.text)), h('button', { class: 'btn small', onclick: () => send({ t: 'vendor.ware', kind: 'draught', idx: d.idx }) }, `${fmt(d.price)}g`)))) : null,
+        h('h3', {}, 'Buy (steep prices - check the Exchange first)'), buy.map((id) => h('div', { class: 'row sb', style: { margin: '3px 0' } }, itemLabel(id), h('span', { class: 'row' }, h('span', { class: 'dim' }, `${vendorSellPrice(id)}g`), [1, 5, 10].map((n) => h('button', { class: 'btn small', onclick: () => send({ t: 'vendor.buy', itemId: id, qty: n }) }, `x${n}`)))))),
       h('div', {}, h('h3', {}, 'Sell (low prices)'), isCrafter(me) ? h('p', { class: 'dim', style: { fontSize: '12px' } }, 'The vendor will not buy guild-made goods from crafters. Sell those to a Merchant.') : null,
         sell.length ? sell.map(([id, n]) => h('div', { class: 'row sb', style: { margin: '3px 0' } }, itemLabel(id, freeStack(me, id)), h('span', { class: 'row' }, h('span', { class: 'dim' }, `${vendorBuyPrice(id)}g ea`), h('button', { class: 'btn small', onclick: () => send({ t: 'vendor.sell', itemId: id, qty: 1 }) }, 'x1'), h('button', { class: 'btn small ghost', onclick: () => send({ t: 'vendor.sell', itemId: id, qty: freeStack(me, id) }) }, 'All')))) : h('p', { class: 'dim' }, 'Nothing to sell.'),
         me.gear.filter((g) => !Object.values(me.equip).includes(g.uid) && !(isCrafter(me) && g.crafted)).map((g) => h('div', { class: 'row sb', style: { margin: '3px 0' } }, gearLabel(g), h('button', { class: 'btn small ghost', onclick: () => send({ t: 'vendor.sell', itemId: g.id, uid: g.uid }) }, `Sell ${vendorBuyPrice(g.id, g.q)}g`)))));

@@ -3,7 +3,8 @@
 // Coordinates are in tile units (floats). A tile (tx,ty) spans [tx,tx+1) × [ty,ty+1).
 // Two realms: "main" (Lanternfall and its wilds) and "hollow" (the mirror realm).
 // ─────────────────────────────────────────────────────────────────────────────
-import { EXP_ZONES, SPIRE_ZONES, SPIRE_FLOORS, FAR_EDGES, FAR_POS, REALM_EDGES, REALM_POS } from './expansion.js';
+import { HAND_TOWNS } from './wares.js';
+import { EXP_ZONES, SPIRE_ZONES, SPIRE_FLOORS, FAR_EDGES, FAR_POS, REALM_EDGES, REALM_POS, KINGDOM_EDGES, KINGDOM_POS } from './expansion.js';
 import { RAIDS } from './raids.js';
 import { Rng } from './rng.js';
 
@@ -124,7 +125,7 @@ function buildTown() {
   pt(m, 'forge', 'forge', 8, 7, { name: 'Forge & Anvil', icon: '' });
   pt(m, 'cauldron', 'cauldron', 39, 7, { name: 'Alchemist\'s Cauldron', icon: '' });
   pt(m, 'exchange', 'board', 24, 6, { name: 'Exchange Board', icon: '' });
-  pt(m, 'npc', 'vendor', 22, 14, { name: 'Pell the Vendor', icon: '', role: 'vendor', lines: ['Raw goods at honest prices! Ore, coal, hide, herbs, ink, parchment — I sell high and buy low, so check the Exchange first.'] });
+  pt(m, 'npc', 'vendor', 22, 14, { name: 'Pell the Vendor', icon: '', role: 'vendor', ware: 'town', town: 'Lanternfall', lines: ['Raw goods at honest prices! Ore, coal, hide, herbs, ink, parchment — I sell high and buy low, so check the Exchange first.'] });
   pt(m, 'npc', 'warden', 29, 21, { name: 'Warden Hale', icon: '', role: 'lore', lines: ['Welcome to Lanternfall. Fighters bring back what the wilds hide; smiths and brewers turn it into gear; merchants move it. Nobody here thrives alone.', 'East: the Whispering Quarry. West: Gloomwood. South: the Drowned Archive — and rumour says it sits on a sealed gate to somewhere else.'] });
   pt(m, 'npc', 'innkeeper', 9, 26, { name: 'Marta the Innkeeper', icon: '', role: 'tavern' });
   pt(m, 'npc', 'broker_figure', 29, 6, { name: 'The Veiled Broker', icon: '', role: 'hidden', hidden: 'broker' });
@@ -307,21 +308,58 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ── landmarks: each returns its approach node {x,y}, a walkable tile roads should reach ──────────────────
 const LM = {
+  // A village has a STYLE (src/culture.js: market, harbor, fort, hamlet, monastery, mining, grove, oasis): its own houses, ground and furnishings, a named
+  // vendor with wares of its own, an inn, an elder and a traveller with news - so no two towns look or sound alike.
   village(m, rng, x, y, L) {
-    const W = 30, H = 20, x0 = x - 15, y0 = y - 8;
-    rect(m, x0 - 1, y0 - 3, W + 2, H + 4, T.GRASS); rect(m, x0 + 2, y0 + 7, W - 4, 8, T.COBBLE);
+    const W = 30, H = 20, x0 = x - 15, y0 = y - 8, style = L.style ?? 'market';
+    rect(m, x0 - 1, y0 - 3, W + 2, H + 4, style === 'grove' || style === 'hamlet' ? T.GRASS : style === 'oasis' || style === 'harbor' ? T.SAND : style === 'mining' ? T.ROCK : T.GRASS);
+    rect(m, x0 + 2, y0 + 7, W - 4, 8, style === 'oasis' || style === 'harbor' ? T.SAND : style === 'grove' ? T.PATH : T.COBBLE);
     polyline(m, [[x, y0 + 7], [x, y0 + 17]], T.PATH, 3);
-    const hs = [box(m, x0 + 1, y0, 8, 6, x0 + 4), box(m, x0 + 11, y0, 9, 6, x0 + 15), box(m, x0 + 21, y0, 8, 6, x0 + 24)];
+    // the houses: (x offset, width, height) per style
+    const plan = { market: [[1, 8, 6], [11, 9, 6], [21, 8, 6]], harbor: [[1, 7, 6], [9, 7, 6], [17, 7, 6], [24, 5, 6]], fort: [[1, 12, 6], [17, 12, 6]], hamlet: [[2, 7, 6], [20, 7, 6]], monastery: [[8, 14, 6]],
+      mining: [[0, 6, 6], [7, 6, 6], [14, 6, 6], [21, 8, 6]], grove: [[2, 6, 6], [11, 8, 6], [22, 6, 6]], oasis: [[2, 8, 6], [20, 8, 6]] }[style] ?? [[1, 8, 6], [11, 9, 6], [21, 8, 6]];
+    const hs = plan.map(([dx, w, hh]) => box(m, x0 + dx, y0, w, hh, x0 + dx + Math.floor(w / 2)));
     for (const b of hs) { set(m, b.door.x, b.door.y + 1, T.PATH); rect(m, b.door.x - 1, b.door.y + 1, 3, 1, T.PATH); }
     for (const [dx, dy] of [[-8, 12], [8, 12]]) deco(m, 'lamp', x + dx, y0 + dy);
     deco(m, 'well', x - 2, y0 + 9, { w: 1, h: 1 }); deco(m, 'bench', x + 4, y0 + 9); deco(m, 'bench', x - 9, y0 + 9); deco(m, 'flowers', x + 7, y0 + 13, { solid: false }); deco(m, 'flowers', x - 7, y0 + 13, { solid: false });
+    const FURN = { market: [['crates', -10, 13], ['barrel', 10, 13], ['banner', -4, 7, false], ['banner', 5, 7, false]], harbor: [['barrel', -11, 13], ['barrel', -10, 14], ['crates', 11, 13], ['crates', 10, 14], ['bones', 12, 9, false]],
+      fort: [['pillar', -10, 8], ['pillar', 10, 8], ['banner', -5, 7, false], ['banner', 6, 7, false], ['pillar', -10, 15], ['pillar', 10, 15]], hamlet: [['haystack', -11, 13], ['stump', 11, 13], ['flowers', 3, 14, false]],
+      monastery: [['pillar', -6, 8], ['pillar', 7, 8], ['bench', -6, 14], ['bench', 7, 14], ['flowers', 0, 8, false], ['fountain', 0, 12]], mining: [['crates', -10, 13], ['crates', 10, 13], ['barrel', -11, 14], ['bones', 9, 10, false], ['campfire', 0, 14, false]],
+      grove: [['stump', -11, 13], ['stump', 11, 12], ['mushrooms', -8, 9, false], ['mushrooms', 9, 14, false], ['flowers', 5, 13, false]], oasis: [['flowers', -6, 13, false], ['flowers', 6, 9, false], ['barrel', 11, 13], ['crates', -11, 13], ['banner', 0, 7, false]] }[style] ?? [];
+    for (const [kind, dx, dy, solid] of FURN) if (!isBlockedTile(m, x + dx, y0 + dy)) deco(m, kind, x + dx, y0 + dy, solid === false ? { solid: false } : {});
+    if (style === 'grove') for (let k = 0; k < 14; k++) { const tx = x0 + rng.int(0, W - 1), ty = y0 + rng.int(8, 16); if (Math.abs(tx - x) > 3 && Math.abs(ty - (y0 + 11)) > 2 && tileAt(m, tx, ty) === T.GRASS && !m.decor.some((d) => d.x === tx && d.y === ty)) set(m, tx, ty, T.TREE); }
     pt(m, 'waystone', 'waystone', x + 1, y0 + 12, { name: 'Waystone' });
-    pt(m, 'npc', 'vendor', x - 5, y0 + 11, { name: L.vendor ?? 'Village Vendor', role: 'vendor', lines: ['Fair prices. Fairer than the city, some say.'] });
-    pt(m, 'npc', 'inn', x + 6, y0 + 11, { name: L.inn ?? 'Innkeeper', role: 'tavern' });
+    pt(m, 'npc', 'vendor', x - 5, y0 + 11, { name: L.vendor ?? 'Village Vendor', role: 'vendor', ware: L.ware ?? null, town: L.town ?? null, lines: ['Fair prices. Fairer than the city, some say.'] });
+    pt(m, 'npc', 'inn', x + 6, y0 + 11, { name: L.inn ?? 'Innkeeper', role: 'tavern', inn: L.innName ?? null });
     pt(m, 'npc', 'elder', x + 11, y0 + 11, { name: L.elder ?? 'Village Elder', role: 'lore', lines: L.lines ?? ['Travellers are always welcome. The roads are getting worse.'] });
+    if (L.rumor) pt(m, 'npc', 'traveller', x - 11, y0 + 11, { name: L.traveller ?? 'Traveller', role: 'lore', lines: [L.rumor] });
     for (const b of hs) pt(m, 'chest', `hchest${b.x}`, b.x + 2, b.y + 2, { name: 'Cupboard' });
     m.safe.push({ x: x0 - 1, y: y0 - 3, w: W + 2, h: H + 4 });
     return { x, y: y0 + 11, village: { x: x0, y: y0, w: W, h: H } };
+  },
+  // The capital: a castle with a throne room, a cathedral, barracks, an inn, an armourer and an apothecary around a great cobbled square. Everything here is safe ground.
+  castle(m, rng, x, y, L) {
+    const W = 44, H = 34, x0 = x - 22, y0 = y - 17;
+    rect(m, x0 - 1, y0 - 2, W + 2, H + 3, T.GRASS); rect(m, x0 + 3, y0 + 14, W - 6, 16, T.COBBLE); rect(m, x0 + 20, y0 + 13, 5, 3, T.COBBLE); polyline(m, [[x, y0 + 29], [x, y0 + 36]], T.PATH, 3);
+    const keep = box(m, x0 + 10, y0 + 1, 24, 13, x0 + 22), cath = box(m, x0 + 1, y0 + 2, 8, 8, x0 + 5), barr = box(m, x0 + 35, y0 + 2, 8, 8, x0 + 39), inn = box(m, x0 + 2, y0 + 16, 11, 7, x0 + 7), shop = box(m, x0 + 31, y0 + 16, 11, 7, x0 + 36);
+    for (const b of [keep, cath, barr, inn, shop]) { set(m, b.door.x, b.door.y + 1, T.PATH); rect(m, b.door.x - 1, b.door.y + 1, 3, 1, T.COBBLE); }
+    rect(m, x0 + 21, y0 + 14, 3, 1, T.COBBLE);
+    // the throne room: a dais, pillars and banners
+    for (const [dx, dy] of [[12, 3], [12, 9], [31, 3], [31, 9], [18, 6], [26, 6]]) deco(m, 'pillar', x0 + dx, y0 + dy);
+    deco(m, 'table', x0 + 21, y0 + 2, { w: 2, h: 1 }); for (const dx of [14, 17, 28, 31]) deco(m, 'banner', x0 + dx, y0 + 2, { solid: false });
+    deco(m, 'fountain', x0 + 20, y0 + 22, { w: 2, h: 2 }); for (const [dx, dy] of [[8, 14], [35, 14], [8, 28], [35, 28], [15, 20], [28, 20]]) deco(m, 'lamp', x0 + dx, y0 + dy);
+    for (const [dx, dy] of [[14, 25], [29, 25], [6, 25], [37, 25]]) deco(m, 'banner', x0 + dx, y0 + dy, { solid: false });
+    for (const [kind, dx, dy] of [['crates', 15, 26], ['barrel', 16, 26], ['crates', 27, 26], ['barrel', 28, 26], ['bench', 12, 24], ['bench', 31, 24], ['flowers', 5, 30], ['flowers', 38, 30], ['flowers', 10, 12], ['flowers', 33, 12]]) if (!isBlockedTile(m, x0 + dx, y0 + dy)) deco(m, kind, x0 + dx, y0 + dy, kind === 'flowers' ? { solid: false } : {});
+    pt(m, 'waystone', 'waystone', x0 + 22, y0 + 30, { name: 'Waystone' });
+    const N = (id, dx, dy, name, lines, extra = {}) => pt(m, 'npc', id, x0 + dx, y0 + dy, { name, role: 'lore', lines, ...extra });
+    N('king', 22, 4, L.king.name, L.king.lines); N('chancellor', 17, 7, L.chancellor.name, L.chancellor.lines); N('captain', 27, 7, L.captain.name, L.captain.lines);
+    N('mage', 6, 5, L.mage.name, L.mage.lines); N('crier', 22, 27, L.crier.name, L.crier.lines); N('guard1', 20, 15, 'Royal Guard', ['Move along, citizen. Or stay. The king likes a crowd.']); N('guard2', 24, 15, 'Royal Guard', ['The gate is always open. The king says it is good for morale.']);
+    pt(m, 'npc', 'armourer', x0 + 33, y0 + 24, { name: 'Master Brennick, Royal Armourer', role: 'vendor', ware: L.ware, town: 'Aurelion', lines: ['Royal steel, royal prices.'] });
+    pt(m, 'npc', 'apothecary', x0 + 38, y0 + 24, { name: 'Sister Maren, Court Apothecary', role: 'vendor', ware: L.apoth, town: 'Aurelion Court', lines: ['Everything is brewed within the hour.'] });
+    pt(m, 'npc', 'innkeeper', x0 + 7, y0 + 24, { name: 'Gilda of the Crown Inn', role: 'tavern', inn: 'The Gilded Crown' });
+    for (const b of [cath, barr, inn, shop]) pt(m, 'chest', `cchest${b.x}`, b.x + 2, b.y + 2, { name: 'Cupboard' });
+    m.safe.push({ x: x0 - 1, y: y0 - 2, w: W + 2, h: H + 3 });
+    return { x, y: y0 + 31, village: { x: x - 15, y: y - 8, w: 30, h: 20 } };
   },
   camp(m, rng, x, y, L) {
     blob(m, x, y, 6, T.SAND, rng); rect(m, x - 1, y - 1, 3, 3, T.PATH);
@@ -652,13 +690,17 @@ link('ruined_citadel', 'n', 0.5, 'aether_reach', 's', 0.5, 'To Aether Reach ^', 
   link('aether_reach', 'n', 0.5, FAR_EDGES[0][0], 's', 0.5, `To ${E.get(FAR_EDGES[0][0]).name} (Lv ${E.get(FAR_EDGES[0][0]).lvl}) ^`, 'To Aether Reach v');
   for (const [a, b, d] of FAR_EDGES) link(a, d, 0.5, b, BACK[d], 0.5, lab(b, d), lab(a, BACK[d]));
   for (const [a, b, d] of REALM_EDGES) link(a, d, 0.5, b, BACK[d], 0.5, lab(b, d), lab(a, BACK[d]));   // the five new realms
+  // the Kingdom of Aurelia, west of Saltmere Coast (src/expansion.js)
+  for (const [a, b, d] of KINGDOM_EDGES) { if (a === 'saltmere') link('saltmere', 'w', 0.5, b, 'e', 0.5, `< To ${E.get(b).name} (Lv ${E.get(b).lvl})`, 'To Saltmere Coast >'); else link(a, d, 0.5, b, BACK[d], 0.5, lab(b, d), lab(a, BACK[d])); }
   // a dangerous shortcut: from Moonspire Heights over the mountains straight into the western ring
   const wm = [...E.values()].find((e) => e.gx === 0 && e.gy === -5);
   link('moonspire', 'n', 0.5, wm.id, 's', 0.5, `Moonlit Pass: ${wm.name} (Lv ${wm.lvl}) ^`, 'To Moonspire Heights v');
 }
+// The hand-made villages get the same identity fields as the generated ones: a town name, a style, a way of life, wares of their own and a traveller with news.
+for (const [id, T] of Object.entries(HAND_TOWNS)) { const L = Z[id]?.landmarks?.find((l) => l.t === 'village'); if (L) Object.assign(L, { ware: id, town: T.town, style: T.style, culture: T.culture, rumor: T.rumor, traveller: 'Passing Peddler' }); }
 // ── the world as a graph (for the world map, route finding and "where do I go next?") ───────────────────────────────────────────────────────
 export const WORLD_POS = { town: [0, 0], quarry: [1, 0], ironhold: [2, 0], gloomwood: [-1, 0], mistfen: [-2, 0], archive: [0, 1], greenmeadow: [0, -1], saltmere: [-1, -1], sunscorch: [1, -1], emberwaste: [2, -1], cinder_foundry: [3, -1],
-  frostpeak: [0, -2], crystal_caverns: [0, -3], moonspire: [0, -4], ruined_citadel: [2, -2], aether_reach: [2, -3], ...FAR_POS, ...REALM_POS };
+  frostpeak: [0, -2], crystal_caverns: [0, -3], moonspire: [0, -4], ruined_citadel: [2, -2], aether_reach: [2, -3], ...FAR_POS, ...REALM_POS, ...KINGDOM_POS };
 let _graph = null;
 export function worldGraph() {
   if (_graph) return _graph; const g = {}, add = (a, b) => { (g[a] ??= new Set()).add(b); (g[b] ??= new Set()).add(a); };

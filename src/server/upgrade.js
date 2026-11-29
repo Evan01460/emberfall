@@ -8,7 +8,8 @@
 //   • The work is a minigame (heat, folding, rune engraving, quench, polish). The server makes the spec, the client plays it and reports
 //     what it did, and the server re-scores that and rolls the dice. The score raises the odds; it can never guarantee success.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-import { ITEMS } from '../data.js';
+import { ITEMS, TIERS, tierOf } from '../data.js';
+import { imbueSlots, imbueMode, imbueOptions, imbueCost, imbueFee, imbueValue, imbueText, MAX_IMBUES } from '../imbue.js';
 import { perkOf, masteryOf, isMythic } from '../loadout.js';
 import * as R from '../rules.js';
 import { MAX_UP, upLevel, upMult, baseChance, upgradeMats, suggestedFee, smithNeedLevel, dropChance, dropAmount, finalChance, maxJump, upgradeSpec, QUICK_SCORE, tierOfGear, critSteps, critChances } from '../upgrade.js';
@@ -17,7 +18,7 @@ export const UPG = { expireMs: 72 * 3600000, maxOut: 4, maxIn: 20, ticketMs: 10 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fin = (v) => Number.isFinite(+v);
 
-export const gearView = (g) => ({ uid: g.uid ?? null, id: g.id, q: g.q, affix: g.affix ?? null, fx: g.fx ?? null, ench: g.ench ?? null, cname: g.cname ?? null, by: g.by ?? null, up: upLevel(g) });
+export const gearView = (g) => ({ uid: g.uid ?? null, id: g.id, q: g.q, affix: g.affix ?? null, fx: g.fx ?? null, ench: g.ench ?? null, imb: g.imb ?? null, cname: g.cname ?? null, by: g.by ?? null, up: upLevel(g) });
 
 // the smith's own skill adds to the odds
 export function smithBonus(P, slot) {
@@ -61,7 +62,31 @@ export const upgradeMethods = {
     const it = ITEMS[g.id];
     return { uid: g.uid ?? null, id: g.id, up: L, maxed: L >= MAX_UP, mats, chance: baseChance(L), needLvl: smithNeedLevel(g.id, L), fee: suggestedFee(g.id, L), multNow: upMult(L), multNext: upMult(L + 1), drop: dropChance(L), dropN: dropAmount(L), slot: it?.slot ?? null, tier: tierOfGear(g.id).name };
   },
-  on_upgrade_info(S, m) { const g = S.P.gear.find((x) => x.uid === +m.uid); if (!g) return; S.conn.send({ t: 'upgrade.info', info: this.stepInfo(S.P, g), smith: R.craftFamily(S.P) === 'blacksmith', myLvl: S.P.level, bonus: smithBonus(S.P, ITEMS[g.id]?.slot), crit: critChances(1, S.P.level, !!(masteryOf(S.P) || isMythic(S.P)), upLevel(g)) }); },
+  on_upgrade_info(S, m) { const g = S.P.gear.find((x) => x.uid === +m.uid); if (!g) return; S.conn.send({ t: 'upgrade.info', info: this.stepInfo(S.P, g), smith: R.craftFamily(S.P) === 'blacksmith', myLvl: S.P.level, bonus: smithBonus(S.P, ITEMS[g.id]?.slot), crit: critChances(1, S.P.level, !!(masteryOf(S.P) || isMythic(S.P)), upLevel(g)), imbue: this.imbueInfo(S.P, g) }); },
+
+  // ── imbuing: extra stats added to the piece being tempered (src/imbue.js) ──
+  imbueInfo(P, g, forJob = false) {
+    const it = ITEMS[g.id], slots = imbueSlots(g, !!it?.unique), used = g.imb ?? [], idx = used.length, T = TIERS.find((t) => t.id === tierOf(g.id));
+    const info = { slots, used: used.map((b) => ({ ...b, text: imbueText(b) })), mode: imbueMode(P.level), canSmith: R.craftFamily(P) === 'blacksmith', max: MAX_IMBUES, options: [] };
+    if (idx < slots && T) { const cost = imbueCost(T.ing, idx); info.cost = Object.entries(cost).map(([id, n]) => ({ id, n, have: R.count(P, id) })); info.fee = imbueFee(idx); info.options = imbueOptions(g, it.slot, idx, P.level).map((s) => ({ s, v: imbueValue(s, P.level) })); }
+    void forJob; return info;
+  },
+  on_imbue(S, m) {
+    const P = S.P; if (S.dead) return; if (R.craftFamily(P) !== 'blacksmith') return this.toast(S, 'Only a Blacksmith can imbue gear.', 'bad');
+    if (!this.stationFor(S, 'blacksmith')) return this.toast(S, 'Stand at a forge or anvil to imbue.', 'bad');
+    let g, job = null;
+    if (m.jobId != null) { job = this.upg.find((x) => x.id === +m.jobId); if (!job || job.to !== S.id || job.status !== 'accepted') return; g = job.gear; } else g = P.gear.find((x) => x.uid === +m.uid);
+    if (!g) return; const it = ITEMS[g.id]; if (!it || it.k !== 'gear') return;
+    const slots = imbueSlots(g, !!it.unique), idx = (g.imb ?? []).length; if (idx >= slots) return this.toast(S, idx >= MAX_IMBUES ? 'It cannot hold any more imbues.' : `Temper it further: the next imbue slot opens at +${(idx + 1 - (it.unique ? 1 : 0)) * 5}.`, 'bad');
+    const stat = String(m.stat ?? ''), allowed = imbueOptions(g, it.slot, idx, P.level); if (!allowed.includes(stat)) return this.toast(S, imbueMode(P.level) === 'any' ? 'That stat does not suit this piece.' : 'You cannot choose that stat at your level.', 'bad');
+    const T = TIERS.find((t) => t.id === tierOf(g.id)); if (!T) return; const cost = imbueCost(T.ing, idx), fee = imbueFee(idx);
+    for (const [id, n] of Object.entries(cost)) if (R.count(P, id) < n) return this.toast(S, `You need ${n}× ${ITEMS[id]?.n ?? id} (you have ${R.count(P, id)}).`, 'bad');
+    if (P.gilt < fee) return this.toast(S, `The work costs ${fee}g in tools and flux.`, 'bad');
+    for (const [id, n] of Object.entries(cost)) R.removeItem(P, id, n); P.gilt -= fee;
+    const b = { s: stat, v: imbueValue(stat, P.level) }; (g.imb ??= []).push(b); P.stats.imbues = (P.stats.imbues ?? 0) + 1;
+    this.toast(S, `Imbued ${R.gearName(g)}: ${imbueText(b, 1)}.`, 'good'); this.recalc(S); this.afterChange(S); this.touch(S);
+    if (job) { this.say(job.from, `${P.name} imbued your ${it.n}: ${imbueText(b, 1)}.`, 'good'); this.pushUpgsFor(job); } else S.conn.send({ t: 'upgrade.info', info: this.stepInfo(P, g), smith: true, myLvl: P.level, bonus: smithBonus(P, it.slot), imbue: this.imbueInfo(P, g) });
+  },
 
   // ── a smith upgrades their own gear ──
   on_upgrade_start(S, m) {
@@ -138,7 +163,7 @@ export const upgradeMethods = {
     for (const [mid, n] of Object.entries(need)) R.removeItem(P, mid, n);
     for (const slot of Object.keys(P.equip)) if (P.equip[slot] === g.uid) R.unequip(P, slot);
     P.gear.splice(P.gear.indexOf(g), 1); P.gilt -= price;
-    const j = { id: this.nextUpg++, from: P.id, fromName: P.name, to: C.id, toName: C.name, gear: { ...g, fx: g.fx ? g.fx.map((e) => ({ ...e })) : undefined, ench: g.ench ? g.ench.map((e) => ({ ...e })) : undefined }, mats: need, price, escrow: price, status: 'pending', offer: null, created: this.now(), expires: this.now() + UPG.expireMs };
+    const j = { id: this.nextUpg++, from: P.id, fromName: P.name, to: C.id, toName: C.name, gear: { ...g, fx: g.fx ? g.fx.map((e) => ({ ...e })) : undefined, ench: g.ench ? g.ench.map((e) => ({ ...e })) : undefined, imb: g.imb ? g.imb.map((e) => ({ ...e })) : undefined }, mats: need, price, escrow: price, status: 'pending', offer: null, created: this.now(), expires: this.now() + UPG.expireMs };
     this.upg.push(j); this.recalc(S); this.touch(S); this.afterChange(S);
     this.toast(S, `Upgrade job sent to ${C.name}: ${ITEMS[g.id].n} +${L} → +${L + 1}, fee ${price}g. The piece, the materials and the fee are held until it is done.`, 'good');
     this.say(C.id, `${P.name} asks you to temper their ${ITEMS[g.id].n} (+${L} → +${L + 1}) for ${price}g. Materials are provided. Open Character → Trading → Requests.`, 'secret'); this.pushUpgsFor(j);

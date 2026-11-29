@@ -44,7 +44,7 @@ export function skillsTab(me, refresh) {
     hidden ? h('p', { class: 'clue', style: { marginTop: '8px' } }, `There ${hidden === 1 ? 'is' : 'are'} ${hidden} hidden technique${hidden === 1 ? '' : 's'} for your class. They are not for sale and nobody will say where they are.`) : null);
 }
 
-// Advancements: ordinary paths grow at levels 35 / 55 / 80; hidden and mythic classes RANK UP five times (their own ladder, see HM in advskills.js).
+// Advancements: ordinary paths grow at levels 28 / 46 / 66; hidden and mythic classes RANK UP five times (their own ladder, see HM in advskills.js).
 // Every step is a named rank, a stat tier and one new skill.
 function advancementCard(me, cur) {
   const hm = HM[me.classId], levels = hm ? hm.lv : ADV_LEVELS;
@@ -55,7 +55,7 @@ function advancementCard(me, cur) {
       h('div', { class: 'tag', style: { margin: '4px 0' } }, modText(d)),
       skill ? h('div', { class: 'row', style: { gap: '8px', alignItems: 'flex-start' } }, I.skill(skill.id, 32), h('div', {}, h('b', {}, skill.name), h('div', { class: 'dim', style: { fontSize: '12px' } }, skill.desc), h('div', { class: 'dim', style: { fontSize: '11px' } }, cdText(skill)))) : h('p', { class: 'dim', style: { fontSize: '12px' } }, 'Your class grows stronger at this level.'));
   });
-  return h('div', {}, h('h3', { style: { marginTop: '14px' } }, hm ? `Ranks (levels ${levels.join(', ')})` : 'Advancements (levels 35, 55, 80)'),
+  return h('div', {}, h('h3', { style: { marginTop: '14px' } }, hm ? `Ranks (levels ${levels.join(', ')})` : `Advancements (levels ${ADV_LEVELS.join(', ')})`),
     h('p', { class: 'dim', style: { fontSize: '12px' } }, hm ? 'Your class keeps ranking up. Each rank gives a title, a stat tier and a signature skill built from mechanics only you have. Equip them in the Skills tab.' : 'Each advancement raises your stats and teaches a skill built around a mechanic of its own — orbiting blades, shockwaves, vortices, familiars, totems, walls of force. Equip them in the Skills tab.'),
     h('div', { class: 'row', style: { alignItems: 'stretch', flexWrap: 'wrap' } }, tiers));
 }

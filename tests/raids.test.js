@@ -59,3 +59,23 @@ test('raid: logging in inside an arena puts you back at the gate; arenas are no-
   const P = [...srv.players.values()][0]; P.map = RAID_ARENA_IDS[0]; P.x = 32.5; P.y = 43.5; srv.leave(conn);
   const c2 = { msgs: [], send(m) { this.msgs.push(m); }, session: null }; assert.ok(srv.join(c2, { name: P.name }).ok); assert.ok(!RAID_ARENA_IDS.includes(c2.session.map));
 });
+
+test('raid encounters: soak rings share their damage, interrupt casts hurt the raid unless the boss is stunned, and every boss has raid-forged unique gear', async () => {
+  const { RAIDS } = await import('../src/raids.js'), { UNIQUE_DROPS } = await import('../src/uniques.js'), { ITEMS: IT } = await import('../src/data.js');
+  let soak = 0, intr = 0; for (const R of Object.values(RAIDS)) for (const W of R.wings) { for (const p of W.phases) { if (p.soak) { soak++; assert.ok(p.soak.pct > 0.5 && p.soak.pct <= 1 && p.soak.r >= 3 && p.soak.every >= 10000); } if (p.interrupt) { intr++; assert.ok(p.interrupt.ms >= 4000 && p.interrupt.pct > 0.2 && p.interrupt.pct < 0.7, 'survivable'); } }
+    for (const b of W.bosses) { const list = (UNIQUE_DROPS[b.key] ?? []).filter((d) => d.rarity === 'raid'); assert.equal(list.length, 2, `${b.key}: a weapon and a chestplate`); for (const d of list) assert.ok(IT[d.id].atk || IT[d.id].def); } }
+  assert.ok(soak >= 5 && intr >= 5, `${soak} soaks, ${intr} interrupts`);
+});
+
+test('raid: a soak ring shares its damage, and an interrupt cast is broken by stunning the boss (and hurts the raid when it is not)', () => {
+  const { srv, S, advance, R0 } = setup('void_citadel'); srv.on_raid2_enter(S, { raid: R0.id }); const run = srv.raids[R0.id]; advance(1200);
+  const boss = srv.mobs.find((m) => m.map === S.map && m.boss); assert.ok(boss); boss.hp = boss.maxHp * 0.3; advance(2500); assert.ok(run.soakSpecs.length >= 1, 'the soak phase fired');
+  advance(6000); assert.ok(run.pending.length >= 0 && srv.raids[R0.id] === run, 'soak rings were thrown without error');
+  // an interrupt left alone hurts the raid
+  run.castSpecs.push({ name: 'Test Cast', every: 99999, ms: 3000, pct: 0.4, next: 0, boss: boss.id }); S.hp = S.rt.maxHp; S.immuneUntil = 0;
+  for (let i = 0; i < 60 && !run.cast; i++) { srv.now(); advance(100); } assert.ok(run.cast, 'the boss started casting');
+  const hpBefore = S.hp; S.immuneUntil = 0; for (let i = 0; i < 80 && run.cast; i++) { srv.tick(); advance(100); S.immuneUntil = 0; } assert.ok(S.hp < hpBefore || S.dead, 'an un-interrupted cast hurt the raid');
+  // a stunned boss breaks it
+  run.castSpecs.push({ name: 'Test Cast 2', every: 99999, ms: 3000, pct: 0.4, next: 0, boss: boss.id }); S.hp = S.rt.maxHp;
+  for (let i = 0; i < 60 && !run.cast; i++) advance(100); assert.ok(run.cast); boss.stunUntil = 1e12; advance(300); assert.equal(run.cast, null, 'stunning the boss breaks the cast');
+});

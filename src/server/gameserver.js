@@ -22,8 +22,10 @@ import { ensureSkillState, eligibleTomes } from '../loadout.js';
 import { questPointVisible } from '../quests.js';
 import { ITEMS, CLASSES, ZONES, NODE_TYPES, RECIPES, RUMORS, BASE_CLASSES, ENEMIES, TOMES } from '../data.js';
 import { getMap, MAP_IDS, blockedAt, portalAt, portalDest, inSafeZone, stepMove, dist, PLAYER_SPEED, realmOf } from '../world.js';
-import { createMarket, tickMarket, listItem, cancelListing, takeFromListing, valueOf, listingValue, trend, gearFactor } from '../economy.js';
+import { createMarket, tickMarket, listItem, cancelListing, takeFromListing, valueOf, listingValue, trend, gearFactor, GOLD_RATE, WARE_MARKUP } from '../economy.js';
 import * as R from '../rules.js';
+import { WARES, renownTier } from '../wares.js';
+import { DRAUGHT_FX } from '../custom.js';
 
 export const DAY_MS = 60000;
 const SNAP_MS = 100, ME_MS = 120;
@@ -226,7 +228,7 @@ export class GameServer {
       hollow_depths: { mats: [['hollow_ore', 2, 4], ['echo_shard', 1, 3]], gear: ['hollow_maul', 'hollow_aegis', 'hollow_locket'] },
     }[S.map] ?? this.lootFor(S.map);
     P.cooldowns[key] = now + 10 * 60000;
-    const gold = this.rng.int(12, 30) * L, got = [`${gold}g`], rows = [{ k: 'gilt', n: gold }]; P.gilt += gold;
+    const gold = Math.max(1, Math.round(this.rng.int(12, 30) * L * GOLD_RATE)), got = [`${gold}g`], rows = [{ k: 'gilt', n: gold }]; P.gilt += gold;
     for (const [id, a, b] of loot.mats) { const n = this.rng.int(a, b); R.addItem(P, id, n); got.push(`${n}× ${ITEMS[id].n}`); rows.push({ k: 'item', id, n }); }
     if (this.rng.chance(0.07)) { const t = eligibleTomes(P, TOMES).filter((id) => !R.count(P, `tome_${id}`)); if (t.length) { const id = this.rng.pick(t); R.addItem(P, `tome_${id}`, 1); got.push(`a ${ITEMS[`tome_${id}`].n}!`); rows.push({ k: 'item', id: `tome_${id}`, n: 1 }); } }
     // chests never hold gear: weapons and armour come from the forge (Blacksmiths) — chests give gold, materials and the odd skill tome
@@ -246,7 +248,7 @@ export class GameServer {
 
   interactNpc(S, p) {
     const P = S.P;
-    if (p.role === 'vendor') { S.vendor = { x: p.x, y: p.y }; return S.conn.send({ t: 'ui', panel: 'vendor' }); }
+    if (p.role === 'vendor') { S.vendor = { x: p.x, y: p.y, ware: p.ware ?? null }; return S.conn.send({ t: 'ui', panel: 'vendor', name: p.name, town: p.town ?? null, ware: this.wareView(p.ware, S.P) }); }
     if (p.role === 'tavern') { S.tavern = { x: p.x, y: p.y }; return S.conn.send({ t: 'ui', panel: 'tavern' }); }
     if (p.role === 'hidden') return this.offerHidden(S, p);
     if (p.role === 'graid') return S.conn.send({ t: 'ui', panel: 'graid', name: p.name, status: this.graidStatus(S) });
@@ -328,6 +330,26 @@ export class GameServer {
   // ── NPC vendor / tavern / inventory ───────────────────────────────────────
   near(S, o, r = 4) { return o && dist(S.x, S.y, o.x, o.y) <= r; }
   on_vendor_buy(S, m) { if (!this.near(S, S.vendor)) return; const r = R.buyFromVendor(S.P, m.itemId, m.qty); this.toast(S, r.msg, r.ok ? '' : 'bad'); this.touch(S); }
+  // what a town's vendor sells that nobody else does (src/wares.js)
+  warePrice(P, key, base) { return Math.max(1, Math.round(base * (1 - renownTier(P?.renown?.[key] ?? 0).off))); }
+  wareView(key, P = null) {
+    const W = key && WARES[key]; if (!W) return null;
+    return { town: W.town, gear: W.gear.map((id) => ({ id, price: this.warePrice(P, key, ITEMS[id].v * WARE_MARKUP) })), renown: { ...renownTier(P?.renown?.[key] ?? 0), points: P?.renown?.[key] ?? 0 }, draughts: W.draughts.map((d, idx) => ({ idx, name: d.name, n: d.n, price: this.warePrice(P, key, d.price), text: d.fx.map((e) => DRAUGHT_FX[e.id]?.text ?? '').filter(Boolean).join('; ') })) };
+  }
+  renownUp(S, spent) { const P = S.P, key = S.vendor.ware, before = renownTier(P.renown?.[key] ?? 0); (P.renown ??= {})[key] = (P.renown[key] ?? 0) + Math.max(1, Math.round(spent / 10)); const after = renownTier(P.renown[key]); if (after.at > before.at) this.toast(S, `* ${WARES[key].town} now thinks of you as ${after.name}: ${Math.round(after.off * 100)}% off its wares.`, 'secret'); }
+  on_vendor_ware(S, m) {
+    if (!this.near(S, S.vendor) || !S.vendor.ware) return; const W = WARES[S.vendor.ware], P = S.P; if (!W) return;
+    if (m.kind === 'gear') {
+      const id = String(m.id); if (!W.gear.includes(id)) return; const price = this.warePrice(P, S.vendor.ware, ITEMS[id].v * WARE_MARKUP); if (P.gilt < price) return this.toast(S, `That costs ${price}g.`, 'bad');
+      P.gilt -= price; R.addGear(P, { id, q: ITEMS[id].q0 ?? 0.8 }); this.renownUp(S, price); this.toast(S, `Bought ${ITEMS[id].n} for ${price}g. It is made nowhere else.`, 'good'); this.recalc(S);
+    } else if (m.kind === 'draught') {
+      const d = W.draughts[+m.idx]; if (!d) return; const dp = this.warePrice(P, S.vendor.ware, d.price); if (P.gilt < dp) return this.toast(S, `That costs ${dp}g.`, 'bad');
+      P.gilt -= dp; this.renownUp(S, dp); P.flasks ??= []; const same = P.flasks.find((x) => x.form === 'draught' && x.name === d.name && x.by === W.town && !x.crafted);
+      if (same) same.n += d.n; else P.flasks.push({ uid: P.nextUid++, form: 'draught', name: d.name, fx: d.fx.map((e) => ({ ...e })), n: d.n, crafted: false, by: W.town });
+      this.toast(S, `Bought ${d.n}x ${d.name} for ${dp}g.`, 'good');
+    } else return;
+    this.touch(S); this.afterChange(S);
+  }
   on_vendor_sell(S, m) { if (!this.near(S, S.vendor)) return; const r = R.sellToVendor(S.P, { itemId: m.itemId, uid: m.uid, qty: m.qty }); this.toast(S, r.msg, r.ok ? '' : 'bad'); this.touch(S); }
   on_tavern_rumor(S) {
     if (!this.near(S, S.tavern)) return;
@@ -461,7 +483,7 @@ export class GameServer {
       const g = P.gear.find((x) => x.uid === +m.uid);
       if (!g || g.id !== m.itemId || R.isEquipped(P, g.uid)) return this.toast(S, 'Unequip it first.', 'bad');
       if (R.gearLocked(P, g)) return this.toast(S, 'Crafters cannot list their own creations. Sell it to a Merchant, or fill a commission on the Orders tab.', 'bad');
-      q = g.q; affix = g.affix; x = { fx: g.fx, ench: g.ench, cname: g.cname, up: g.up, by: g.by }; P.gear.splice(P.gear.indexOf(g), 1); qty = 1;
+      q = g.q; affix = g.affix; x = { fx: g.fx, ench: g.ench, imb: g.imb, cname: g.cname, up: g.up, by: g.by }; P.gear.splice(P.gear.indexOf(g), 1); qty = 1;
     } else {
       if (qty > R.freeStack(P, m.itemId)) return this.toast(S, R.lockedStack(P, m.itemId) ? `Only ${R.freeStack(P, m.itemId)} of those are tradeable — your own creations can only go to Merchants or fill orders.` : 'Not enough items.', 'bad');
       if (!R.removeItem(P, m.itemId, qty)) return this.toast(S, 'Not enough items.', 'bad');
@@ -618,7 +640,7 @@ export class GameServer {
     let pay = 0;
     for (const u of units) pay += o.kind === 'bot' ? this.botPay(o, u.q ?? 0.5) : o.price;
     const poster = o.by ? this.players.get(o.by) : null;
-    if (it.k === 'gear') for (const g of units) { P.gear.splice(P.gear.indexOf(g), 1); if (poster) R.addGear(poster, { id: g.id, q: g.q, affix: g.affix, fx: g.fx, ench: g.ench, cname: g.cname, up: g.up, by: g.by }); }
+    if (it.k === 'gear') for (const g of units) { P.gear.splice(P.gear.indexOf(g), 1); if (poster) R.addGear(poster, { id: g.id, q: g.q, affix: g.affix, fx: g.fx, ench: g.ench, imb: g.imb, cname: g.cname, up: g.up, by: g.by }); }
     else { const c = Math.min(units.length, R.lockedStack(P, o.itemId)); if (c) P.crafted[o.itemId] -= c; R.removeItem(P, o.itemId, units.length); if (poster) R.addItem(poster, o.itemId, units.length); }
     P.gilt += pay; P.stats.profit += pay; o.left -= units.length; if (o.kind !== 'bot') o.escrow = Math.max(0, o.escrow - pay);
     if (o.left <= 0) this.orders.splice(this.orders.indexOf(o), 1);
@@ -714,7 +736,7 @@ export class GameServer {
     if (!this.validOffer(A, oa, B) || !this.validOffer(B, ob, A)) { this.endTrade(tr, 'Trade failed: an offer became invalid.'); return; }
     const move = (from, to, o) => {
       for (const [id, n] of Object.entries(o.items)) { const c = Math.min(n, R.lockedStack(from, id)); if (c) from.crafted[id] -= c; R.removeItem(from, id, n); R.addItem(to, id, n); }
-      for (const uid of o.gear) { const g = from.gear.splice(from.gear.findIndex((x) => x.uid === uid), 1)[0]; R.addGear(to, { id: g.id, q: g.q, affix: g.affix, fx: g.fx, ench: g.ench, cname: g.cname, up: g.up, by: g.by }); }
+      for (const uid of o.gear) { const g = from.gear.splice(from.gear.findIndex((x) => x.uid === uid), 1)[0]; R.addGear(to, { id: g.id, q: g.q, affix: g.affix, fx: g.fx, ench: g.ench, imb: g.imb, cname: g.cname, up: g.up, by: g.by }); }
       for (const uid of o.flasks ?? []) { const i = from.flasks.findIndex((x) => x.uid === uid), f = from.flasks.splice(i, 1)[0]; const g = R.addFlask(to, { form: f.form, name: f.name, fx: f.fx, n: f.n, by: f.by }); delete g.crafted; g.q = f.q; }
       from.gilt -= o.gilt; to.gilt += o.gilt;
     };

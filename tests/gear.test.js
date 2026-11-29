@@ -16,7 +16,7 @@ const join = (classId = 'warrior') => { const clock = { t: 1_000_000 }, srv = ne
 test('seven gear slots: weapon, helmet, chestplate, leggings, boots, ring, charm - every metal, every class', () => {
   assert.deepEqual(SLOTS, ['weapon', 'head', 'chest', 'legs', 'feet', 'ring', 'charm']); assert.equal(Object.keys(SLOT_NAMES).length, 7); assert.deepEqual(ARMOR_SLOTS, ['head', 'chest', 'legs', 'feet']);
   for (const a of Object.values(ARCH)) assert.ok(SLOTS.includes(a.slot), a.name);
-  for (const slot of SLOTS) { const items = Object.entries(ITEMS).filter(([, it]) => it.k === 'gear' && it.slot === slot); assert.ok(items.length >= TIERS.length, `${slot}: a piece in every metal tier`); for (const [id] of items) assert.ok(RECIPES.some((r) => r.out === id), `${id} can be forged`); }
+  for (const slot of SLOTS) { const items = Object.entries(ITEMS).filter(([, it]) => it.k === 'gear' && it.slot === slot && !it.unique && !it.ware); assert.ok(items.length >= TIERS.length, `${slot}: a piece in every metal tier`); for (const [id] of items) assert.ok(RECIPES.some((r) => r.out === id), `${id} can be forged`); }
   assert.ok(!Object.values(ITEMS).some((it) => it.slot === 'armor'), 'no item is left in the old armor slot');
   for (const c of ALL_CLASSES) { const g = classGear(c); for (const slot of SLOTS) assert.ok(g[slot].length, `${c} has ${slot} gear made for it`); }
   // a full set is stronger than a chestplate alone, and no slot piece out-scales the metal's own weapon/chest budget

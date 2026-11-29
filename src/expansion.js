@@ -10,6 +10,7 @@
 //
 // This file is pure data + deterministic generation (no imports), shared by the game rules, the server and the map builder.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+import { FAUNA, LAIR_BOSSES, TOWNS, townName, personName, shiftColor } from './culture.js';
 const mulberry = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const pick = (r, a) => a[Math.floor(r() * a.length) % a.length];
 // Hit points grow more slowly than level beyond the old cap so fights stay a sensible length; damage and defence keep climbing.
@@ -105,6 +106,26 @@ const CELL = [
   [6, -6, 'ruin', 'spur', [5, -6]], [6, -8, 'dune', 'spur', [5, -8]], [7, -8, 'ashen', 'spur', [6, -8]], [6, -10, 'sky', 'spur', [5, -10]],
   [0, -11, 'crystal', 'spur', [0, -10]], [2, -11, 'sky', 'spur', [2, -10]], [2, -12, 'void', 'spur', [2, -11]], [4, -11, 'storm', 'spur', [4, -10]],
 ];
+
+// ── identity: every region gets creatures, a lair boss and a town of its own (src/culture.js) ──
+const usedCreature = new Set(), usedBoss = new Set(), usedPeople = new Set(), usedTowns = new Set(), usedInns = new Set();
+export const VILLAGES = {};   // region id -> { town, culture, level, style }
+const INN_A = ['Lantern', 'Hearth', 'Anchor', 'Kettle', 'Antler', 'Flagon', 'Candle', 'Bellows', 'Compass', 'Sparrow'];
+function uniqueCreature(biome, regionName, i, k, baseColor) {
+  const fa = FAUNA[biome], f = fa[(i * 2 + k + Math.floor(i / fa.length)) % fa.length], [adj, noun] = regionName.split(' ');
+  let name = `${adj} ${f.noun}`; if (usedCreature.has(name)) name = `${noun} ${f.noun}`; if (usedCreature.has(name)) name = `${adj} ${noun} ${f.noun}`; usedCreature.add(name);
+  return { name, shape: f.shape, color: shiftColor(baseColor, i * 2 + k + 1), role: f.role, moves: f.moves };
+}
+function uniqueBoss(biome, regionName, i, spur) {
+  const list = LAIR_BOSSES[biome], b0 = list[(i + (spur ? 3 : 0)) % list.length]; let t = b0.title; if (usedBoss.has(t)) t = `${b0.title} of ${regionName}`; usedBoss.add(t); return { ...b0, title: t };
+}
+const RUMORS_T = [(n, m, bs) => `They say ${bs} still holds the lair out in ${n}. And that ${m[0]} hunt the roads at dusk. Bring a friend.`, (n, m, bs) => `A trader came through yesterday with a ${m[1]} fang and no companions. Be careful in ${n}; ${bs} is real.`, (n, m, bs) => `If you hear ${m[0]} before you see them, you are already too far from the road. ${bs} keeps ${n} that way.`, (n, m, bs) => `My cousin went to hunt ${m[1]} in ${n}. He found ${bs} instead. He is fine. He does not hunt now.`];
+function townOf(biome, regionId, regionName, i, L, creatures = ['strange beasts', 'strange beasts'], bossName = 'something old') {
+  const T = TOWNS[biome], town = townName(biome, i + 3, usedTowns), inn = `The ${['Gilded', 'Weary', 'Rusted', 'Silent', 'Merry', 'Crooked'][i % 6]} ${INN_A[(i * 3) % INN_A.length]}`.replace(/^(The \w+ \w+)$/, (m) => (usedInns.has(m) ? `${m} of ${town}` : m));
+  usedInns.add(inn); VILLAGES[regionId] = { town, culture: biome, level: L, style: T.style };
+  return { town, style: T.style, culture: biome, vendor: personName('vendor', i + 1, usedPeople), inn: personName('inn', i + 5, usedPeople), innName: inn, elder: personName('elder', i + 9, usedPeople),
+    rumor: RUMORS_T[i % RUMORS_T.length](regionName, creatures, bossName), traveller: ['Weary Traveller', 'Passing Peddler', 'Road-Worn Scout', 'Wandering Bard'][i % 4], lines: [`${town} — ${regionName}. ${T.gist}`, `The ${T.job} of ${town} keep their own ways. Ask the elder before you ask the road.`, `${town} trades in what ${regionName} gives: ask the vendor about the wares you will find nowhere else.`], ware: regionId };
+}
 const key = (x, y) => `${x},${y}`;
 const cellAt = new Map(CELL.map((c) => [key(c[0], c[1]), c]));
 // who is joined to whom (ring cells to their ring neighbours, crown cells as a small tree, spurs to their parents)
@@ -137,17 +158,20 @@ for (const [cx, cy] of order) {
   const c = cellAt.get(key(cx, cy)), id = idOf.get(key(cx, cy)), dpt = depth.get(key(cx, cy)), spur = c[3] === 'spur', i = zi++, r = mulberry(5000 + i * 97), b = BIOMES.find((x) => x.id === c[2]);
   const L = Math.min(100, Math.round(34 + dpt * 4.125)), tier = tierForLevel(L), name = zoneName(b, r), cave = b.kind === 'cave', pi = dpt;
   const kitStart = (i * 2) % 5, picks = [0, 1, 2, 3].map((k) => b.kit[(kitStart + k) % 5]), pre = PREFIX[Math.min(PREFIX.length - 1, Math.floor(dpt / 2.2))];
-  const enemyIds = []; picks.forEach(([nm, sh, col, role], k) => { const eid = `${id}_m${k}`; EXP_ENEMIES[eid] = mobDef(`${pre}${nm}`, sh, col, L + (k % 2), role, tier, k === 1 ? { blunt: 0.85 } : k === 2 ? { arcane: 0.7 } : {}); enemyIds.push(eid); });
-  const eliteId = `${id}_e`, bossId = `${id}_b`, bn = b.bosses[(i + (spur ? 1 : 0)) % b.bosses.length];
+  // two of the four creatures are unique to this region (see culture.js); the other two are its biome's common kit
+  const uniq = [2, 3].map((k) => uniqueCreature(b.id, name, i, k, picks[k][2])); picks[2] = [uniq[0].name, uniq[0].shape, uniq[0].color, uniq[0].role]; picks[3] = [uniq[1].name, uniq[1].shape, uniq[1].color, uniq[1].role];
+  const enemyIds = []; picks.forEach(([nm, sh, col, role], k) => { const eid = `${id}_m${k}`; EXP_ENEMIES[eid] = mobDef(`${pre}${nm}`, sh, col, L + (k % 2), role, tier, k === 1 ? { blunt: 0.85 } : k === 2 ? { arcane: 0.7 } : {}); if (k >= 2) EXP_ENEMIES[eid].moves = uniq[k - 2].moves; enemyIds.push(eid); });
+  const lair = uniqueBoss(b.id, name, i, spur);
+  const eliteId = `${id}_e`, bossId = `${id}_b`, bn = lair.title;
   EXP_ENEMIES[eliteId] = eliteDef(`${pre}${b.elite[0]}`, b.elite[1], b.elite[2], L + 2, tier);
-  EXP_ENEMIES[bossId] = bossDef(spur ? `${bn} the Lesser` : bn, picks[1][1] === 'golem' ? 'golem' : 'brute', picks[1][2], L + 3, tier, BOSS_MOVES[(i + pi) % BOSS_MOVES.length]);
+  EXP_ENEMIES[bossId] = { ...bossDef(spur ? `${lair.title}, the Lesser` : lair.title, lair.shape, shiftColor(picks[1][2], i), L + 3, tier, BOSS_MOVES[(i + pi) % BOSS_MOVES.length]), mech: lair.mech };
   const village = !cave && (c[3] === 'hub' || (c[3] === 'ring' && dpt % 4 === 0) || (c[3] === 'crown' && cx === 2 && cy === -9)), dun = spur && !cave, dk = `far_d${String(i).padStart(2, '0')}`;
   // exits (as fractions of the region's edges): where the roads leave, so the lair can be put well away from them
   const exitsAt = []; for (const [a, bb, d] of FAR_EDGES) { const back = { n: 's', s: 'n', e: 'w', w: 'e' }[d]; if (idOf.get(key(cx, cy)) === a) exitsAt.push(d); if (idOf.get(key(cx, cy)) === bb) exitsAt.push(back); }
   const edgePt = (d) => (d === 'n' ? [0.5, 0] : d === 's' ? [0.5, 1] : d === 'w' ? [0, 0.5] : [1, 0.5]);
   const LAIRS = [[0.2, 0.2], [0.8, 0.2], [0.2, 0.78], [0.8, 0.74], [0.5, 0.5]], lairAt = LAIRS.map((p) => ({ p, d: Math.min(9, ...exitsAt.map((e) => { const q = edgePt(e); return Math.hypot((p[0] - q[0]) * 1.4, p[1] - q[1]); })) })).sort((u, v) => v.d - u.d)[(i % 2)].p;
   const lm = [];
-  if (village) lm.push({ t: 'village', at: [0.5, 0.78], vendor: pick(r, VENDORS), inn: pick(r, INNS), elder: pick(r, ELDERS), lines: [pick(r, LORE)(name), pick(r, LORE)(name)] });
+  if (village) lm.push({ t: 'village', at: [0.5, 0.78], ...townOf(b.id, id, name, i, L, [EXP_ENEMIES[enemyIds[2]].name, EXP_ENEMIES[enemyIds[3]].name], EXP_ENEMIES[bossId].name) });
   if (dun && !cave) lm.push({ t: 'dungeon', at: [0.82 - r() * 0.1, 0.3 + r() * 0.15], to: `${dk}_1`, label: `${name.split(' ')[0]} Depths (Lv ${L + 1}-${L + 5})`, signName: `${name.split(' ')[0]} Depths`, lines: [`THE ${name.toUpperCase()} DEPTHS. Whatever is down there has been waiting. (Lv ${L + 1}-${L + 5})`] });
   const jit = () => (r() - 0.5) * 0.12;
   if (!cave) lm.push({ t: 'camp', at: [0.2 + jit(), 0.4 + jit()], chest: `${pick(r, b.noun)} Camp` }, { t: 'camp', at: [0.78 + jit(), 0.35 + jit()] }, { t: 'ruin', at: [0.4 + jit(), 0.62 + jit()], chest: `${pick(r, b.adj)} Ruin` }, { t: 'ruin', at: [0.7 + jit(), 0.66 + jit()], chest: `Lost ${pick(r, ['Cache', 'Vault', 'Reliquary', 'Strongbox'])}` }, { t: 'tower', at: [0.3 + jit(), 0.28 + jit()], name: `${pick(r, ['Watch', 'Signal', 'Memorial', 'Old'])} Stone`, lines: [`Scratched into the stone: ${pick(r, ['THE ROAD GOES ON AND SO MUST YOU.', 'TURN BACK OR CARRY MORE POTIONS.', 'THE BEAST IN THE NORTH IS NOT THE WORST OF IT.', 'WE WERE HERE. THEN WE WERE NOT.', 'SEVEN CAME. ONE LEFT.'])}`] }, { t: 'shrine', at: [0.85 + jit(), 0.8 + jit()] }, { t: 'lair', at: lairAt });
@@ -210,16 +234,17 @@ for (const R of REALMS) {
   R.cells.forEach(([x, y], n) => {
     const c = local.get(key(x, y)), id = c.id, dpt = c.depth, i = zi++, r = mulberry(8000 + i * 97), leaf = !kids.has(key(x, y)), L = Math.min(100, Math.round(34 + dpt * 4.125)), tier = tierForLevel(L);
     const pre = PREFIX[Math.min(PREFIX.length - 1, Math.floor(dpt / 2.2))], name = zoneName(R, r), pi = dpt, kitStart = i % R.kit.length, picks = [0, 1, 2, 3].map((k) => R.kit[(kitStart + k) % R.kit.length]);
-    const enemyIds = picks.map(([nm, sh, col, role], k) => { const eid = `${id}_m${k}`; EXP_ENEMIES[eid] = mobDef(`${pre}${nm}`, sh, col, L + (k % 2), role, tier, k === 1 ? { blunt: 0.85 } : k === 2 ? { arcane: 0.7 } : {}); return eid; });
-    const eliteId = `${id}_e`, bossId = `${id}_b`, bn = R.bosses[(n + (leaf ? 1 : 0)) % R.bosses.length];
+    const uniq = [2, 3].map((k) => ({ ...uniqueCreature(R.key, name, i, k, picks[k][2]), shape: picks[k][1] })); picks[2] = [uniq[0].name, uniq[0].shape, uniq[0].color, uniq[0].role]; picks[3] = [uniq[1].name, uniq[1].shape, uniq[1].color, uniq[1].role];
+    const enemyIds = picks.map(([nm, sh, col, role], k) => { const eid = `${id}_m${k}`; EXP_ENEMIES[eid] = mobDef(`${pre}${nm}`, sh, col, L + (k % 2), role, tier, k === 1 ? { blunt: 0.85 } : k === 2 ? { arcane: 0.7 } : {}); if (k >= 2) EXP_ENEMIES[eid].moves = uniq[k - 2].moves; return eid; });
+    const lair = uniqueBoss(R.key, name, i, leaf), eliteId = `${id}_e`, bossId = `${id}_b`, bn = lair.title;
     EXP_ENEMIES[eliteId] = eliteDef(`${pre}${R.elite[0]}`, R.elite[1], R.elite[2], L + 2, tier);
-    EXP_ENEMIES[bossId] = bossDef(leaf ? `${bn} the Lesser` : bn, R.bossShape, R.bossColor, L + 3, tier, BOSS_MOVES[(i + pi) % BOSS_MOVES.length]);
+    EXP_ENEMIES[bossId] = { ...bossDef(leaf ? `${bn}, the Lesser` : bn, R.bossShape, shiftColor(R.bossColor, n), L + 3, tier, BOSS_MOVES[(i + pi) % BOSS_MOVES.length]), mech: lair.mech };
     const village = n === 0 || (!leaf && n % 4 === 0), dk = `rlm_d_${R.key}_${String(n).padStart(2, '0')}`, dun = leaf;
     const exitsAt = []; const back = { n: 's', s: 'n', e: 'w', w: 'e' }; for (const [a, bb, dd] of REALM_EDGES) { if (a === id) exitsAt.push(dd); if (bb === id) exitsAt.push(back[dd]); }
     const edgePt = (dd) => (dd === 'n' ? [0.5, 0] : dd === 's' ? [0.5, 1] : dd === 'w' ? [0, 0.5] : [1, 0.5]);
     const LAIRS = [[0.2, 0.2], [0.8, 0.2], [0.2, 0.78], [0.8, 0.74], [0.5, 0.5]], lairAt = LAIRS.map((q) => ({ q, d: Math.min(9, ...exitsAt.map((e) => { const t = edgePt(e); return Math.hypot((q[0] - t[0]) * 1.4, q[1] - t[1]); })) })).sort((u, v) => v.d - u.d)[i % 2].q;
     const lm = [], jit = () => (r() - 0.5) * 0.12, first = name.split(' ')[0];
-    if (village) lm.push({ t: 'village', at: [0.5, 0.78], vendor: pick(r, VENDORS), inn: pick(r, INNS), elder: pick(r, ELDERS), lines: [pick(r, LORE)(name), pick(r, LORE)(name)] });
+    if (village) lm.push({ t: 'village', at: [0.5, 0.78], ...townOf(R.key, id, name, i, L, [EXP_ENEMIES[enemyIds[2]].name, EXP_ENEMIES[enemyIds[3]].name], EXP_ENEMIES[bossId].name) });
     if (dun) lm.push({ t: 'dungeon', at: [0.82 - r() * 0.1, 0.3 + r() * 0.15], to: `${dk}_1`, label: `${first} Depths (Lv ${L + 1}-${L + 5})`, signName: `${first} Depths`, lines: [`THE ${name.toUpperCase()} DEPTHS. Something old keeps house down there. (Lv ${L + 1}-${L + 5})`] });
     lm.push({ t: 'camp', at: [0.2 + jit(), 0.4 + jit()], chest: `${pick(r, R.noun)} Camp` }, { t: 'camp', at: [0.78 + jit(), 0.35 + jit()] }, { t: 'ruin', at: [0.4 + jit(), 0.62 + jit()], chest: `${pick(r, R.adj)} Ruin` }, { t: 'ruin', at: [0.7 + jit(), 0.66 + jit()], chest: `Lost ${pick(r, ['Cache', 'Vault', 'Reliquary', 'Strongbox'])}` },
       { t: 'tower', at: [0.3 + jit(), 0.28 + jit()], name: `${pick(r, ['Watch', 'Signal', 'Memorial', 'Old'])} Stone`, lines: [`Scratched into the stone: ${pick(r, ['THE ROAD GOES ON AND SO MUST YOU.', 'TURN BACK OR CARRY MORE POTIONS.', 'IT LOOKS NOTHING LIKE THE MAPS.', 'WE WERE HERE. THEN WE WERE NOT.', 'DO NOT FOLLOW THE LIGHTS.'])}`] }, { t: 'shrine', at: [0.85 + jit(), 0.8 + jit()] }, { t: 'lair', at: lairAt });
@@ -234,6 +259,75 @@ for (const R of REALMS) {
     }
   });
 }
+
+// ── THE KINGDOM OF AURELIA ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// West of Saltmere Coast lies a proper kingdom, not a wilderness: a capital with a castle and a court (Aurelion), a wine vale, a border fortress,
+// a moor of old kings and a lake town. Levels 7-12: the region where the long climb has company. Its people, creatures, bosses and the Royal Catacombs
+// below the moor are its own; every town sells wares you cannot buy elsewhere.
+//   Saltmere Coast -- Vinewatch Vale -- Aurelion -- Kingsmere Reach        (west along the Kingsroad)
+//                          |               |
+//                      Highmarch ----- Hearthmoor  (with the Royal Catacombs beneath it)
+export const KINGDOM_CASTLE = {
+  ware: 'aurelia_crown', apoth: 'aurelia_apothecary', culture: 'kingdom',
+  king: { name: 'King Aldric IV the Gilded', lines: ['Three hundred years my line has held this crown. It is heavier than it looks, and it looks very heavy.', 'The Frost Giant keeps the north pass, the Ember Tyrant keeps the east, and I keep the peace between them. Do not tell them I said so.', 'There are old doors under this kingdom, and old promises behind them. A king who knows what is good for him lets sleeping kings lie.'] },
+  chancellor: { name: 'Chancellor Merrow', lines: ['Aurelia has a treasury, an army of nine and a very polite tax code. You may buy the royal armourer\'s wares freely: they are made nowhere else.', 'The Exchange in Lanternfall sets the price of everything but loyalty. Loyalty here is paid in cash.'] },
+  captain: { name: 'Captain Vael of the Royal Guard', lines: ['The raiders of Highmarch come at dusk from the north-east. If you are headed that way, take a friend and a lot of bandages.', 'The moor south of the city holds the old kings. The Guard does not patrol it. The Guard has opinions about the moor.'] },
+  mage: { name: 'Court Mage Ilsabet', lines: ['The Aether Reach drops things on us like a clumsy god. Most are stones. I keep the ones that sing.', 'Past the ring of the Far Reaches lie realms that are not on any royal map. I should like very much to see them. I should like even more to come back.'] },
+  crier: { name: 'Town Crier Pip', lines: ['Hear ye! The king has declared a holiday! Hear ye! The holiday is cancelled! Hear ye! The cancellation is also cancelled!'] },
+};
+export const KINGDOM_POS = {}, KINGDOM_EDGES = [], KINGDOM_TOWNS = {};
+{
+  const LEG = { ore: 'iron_ore', ing: 'steel_ingot' }, KT = (L) => ({ ...LEG, lvl: L });
+  const mk = (id, name, shape, color, L, role, res = {}, drops = []) => { EXP_ENEMIES[id] = mobDef(name, shape, color, L, role, KT(L), res, drops); return id; };
+  const D = { hide: [['hide', 0.5, 1, 2]], herb: [['herb', 0.4, 1, 2]], coal: [['coal', 0.4, 1, 3]], ink: [['ink', 0.25, 1, 1]] };
+  const cells = [
+    { key: 'vinewatch', id: 'aurelia_vinewatch', name: 'Vinewatch Vale', cell: [-2, -1], from: 'saltmere', dir: 'w', L: 7, ground: 'grass', patch: [0.2, 'sand'], trees: 0.72, water: 0.74, rocks: 0.8,
+      mobs: [['Grape-Blight Hound', 'hound', '#8a5a9a', 'fast', {}, D.hide], ['Scarecrow Husk', 'husk', '#b8a060', 'grunt', {}, D.herb], ['Wine Wasp', 'bat', '#d0a030', 'fast', {}, D.herb], ['Bramble Wraith', 'wraith', '#7a9a5a', 'caster', { blunt: 1.2 }, D.ink]],
+      elite: ["The Vintner's Ghost", 'wraith', '#c898e8'], boss: ['The Blight Baron', 'brute', '#7a4a8a'],
+      town: { town: 'Vinewatch', style: 'hamlet', vendor: 'Odile the Vintner', inn: 'Matron Perrin', elder: 'Reeve Calloway', innName: 'The Gilded Cask', rumor: 'The Blight Baron blames the weather for the vines. The vines blame the Baron. Someone dug up the old cellar again.' } },
+    { key: 'aurelion', id: 'aurelia_crown', name: 'Aurelion, the Crown City', cell: [-3, -1], from: 'aurelia_vinewatch', dir: 'w', L: 8, ground: 'grass', patch: [0.15, 'cobble'], trees: 0.78, water: 0.8, rocks: 0.82, capital: true,
+      mobs: [['Highway Bandit', 'bandit', '#9a6a4a', 'grunt', {}, D.hide], ['Toll Cutthroat', 'bandit', '#7a8a9a', 'fast', {}, D.coal], ['Gutter Cultist', 'witch', '#8a6a7a', 'caster', {}, D.ink], ['Moat Rat Swarm', 'bat', '#7a6a5a', 'fast', {}, D.hide]],
+      elite: ['Brigand Lord Cray', 'bandit', '#c8884a'], boss: ['Black Mortimer, the Toll-Taker', 'bandit', '#4a4a5a'], town: { town: 'Aurelion', style: 'castle' } },
+    { key: 'highmarch', id: 'aurelia_highmarch', name: 'Highmarch Keep', cell: [-2, -2], from: 'aurelia_vinewatch', dir: 'n', L: 10, ground: 'grass', patch: [0.3, 'cobble'], trees: 0.74, water: 0.8, rocks: 0.58,
+      mobs: [['March Raider', 'bandit', '#aa5a4a', 'grunt', {}, D.coal], ['Warg Rider', 'boar', '#6a5a4a', 'fast', {}, D.hide], ['Siege Golem', 'golem', '#8a8a98', 'tank', { slash: 0.8 }, D.coal], ['Border Witch', 'witch', '#9a5aaa', 'caster', {}, D.ink]],
+      elite: ['Warchief Dagan', 'brute', '#c8503a'], boss: ['Marchlord Hrothgar', 'golem', '#a8a8b8'],
+      town: { town: 'Highmarch Keep', style: 'fort', vendor: 'Quartermaster Voss', inn: 'Sergeant Mabry', elder: 'Marshal Ostrander', innName: "The Sentry's Rest", rumor: 'The raiders come at dusk, always from the north-east. The Marshal says it is a coincidence. The Marshal is not a good liar.' } },
+    { key: 'hearthmoor', id: 'aurelia_hearthmoor', name: 'Hearthmoor', cell: [-3, -2], from: 'aurelia_crown', dir: 'n', L: 9, ground: 'grass', patch: [0.35, 'sand'], trees: 0.7, water: 0.66, rocks: 0.76,
+      mobs: [['Moor Wisp', 'wisp', '#a8d8c8', 'caster', {}, D.ink], ['Peat Troll', 'brute', '#7a6a4a', 'tank', {}, D.hide], ['Barrow Wight', 'wraith', '#9a9ab8', 'caster', {}, D.ink], ['Moorhound', 'hound', '#6a6a5a', 'fast', {}, D.hide]],
+      elite: ['The Hag of the Moor', 'witch', '#7a9a7a'], boss: ["The Old King's Shade", 'wraith', '#b8b8d8'], dungeon: true,
+      town: { town: 'Hearthmoor', style: 'monastery', vendor: 'Brother Alaric', inn: 'Sister Constance', elder: 'Abbess Thessaly', innName: 'The Peat Fire', rumor: 'The kings are buried under the moor, in rows. The abbey counts them every Sunday. The count is not always the same.' } },
+    { key: 'kingsmere', id: 'aurelia_kingsmere', name: 'Kingsmere Reach', cell: [-4, -1], from: 'aurelia_crown', dir: 'w', L: 11, ground: 'sand', patch: [0.4, 'grass'], trees: 0.78, water: 0.5, rocks: 0.8, edge: 'water',
+      mobs: [['Mere Serpent', 'serpent', '#4a8a9a', 'fast', {}, D.hide], ['Lakeguard Revenant', 'skeleton', '#9aaab8', 'grunt', {}, D.coal], ['Lake Hag', 'witch', '#5a8a8a', 'caster', {}, D.ink], ['Heron Knight', 'skeleton', '#c8d0d8', 'tank', { pierce: 0.8 }, D.coal]],
+      elite: ['The Drowned Knight', 'skeleton', '#6a9aa8'], boss: ['The Lake Queen', 'serpent', '#3a9a9a'],
+      town: { town: 'Kingsmere', style: 'harbor', vendor: 'Pilot Haverly', inn: 'Dame Orrell', elder: 'Harbourmaster Tane', innName: 'The Heron and Crown', rumor: 'The royal barges sink every few years, and every few years the lake gives something back. Last spring it was a crown. Nobody will say whose.' } },
+  ];
+  const kids = new Map(); for (const c of cells) KINGDOM_POS[c.id] = c.cell;
+  cells.forEach((c, n) => {
+    const i = zi++, r = mulberry(11000 + n * 97), L = c.L, tier = KT(L), id = c.id, name = c.name;
+    const enemyIds = c.mobs.map(([nm, sh, col, role, res, dr], k) => mk(`${id}_m${k}`, nm, sh, col, L + (k % 2), role, res, dr)), eliteId = `${id}_e`, bossId = `${id}_b`;
+    EXP_ENEMIES[eliteId] = eliteDef(c.elite[0], c.elite[1], c.elite[2], L + 2, tier); EXP_ENEMIES[bossId] = { ...bossDef(c.boss[0], c.boss[1], c.boss[2], L + 3, tier, BOSS_MOVES[n % BOSS_MOVES.length]), mech: ['brood', 'charge', 'pillars', 'orbs', 'tides'][n % 5] };
+    const jit = () => (r() - 0.5) * 0.1, lm = [], dk = `aurelia_d_${c.key}`;
+    if (c.capital) lm.push({ t: 'castle', at: [0.5, 0.5], ...KINGDOM_CASTLE });
+    else lm.push({ t: 'village', at: [0.5, 0.78], ware: id, culture: 'kingdom', traveller: 'Royal Courier', lines: [`${c.town.town}, in the Kingdom of Aurelia. The crown's banner flies from the highest roof, and the taxes come due on the first.`, `Aurelia has a king, a court and a standing army of precisely nine soldiers. The rest are volunteers.`, `Ask the vendor about the wares of ${c.town.town}. The kingdom's best are not for export.`], ...c.town });
+    if (c.dungeon) lm.push({ t: 'dungeon', at: [0.82, 0.34], to: `${dk}_1`, label: 'Royal Catacombs (Lv 12-16)', signName: 'Royal Catacombs', lines: ['THE ROYAL CATACOMBS. Three hundred years of kings, and not all of them lie still. (Lv 12-16)'] });
+    lm.push({ t: 'camp', at: [0.2 + jit(), 0.4 + jit()], chest: `${name.split(' ')[0]} Camp` }, { t: 'camp', at: [0.78 + jit(), 0.3 + jit()] }, { t: 'ruin', at: [0.36 + jit(), 0.64 + jit()], chest: 'Old Watchpost' }, { t: 'tower', at: [0.3 + jit(), 0.26 + jit()], name: 'Kingsroad Milestone', lines: [`Carved into the stone: AURELION ${12 - n} MILES. ${['FOLLOW THE BANNERS.', 'KEEP TO THE ROAD AFTER DARK.', 'THE KING THANKS YOU FOR YOUR PATIENCE.', 'PAY THE TOLL OR PAY THE TOLLKEEPER.'][n % 4]}`] },
+      { t: 'shrine', at: [0.84 + jit(), 0.82 + jit()] }, { t: 'lair', at: [0.5, 0.14] });
+    const nodes = { herb: 14, hide: 10, ore: 10, coal: 8 }; if (c.key === 'hearthmoor' || c.key === 'kingsmere') nodes.shelf = 4;
+    EXP_ZONES.push({ id, name, lvl: L, kind: 'out', theme: 'main', biome: 'kingdom', w: 144, h: 104, seed: 12000 + n * 31, ground: c.ground, patch: c.patch, edge: c.edge === 'water' ? 'water' : undefined, trees: c.trees, thin: 0.3, water: c.water, rocks: c.rocks, fs: 12 + n * 2,
+      landmarks: lm, nodes, mobs: 50, chests: 8, deco: [['flowers', 30, { solid: false }], ['stump', 8], ['haystack', 6]], waystones: 1, enemies: enemyIds, elite: eliteId, boss: bossId, tier: 'iron', parent: c.from, depth: n + 1, role: 'kingdom', biomeId: 'kingdom', gx: c.cell[0], gy: c.cell[1], village: !c.capital, dungeon: c.dungeon ? dk : null, kingdom: true });
+    KINGDOM_EDGES.push([c.from, id, c.dir]); KINGDOM_TOWNS[id] = { town: c.town.town, culture: 'kingdom', level: L, style: c.town.style, rumor: c.town.rumor };
+    if (c.dungeon) {
+      const dl = L + 3, dBoss = `${dk}_b`, tierD = KT(dl);
+      EXP_ENEMIES[dBoss] = { ...bossDef('Aldric the Third, the Restless King', 'warden', '#d8d8f0', dl + 4, tierD, ['smash', 'slam', 'sentence', 'rift_collapse', 'unwrite']), mech: 'clones' };
+      const de = [['Crypt Guard', 'skeleton', '#b8c0c8', 'grunt', {}, D.coal], ['Embalmer Witch', 'witch', '#a89ab8', 'caster', {}, D.ink], ['Barrow Brute', 'brute', '#8a8a78', 'tank', {}, D.hide], ['Gravebound Hound', 'hound', '#6a6a7a', 'fast', {}, D.hide]].map(([nm, sh, col, role, res, dr], k) => mk(`${dk}_m${k}`, nm, sh, col, dl + (k % 3), role, res, dr));
+      EXP_ENEMIES[de[1]].torn = 0.05;   // the Embalmer Witches of the Royal Catacombs carry torn pages, like the shelves of the Drowned Archive
+      EXP_ZONES.push({ id: `${dk}_1`, name: 'Royal Catacombs — Ossuary', lvl: dl, dungeon: true, biome: 'kingdom', theme: 'cave', enemies: de, elite: eliteId, tier: 'iron', floor: 1, dk, seed: 12100 + n * 13, parentZone: id });
+      EXP_ZONES.push({ id: `${dk}_2`, name: 'Royal Catacombs — Throne of Kings', lvl: dl + 2, dungeon: true, biome: 'kingdom', theme: 'cave', enemies: de, elite: eliteId, boss: dBoss, tier: 'iron', floor: 2, dk, seed: 12101 + n * 13, parentZone: id });
+    }
+  });
+  void kids;
+}
+// the people of the court (read by src/world.js LM.castle); declared before the block above runs, see the export just under it
 
 // raid gates: the first is a hub spur (an early raid), the second is the front door of the Crown
 FAR_GATES.void_citadel = idOf.get(key(3, -4)); FAR_GATES.wyrmcrown = idOf.get(key(2, -9));

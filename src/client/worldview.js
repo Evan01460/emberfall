@@ -11,8 +11,9 @@ import { listen } from './listeners.js';
 import { actionFor } from './keys.js';
 import { drawBadge, drawTitle, TITLE_COL } from './badges.js';
 import { titleInfo } from '../rules.js';
-import { C, q, blit, flipped, drawText, drawTag, cellAt, pdisc, pring, pline, prect, vignette, hex } from './px.js';
-import { groundTile, wallSprite, doorSprite, treeSprite, rockSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
+import { MountainLayer } from './mountain.js';
+import { hash as hash2, C, q, blit, flipped, drawText, drawTag, cellAt, pdisc, pring, pline, prect, vignette, hex } from './px.js';
+import { groundTile, wallSprite, doorSprite, treeSprite, rockSprite, cliffSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
 import { uiIcon } from './icons.js';
 import { navTarget } from './worldmap.js';
 import { drawHazards } from './hazards.js';
@@ -60,6 +61,7 @@ export class WorldView {
   get vh() { return this.cv.height / this.Z; }
   setMap(id) {
     this.mapId = id; this.map = getMap(id); this.doors.clear();
+    this.mountains = !this.map.cave && this.map.theme !== 'cave' && this.map.theme !== 'hollow' ? new MountainLayer(this.map) : null;   // outdoor rock is mountain relief
     { const L = [], R = { lamp: 100, campfire: 84, furnace: 64, fireplace: 64, window: 46, fountain: 40, obelisk: 50 }; for (const d of this.map.decor) if (R[d.kind]) L.push({ x: (d.x + (d.w ?? 1) / 2) * TS, y: (d.y + 0.5) * TS, r: R[d.kind], w: d.kind === 'window' }); for (const p of this.map.points) if (['camp', 'waystone', 'forge', 'cauldron', 'exchange', 'board'].includes(p.kind)) L.push({ x: p.x * TS, y: p.y * TS, r: p.kind === 'waystone' ? 80 : 60 }); this.lights = L; }
     const m = this.map, c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
     const g = c.getContext('2d'), P = PAL[m.theme], H = (a) => hex(a[0]);
@@ -185,17 +187,18 @@ export class WorldView {
     const tAt = (x, y) => (x < 0 || y < 0 || x >= m.w || y >= m.h ? T.WALL : m.tiles[y * m.w + x]);
     for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
       const tt = m.tiles[ty * m.w + tx], v = Math.floor(((tx * 7 + ty * 13) % 4 + 4) % 4); let base = tt;
-      if (tt === T.TREE) base = T.GRASS; else if (tt === T.ROCK) base = th === 'hollow' ? T.HOLLOW : T.SAND; else if (tt === T.CRYSTAL) base = T.HOLLOW; else if (tt === T.WALL || tt === T.SHELF || tt === T.DOOR) base = T.FLOOR;
+      if (tt === T.TREE) base = T.GRASS; else if (tt === T.ROCK) base = th === 'hollow' ? T.HOLLOW : this.mountains ? T.ROCK : T.SAND; else if (tt === T.CRYSTAL) base = T.HOLLOW; else if (tt === T.WALL || tt === T.SHELF || tt === T.DOOR) base = T.FLOOR;
       g.drawImage(groundTile(base, v, th, stone, tt === T.WATER ? wf : 0), tx * TS, ty * TS, TS, TS);
       const foot = (ty + 1) * TS, cxp = tx * TS + TS / 2;
       if (tt === T.WALL) { const capped = tAt(tx, ty - 1) !== T.WALL; list.push({ y: foot, fn: () => g.drawImage(wallSprite(th, capped, v & 1), tx * TS, foot - 40, TS, 40) }); }
       else if (tt === T.DOOR) { const open = this.doorOpenAmount(tx, ty); list.push({ y: ty * TS + 1, fn: () => g.drawImage(doorSprite(th, open), tx * TS, foot - 40, TS, 40) }); }
       else if (tt === T.TREE) list.push({ y: foot - 2, fn: () => { blit(g, shadowSprite(22), cxp + 3, foot + 1); blit(g, treeSprite(th, (tx * 3 + ty * 5) % 3, f2 && (tx + ty) % 2 ? 1 : 0), cxp, foot + 2); } });
-      else if (tt === T.ROCK) list.push({ y: foot - 2, fn: () => blit(g, rockSprite(th, (tx + ty * 3) % 4), cxp, foot) });
+      else if (tt === T.ROCK) { if (this.mountains) { if (tAt(tx, ty + 1) !== T.ROCK && ty + 1 < m.h) list.push({ y: foot, fn: () => blit(g, cliffSprite(th, ((tx * 7 + ty * 13) % 3 + 3) % 3), cxp, foot) }); } else list.push({ y: foot - 2, fn: () => blit(g, rockSprite(th, (tx + ty * 3) % 4), cxp, foot) }); }
       else if (tt === T.CRYSTAL) list.push({ y: foot - 2, fn: () => blit(g, crystalSprite((Math.floor(t / 500) + tx + ty) % 2), cxp, foot) });
       else if (tt === T.SHELF) list.push({ y: foot, fn: () => blit(g, shelfSprite((tx + ty) % 3), cxp, foot) });
       else if (tt === T.CHASM) { g.fillStyle = 'rgba(120,60,200,.10)'; g.fillRect(tx * TS, ty * TS, TS, TS); }
     }
+    if (this.mountains) this.mountains.draw(g, camX, camY, this.vw, this.vh, TS);        // the mountain relief goes over the ground, under the objects
     // portals: dithered pulse + chevrons
     for (const p of m.portals) { const px = p.x * TS, py = p.y * TS, pw = p.w * TS, ph = p.h * TS, pulse = Math.floor(t / 300) % 2; prect(g, px, py, pw, ph, th === 'hollow' ? 'rgba(190,140,255,.45)' : 'rgba(255,220,130,.40)', pulse); for (let i = 0; i < Math.max(p.w, p.h); i++) { const o = Math.floor(t / 160 + i) % 4 * C; if (p.w > p.h) { cellAt(g, px + i * TS + 14, py + 8 + o, '#ffffff'); cellAt(g, px + i * TS + 18, py + 8 + o, '#ffffff'); } else { cellAt(g, px + 8 + o, py + i * TS + 14, '#ffffff'); cellAt(g, px + 8 + o, py + i * TS + 18, '#ffffff'); } } }
     // decor

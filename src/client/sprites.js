@@ -42,7 +42,8 @@ export function groundTile(type, v, theme, stone = false, frame = 0) {
     switch (type) {
       case T.GRASS: case T.TREE: fillNoise(pen, P.grass, v, 1, 0.14, 0.08); for (let i = 0; i < 3; i++) { const x = 1 + Math.floor(hash(i, v, 7) * 13), y = 2 + Math.floor(hash(i, v, 8) * 12); pen.p(x, y, P.grass[3]); pen.p(x, y - 1, P.grass[3]); pen.p(x + 1, y - 1, P.grass[3]); } if (theme0(P) && hash(v, 31, 99) < 0.16) { const fx = 2 + Math.floor(hash(v, 32, 7) * 11), fy = 3 + Math.floor(hash(v, 33, 8) * 10), fc = ['#ffffff', '#f4d0ff', '#ffe36b', '#ff9ad5'][Math.floor(hash(v, 34, 9) * 4)]; pen.p(fx, fy, fc); pen.p(fx + 1, fy, fc); pen.p(fx, fy + 1, '#3f9a3a'); } break;
       case T.PATH: fillNoise(pen, P.path, v, 2, 0.18, 0.1); for (let i = 0; i < 3; i++) { const x = 1 + Math.floor(hash(i, v, 5) * 12), y = 1 + Math.floor(hash(i, v, 6) * 13); pen.r(x, y, 2, 1, P.path[3]); pen.r(x, y + 1, 2, 1, P.path[2]); } break;
-      case T.SAND: case T.ROCK: fillNoise(pen, P.sand, v, 3, 0.15, 0.1); for (let i = 0; i < 4; i++) pen.p(Math.floor(hash(i, v, 9) * 16), Math.floor(hash(i, v, 4) * 16), P.sand[2]); break;
+      case T.ROCK: fillNoise(pen, [P.rock[2], P.rock[1], shade(P.rock[2], 0.7), P.rock[0]], v, 7, 0.22, 0.06); for (let i = 0; i < 5; i++) pen.p(Math.floor(hash(i, v, 31) * 16), Math.floor(hash(i, v, 32) * 16), P.rock[0]); break;   // scree under a mountain
+      case T.SAND: fillNoise(pen, P.sand, v, 3, 0.15, 0.1); for (let i = 0; i < 4; i++) pen.p(Math.floor(hash(i, v, 9) * 16), Math.floor(hash(i, v, 4) * 16), P.sand[2]); break;
       case T.HOLLOW: case T.CRYSTAL: fillNoise(pen, P.hollow, v, 4, 0.14, 0.06); for (let i = 0; i < 3; i++) pen.p(Math.floor(hash(i, v, 2) * 16), Math.floor(hash(i, v, 3) * 16), theme === 'hollow' ? '#9a7ae0' : P.hollow[3]); break;
       case T.VOID: fillNoise(pen, P.void, v, 5, 0.2, 0.04); for (let i = 0; i < 2; i++) pen.p(Math.floor(hash(i, v, 12) * 16), Math.floor(hash(i, v, 13) * 16), '#a98af0'); break;
       case T.CHASM: fillNoise(pen, P.chasm, v, 6, 0.3, 0.03); pen.r(0, 0, 16, 1, P.chasm[3]); break;
@@ -147,6 +148,20 @@ export function rockSprite(theme, v) {
     pen.r(3, 13, 12, 1, P[2]); for (let i = 0; i < 3; i++) pen.p(4 + Math.floor(hash(i, v, 5) * 9), 8 + Math.floor(hash(i, v, 6) * 4), P[2]);
     if (v % 4 === 1) { pen.r(5, 7, 4, 1, '#4a8a3c'); pen.r(6, 6, 2, 1, '#5fa352'); }
   }));
+}
+// The south face of a mountain (see mountain.js for the relief itself): a vertical cliff with strata, lit along its crest and dark at the foot.
+export function cliffSprite(theme, v) {
+  return memo(`cl${theme}:${v}`, () => sprite(16, 11, (pen) => {
+    const P = (PAL[theme] ?? PAL.main).rock;
+    for (let y = 0; y < 11; y++) for (let x = 0; x < 16; x++) {
+      const r = hash(x, y, v * 3 + 1), streak = hash(Math.floor(x / 2), 5, v) ;
+      let c = streak < 0.3 ? P[0] : streak < 0.7 ? P[1] : P[2]; if (r > 0.9) c = P[2]; else if (r < 0.1) c = P[3];
+      if (y === 0) c = P[3]; else if (y === 1) c = P[0]; else if (y % 3 === 0 && r < 0.6) c = shade(c, 0.78);
+      if (y >= 9) c = shade(c, 0.7);
+      pen.p(x, y, c);
+    }
+    for (let x = 0; x < 16; x++) if (hash(x, 8, v) < 0.35) pen.p(x, 10, P[2]);
+  }, { outline: null }));
 }
 export function crystalSprite(frame) {
   return memo(`c${frame}`, () => sprite(18, 24, (pen) => {

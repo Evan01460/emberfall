@@ -552,7 +552,12 @@ function paintTerrain(S, m) {
   const rockFrac = Math.min(0.26, (S.rocks != null ? (1 - S.rocks) * 0.9 : 0.015) * { highland: 1.5, valley: 1.3, swamp: 0.25, archipelago: 0.5, coast: 0.8, basin: 0.8, meadow: 1 }[shape]);
   const ev = new Float32Array(N); for (let i = 0; i < N; i++) ev[i] = e[i] + (tex[i] - 0.5) * 0.08;
   const rockMask = new Uint8Array(N); for (let i = 0; i < N; i++) rockMask[i] = land[i] && !wet[i] ? 1 : 0;
-  const qr = quantile(ev, rockMask, rockFrac), rock = new Uint8Array(N); for (let i = 0; i < N; i++) if (!wet[i] && ev[i] > qr && g !== T.ROCK) rock[i] = 1;   // (the threshold is measured inland, but rock runs right to the map edge)
+  const qr = quantile(ev, rockMask, rockFrac), rock = new Uint8Array(N); for (let i = 0; i < N; i++) if (!wet[i] && ev[i] > qr && g !== T.ROCK) rock[i] = 1;
+  // a mountain is a mass, not a scatter: smooth the ragged mask (majority of the 3x3 neighbourhood, twice) and drop any lump smaller than ~30 tiles
+  if (rockFrac > 0.004) {
+    for (let it = 0; it < 2; it++) { const nr = new Uint8Array(N); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; let c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) c += rock[i + dy * w + dx]; nr[i] = c >= 5 && !wet[i] ? 1 : 0; } rock.set(nr); }
+    const lab = new Uint8Array(N); for (let i = 0; i < N; i++) { if (!rock[i] || lab[i]) continue; const comp = [i]; lab[i] = 1; for (let k = 0; k < comp.length; k++) { const c = comp[k], x = c % w, y = (c / w) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const j = ny * w + nx; if (rock[j] && !lab[j]) { lab[j] = 1; comp.push(j); } } } if (comp.length < 30) for (const c of comp) rock[c] = 0; }
+  }   // (the threshold is measured inland, but rock runs right to the map edge)
   for (let i = 0; i < N; i++) if (wet[i]) m.tiles[i] = WT; else if (rock[i]) m.tiles[i] = RT;
   // beaches along the water (not in bogs, snow or fungal ground)
   const wd = waterDistance(m, 3, WT);
@@ -673,7 +678,7 @@ function genCave(S) {
   // CAVE ENGINE v2. Each cave has its own archetype: a WARREN (many small chambers), a CAVERN (great halls hung with pillars) or a GORGE (one long
   // winding canyon with side alcoves). Then it gets an underground river (or a lava fissure in volcanic rock), pillars where it is open, crystal clusters
   // growing on the walls beside the floor, and pools.
-  const shape = S.cave ?? ['warren', 'cavern', 'gorge'][Math.floor(hh(seed, 4, 4) * 3)]; m.shape = shape;
+  const shape = S.cave ?? ['warren', 'cavern', 'gorge'][Math.floor(hh(seed, 4, 4) * 3)]; m.shape = shape; m.cave = true;
   const smooth = (cells0, iters, thr = 5) => { let c0 = cells0; for (let it = 0; it < iters; it++) { const n = new Uint8Array(w * h); for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { let c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) c += c0[(y + dy) * w + x + dx]; n[y * w + x] = c >= thr ? 1 : 0; } c0 = n; } return c0; };
   const mkCells = (attempt) => {
     let cells = new Uint8Array(w * h);

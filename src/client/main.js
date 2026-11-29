@@ -6,7 +6,7 @@ import { answered } from './ask.js';
 import { startTutorial } from './tutorial.js';
 import { playCinematic, afterCinematic } from './cinematic.js';
 import { HP_SCALE } from '../data.js';
-import { connectWs, connectLocal, soloCharacters, wipeSolo } from './net.js';
+import { connectWs, connectLocal, soloCharacters, wipeSolo, warmUp, warmSecs } from './net.js';
 import { WorldView } from './worldview.js';
 import { buildHud, updateHud, updateHotbar, showDeath, hideDeath, setPrompt, minimapCanvas, addChat, showAnnounce, showBossMsg, showInvite, setPvp, setWar, playerMenu, showWho, openTrade, updateTrade, endTrade, dismissMenu } from './ui.js';
 import { sfx, toggleMute, isMuted } from './sfx.js';
@@ -33,7 +33,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 // ── login screen ────────────────────────────────────────────────────────────
 function showLogin(notice = '') {
   stopGame(); startTitleScene(); playTrack('title');
-  let mode = 'solo', cls = 'warrior';
+  let mode = ['solo', 'public', 'server'].includes(lsGet('emberfall.mode', 'solo')) ? lsGet('emberfall.mode', 'solo') : 'solo', cls = 'warrior';
   const name = h('input', { id: 'login-name', value: lsGet(LS_NAME, ''), maxlength: 16, placeholder: 'Character name', autocomplete: 'off' });
   const pass = h('input', { id: 'login-pass', type: 'password', placeholder: 'Passphrase (online, 4+ letters)', autocomplete: 'current-password' });
   const defUrl = /^https?:$/.test(location.protocol) && location.host && location.host !== 'null' ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws` : 'ws://localhost:8080/ws';
@@ -44,7 +44,7 @@ function showLogin(notice = '') {
   const paint = () => {
     const card = (c) => { const d = CLASSES[c]; return h('button', { class: `choice ${cls === c ? 'on' : ''}`, onclick: () => { cls = c; paint(); } }, h('div', { class: 'big' }, I.cls(c, 40)), h('b', {}, d.name), h('p', {}, d.role ?? d.desc)); };
     clsBox.replaceChildren(h('h3', {}, 'Fighters — hunt, gather, level'), h('div', { class: 'choice-row' }, ['warrior', 'mage', 'archer'].map(card)), h('h3', {}, 'Trade classes — craft, brew, trade (they hire blades to fight)'), h('div', { class: 'choice-row' }, ['blacksmith', 'alchemist', 'merchant'].map(card)));
-    const mb = (id, label) => h('button', { class: `btn ${mode === id ? 'gold' : ''}`, onclick: () => { mode = id; paint(); } }, label);
+    const mb = (id, label) => h('button', { class: `btn ${mode === id ? 'gold' : ''}`, onclick: () => { mode = id; lsSet('emberfall.mode', id); paint(); warmCurrent(); } }, label);
     modeBox.replaceChildren(h('div', { class: 'row', style: { justifyContent: 'center', marginBottom: '8px' } }, mb('solo', 'Solo world'), mb('public', 'Online · Public world'), mb('server', 'Online · My own server')),
       mode === 'public' ? h('div', { style: { textAlign: 'center' } },
         h('div', { class: 'dim', style: { fontSize: '12px', marginTop: '4px' } }, 'ONE global world for everybody, on any network. No setup: the first player hosts it from their browser and everyone else joins them over the internet (with relay servers for strict networks). If the host leaves, the next arrival continues the world from the latest backup, and your character is also kept privately in this browser. Needs a passphrase (4+ letters) so nobody steals your character.'))
@@ -52,28 +52,47 @@ function showLogin(notice = '') {
       : h('div', { class: 'dim', style: { textAlign: 'center', fontSize: '12px' } }, 'Your own private Lanternfall, saved in this browser. Same game, same rules — other adventurers are simulated by the market. Switch to Online to meet real players.'));
   };
   paint();
+  // start waking the online server the moment the title screen shows, so it is usually awake by the time you have typed a name
+  const status = h('div', { class: 'dim', style: { textAlign: 'center', fontSize: '12px', minHeight: '16px', margin: '2px 0' } });
+  let statusTimer = null, lastWarmUrl = '';
+  const paintStatus = (url) => {
+    clearInterval(statusTimer); if (!url) { status.textContent = ''; return; }
+    const say = () => {
+      const w = warmUp(url);
+      status.textContent = w.state === 'ready' ? '● Server awake — you can go in right away.' : w.state === 'failed' ? '○ The server is not answering. Solo world always works.' : `◌ Waking the server (free hosting sleeps when idle)… ${warmSecs(w)}s — you can log in now and you will be let in as soon as it is up.`;
+      status.style.color = w.state === 'ready' ? '#7ed67e' : w.state === 'failed' ? '#e07a7a' : '#e0c070';
+    };
+    say(); statusTimer = setInterval(() => { if (!status.isConnected) { clearInterval(statusTimer); return; } say(); }, 1000);
+  };
+  const warmCurrent = async () => {
+    const ded = await dedicatedServer(); if (ded) warmUp(ded);   // always pre-warm the public server, whatever tab is showing
+    const u = mode === 'public' ? ded : mode === 'server' ? url.value.trim() : '';
+    if (u === lastWarmUrl && statusTimer) return; lastWarmUrl = u; paintStatus(u);
+  };
   const go = async (create) => {
     err.textContent = ''; const n = name.value.trim(); if (n.length < 2) { err.textContent = 'Pick a name (2+ letters).'; return; }
-    lsSet(LS_NAME, n); btns.forEach((b) => (b.disabled = true));
+    lsSet(LS_NAME, n); lsSet('emberfall.mode', mode); btns.forEach((b) => (b.disabled = true)); const onStatus = (t) => { status.textContent = t; };
     try {
       let r;
       if (mode === 'solo') r = await connectLocal({ name: n, create: create ? { classId: cls } : null });
       else if (mode === 'public') {
         const login = { name: n, pass: pass.value, create: create ? { classId: cls } : null }, ded = await dedicatedServer();
-        r = ded ? await connectWs(ded, login) : await connectPublic(login);
+        r = ded ? await connectWs(ded, login, { onStatus }) : await connectPublic(login);
       }
-      else { lsSet(LS_URL, url.value.trim()); r = await connectWs(url.value.trim(), { name: n, pass: pass.value, create: create ? { classId: cls } : null }); }
+      else { lsSet(LS_URL, url.value.trim()); r = await connectWs(url.value.trim(), { name: n, pass: pass.value, create: create ? { classId: cls } : null }, { onStatus }); }
       enter(r);
-    } catch (e) { err.textContent = e.message; btns.forEach((b) => (b.disabled = false)); }
+    } catch (e) { err.textContent = e.message; btns.forEach((b) => (b.disabled = false)); warmCurrent(); }
   };
+  url.addEventListener('change', () => { if (mode === 'server') warmCurrent(); });
   const bNew = h('button', { class: 'btn primary', style: { fontSize: '16px', padding: '10px 26px' }, onclick: () => go(true) }, 'Create character & enter');
   const bLog = h('button', { class: 'btn', style: { padding: '10px 22px' }, onclick: () => go(false) }, 'Log in as existing');
   const btns = [bNew, bLog];
   app.replaceChildren(h('div', { class: 'title' },
     h('h1', {}, 'EMBERFALL'), h('div', { class: 'sub' }, 'A living world of steel, craft and trade — with another world folded inside it.'),
     modeBox, h('div', { class: 'row', style: { justifyContent: 'center', margin: '8px 0' } }, name, h('span', { class: 'dim' }, ''), pass), clsBox,
-    h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '8px' } }, bNew, bLog), err,
+    status, h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '8px' } }, bNew, bLog), err,
     saved.length ? h('div', { class: 'dim', style: { marginTop: '14px' } }, 'Solo characters on this device: ', saved.map((s) => h('button', { class: 'btn small ghost', onclick: () => { name.value = s.name; mode = 'solo'; paint(); go(false); } }, `${s.name} Lv${s.level}`)), h('button', { class: 'btn small ghost', style: { marginLeft: '8px' }, onclick: () => { if (confirm_('Erase ALL solo characters on this device?')) { wipeSolo(); showLogin(); } } }, 'erase all')) : null));
+  warmCurrent();
 }
 function confirm_(msg) { return window.confirm ? window.confirm(msg) || false : false; }
 

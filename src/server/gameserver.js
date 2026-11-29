@@ -86,7 +86,7 @@ export class GameServer {
     if (old) { old.conn.send({ t: 'kicked', msg: 'Logged in from elsewhere.' }); this.leave(old.conn); }
     // Safety: never resume inside a dead map/blocked tile.
     const mp = getMap(P.map in POINTS ? P.map : 'town');
-    if (!(P.map in POINTS) || blockedAt(mp, P.x, P.y)) { P.map = 'town'; P.x = 26.5; P.y = 19.5; }
+    if (!(P.map in POINTS)) { P.map = 'town'; P.x = 26.5; P.y = 19.5; } else if (blockedAt(mp, P.x, P.y)) { P.x = mp.spawn.x; P.y = mp.spawn.y; }   // saved spot is now inside a tree (the map was redrawn): start at the map's arrival point
     else if (RAID_ARENA_IDS.includes(P.map)) { const R0 = Object.values(RAIDS).find((r) => r.wings.some((w) => w.id === P.map)), ex = getMap(R0.entry.map).raidExit ?? getMap(R0.entry.map).spawn; P.map = R0.entry.map; P.x = ex.x; P.y = ex.y; }
     const S = { conn, P, id: P.id, map: P.map, x: P.x, y: P.y, dir: 'd', moving: false, lastMoveAt: this.now(), immuneUntil: this.now() + 4000, gather: null, ticket: null, haggle: null, market: null, dirtyMe: true, visSig: '', lastChat: 0, msgCount: 0, msgWindow: 0, partyId: null, tradeId: null, listening: new Set() };
     this.initPlayerCombat(S);

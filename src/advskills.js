@@ -53,8 +53,10 @@ const MYTHIC_ID = new Set(['apostle', 'void_sovereign', 'titan_forgemaster', 'ph
 export const hmTier = (cls, level) => (HM[cls] ? HM[cls].lv.filter((l) => level >= l).length : 0);
 export const hmRank = (cls, level) => { const t = hmTier(cls, level); return t ? HM[cls].names[t - 1] : null; };
 export const hmLevels = (cls) => HM[cls]?.lv ?? null;
+// the power ladder: hidden classes sit a little above ascended base classes, mythic classes far above hidden ones (see tools/ladder.mjs)
+export const LADDER = { hidden: { dmg: 1.0 }, mythic: { dmg: 1.8, hp: 1.3, def: 1.12 } };
 export const hmMods = (cls, level) => {
-  const m = {}, k = MYTHIC_ID.has(cls) ? 1.25 : 1;
+  const m = { ...(MYTHIC_ID.has(cls) ? LADDER.mythic : LADDER.hidden) }, k = MYTHIC_ID.has(cls) ? 1.25 : 1;
   for (let i = 0; i < hmTier(cls, level); i++) for (const [key, v] of Object.entries(HM_TIERS[i])) m[key] = (m[key] ?? 1) * (1 + (v - 1) * k);
   return m;
 };

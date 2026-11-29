@@ -276,13 +276,16 @@ export const isNight = (now) => { const p = dayPhase(now); return p >= 0.5 && p 
 // Terrain from value-noise, roads that wind between landmarks, bridges over water, villages, camps, ruins…
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════
 const hh = (x, y, sd) => { let v = (x * 374761393 + y * 668265263 + sd * 2147483647) | 0; v = (v ^ (v >>> 13)) * 1274126177 | 0; return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
-function noiseField(w, h, seed, scale, oct = 3) {
+function noiseField(w, h, seed, scale, oct = 3, warp = 0) {
   const out = new Float32Array(w * h); let amp = 1, tot = 0, sc = scale;
+  // domain warping: shifting every sample by a slow second noise bends straight value-noise blobs into the winding, organic shapes real coasts,
+  // forests and ridges have
+  const wx = warp ? noiseField(w, h, seed + 501, scale * 1.6, 2) : null, wy = warp ? noiseField(w, h, seed + 977, scale * 1.6, 2) : null;
   for (let o = 0; o < oct; o++) {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const fx = x / sc, fy = y / sc, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      const i0 = y * w + x, fx = (x + (wx ? (wx[i0] - 0.5) * 2 * warp : 0)) / sc, fy = (y + (wy ? (wy[i0] - 0.5) * 2 * warp : 0)) / sc, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
       const a = hh(ix, iy, seed + o), b = hh(ix + 1, iy, seed + o), c = hh(ix, iy + 1, seed + o), d = hh(ix + 1, iy + 1, seed + o), top = a + (b - a) * sx;
-      out[y * w + x] += amp * (top + (c + (d - c) * sx - top) * sy);
+      out[i0] += amp * (top + (c + (d - c) * sx - top) * sy);
     }
     tot += amp; amp *= 0.5; sc = Math.max(2, sc / 2);
   }
@@ -290,19 +293,34 @@ function noiseField(w, h, seed, scale, oct = 3) {
   return out;
 }
 const SOLIDISH = new Set([T.WALL, T.FLOOR, T.DOOR, T.COBBLE, T.RUG, T.SHELF]);
-// A winding road: random control points, carved as PATH (BRIDGE across water). Never overwrites buildings.
+// A road finds its own way: A* over the terrain, so it swings round lakes, slips through gaps in a forest, climbs no rock it can avoid, reuses roads that
+// already exist (junctions form naturally) and crosses a river where it is narrowest (a bridge). A little noise in the cost makes it meander like a
+// cart track instead of a ruler line. It is then carved with a brush whose width wobbles, so the verge is ragged. Never overwrites buildings.
+const ROAD_COST = (t) => (t === T.PATH || t === T.BRIDGE || t === T.COBBLE ? 0.3 : t === T.WATER ? 6 : t === T.TREE ? 3.2 : t === T.ROCK || t === T.CRYSTAL || t === T.CHASM ? 9 : SOLIDISH.has(t) ? Infinity : 1);
 function road(m, rng, a, b, wd = 3) {
-  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, pts = [[a.x, a.y]];
-  const bends = Math.max(1, Math.floor(len / 22));
-  for (let i = 1; i <= bends; i++) { const t = i / (bends + 1), off = rng.range(-1, 1) * Math.min(10, len * 0.18); pts.push([Math.round(clamp(a.x + dx * t + nx * off, 3, m.w - 4)), Math.round(clamp(a.y + dy * t + ny * off, 3, m.h - 4))]); }
-  pts.push([b.x, b.y]);
-  for (let k = 0; k < pts.length - 1; k++) {
-    let [x, y] = pts[k]; const [x2, y2] = pts[k + 1];
-    for (let guard = 0; guard < 2000 && (x !== x2 || y !== y2); guard++) {
-      if (x !== x2 && (Math.abs(x2 - x) >= Math.abs(y2 - y) || y === y2)) x += Math.sign(x2 - x); else y += Math.sign(y2 - y);
-      for (let j = 0; j < wd; j++) for (let i = 0; i < wd; i++) { const tx = x - 1 + i, ty = y - 1 + j, c = tileAt(m, tx, ty); if (inb(m, tx, ty) && !SOLIDISH.has(c)) set(m, tx, ty, c === T.WATER ? T.BRIDGE : T.PATH); }
+  const w = m.w, h = m.h, N = w * h, sx = clamp(Math.round(a.x), 1, w - 2), sy = clamp(Math.round(a.y), 1, h - 2), gx = clamp(Math.round(b.x), 1, w - 2), gy = clamp(Math.round(b.y), 1, h - 2);
+  const g = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N), heap = [];
+  const push = (f, i) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { let l = 2 * k + 1, r = l + 1, m2 = k; if (l < heap.length && heap[l][0] < heap[m2][0]) m2 = l; if (r < heap.length && heap[r][0] < heap[m2][0]) m2 = r; if (m2 === k) break; [heap[m2], heap[k]] = [heap[k], heap[m2]]; k = m2; } } return top; };
+  const seed = (rng.int(1, 1e6)) | 0, wob = (x, y) => hh(x >> 2, y >> 2, seed) * 0.7 + hh(x >> 1, y >> 1, seed + 3) * 0.3;
+  const goal = gy * w + gx, start = sy * w + sx; g[start] = 0; push(0, start);
+  const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+  let found = false;
+  while (heap.length) {
+    const [, i] = pop(); if (closed[i]) continue; closed[i] = 1; if (i === goal) { found = true; break; }
+    const x = i % w, y = (i / w) | 0, tc = m.tiles[i];
+    for (const [dx, dy, dc] of DIRS) {
+      const nx = x + dx, ny = y + dy; if (nx < 1 || ny < 1 || nx >= w - 1 || ny >= h - 1) continue; const j = ny * w + nx; if (closed[j]) continue;
+      const t = m.tiles[j]; let c = ROAD_COST(t); if (c === Infinity && j !== goal && j !== start) continue; if (c === Infinity) c = 1;
+      if (dc > 1 && (t === T.WATER || tc === T.WATER)) continue;                      // bridges run straight
+      const ng = g[i] + dc * (c + (c > 0.5 ? wob(nx, ny) * 0.9 : 0)); if (ng < g[j]) { g[j] = ng; from[j] = i; push(ng + Math.hypot(gx - nx, gy - ny) * 0.9, j); }
     }
   }
+  const path = []; if (found) for (let i = goal; i !== -1; i = from[i]) path.push(i);
+  if (!found) { let x = sx, y = sy; path.push(y * w + x); while (x !== gx || y !== gy) { if (x !== gx) x += Math.sign(gx - x); else y += Math.sign(gy - y); path.push(y * w + x); } }
+  const brush = (cx, cy, r) => { for (let j = Math.floor(cy - r); j <= Math.ceil(cy + r); j++) for (let i = Math.floor(cx - r); i <= Math.ceil(cx + r); i++) { if ((i - cx) * (i - cx) + (j - cy) * (j - cy) > r * r + 0.25 || !inb(m, i, j)) continue; const c = tileAt(m, i, j); if (!SOLIDISH.has(c)) set(m, i, j, c === T.WATER ? T.BRIDGE : T.PATH); } };
+  const base = wd / 2 + 0.15;
+  for (const i of path) { const x = i % w, y = (i / w) | 0, onWater = tileAt(m, x, y) === T.WATER || tileAt(m, x, y) === T.BRIDGE; brush(x, y, onWater ? base : base - 0.35 + wob(x + 7, y + 3) * 0.7); }
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -312,7 +330,10 @@ const LM = {
   // vendor with wares of its own, an inn, an elder and a traveller with news - so no two towns look or sound alike.
   village(m, rng, x, y, L) {
     const W = 30, H = 20, x0 = x - 15, y0 = y - 8, style = L.style ?? 'market';
-    rect(m, x0 - 1, y0 - 3, W + 2, H + 4, style === 'grove' || style === 'hamlet' ? T.GRASS : style === 'oasis' || style === 'harbor' ? T.SAND : style === 'mining' ? T.ROCK : T.GRASS);
+    // the village green follows the land (grass on grass, sand on sand) and has a rounded, ragged edge - not a ruled rectangle
+    let nS = 0, nG = 0; for (let j = y0 - 3; j < y0 + H + 1; j++) for (let i = x0 - 1; i < x0 + W + 1; i++) { const c = tileAt(m, i, j); if (c === T.SAND) nS++; else if (c === T.GRASS) nG++; }
+    const gnd = style === 'oasis' || style === 'harbor' ? T.SAND : style === 'mining' ? T.ROCK : nS > nG ? T.SAND : T.GRASS;
+    for (let j = y0 - 3; j < y0 + H + 1; j++) for (let i = x0 - 1; i < x0 + W + 1; i++) { const nx = (i - (x0 - 1 + (W + 2) / 2)) / ((W + 2) / 2 + 1), ny = (j - (y0 - 3 + (H + 4) / 2)) / ((H + 4) / 2 + 1); if (nx ** 4 + ny ** 4 < 1 + (hh(i, j, 77) - 0.5) * 0.5) set(m, i, j, gnd); }
     rect(m, x0 + 2, y0 + 7, W - 4, 8, style === 'oasis' || style === 'harbor' ? T.SAND : style === 'grove' ? T.PATH : T.COBBLE);
     polyline(m, [[x, y0 + 7], [x, y0 + 17]], T.PATH, 3);
     // the houses: (x offset, width, height) per style
@@ -327,6 +348,8 @@ const LM = {
       monastery: [['pillar', -6, 8], ['pillar', 7, 8], ['bench', -6, 14], ['bench', 7, 14], ['flowers', 0, 8, false], ['fountain', 0, 12]], mining: [['crates', -10, 13], ['crates', 10, 13], ['barrel', -11, 14], ['bones', 9, 10, false], ['campfire', 0, 14, false]],
       grove: [['stump', -11, 13], ['stump', 11, 12], ['mushrooms', -8, 9, false], ['mushrooms', 9, 14, false], ['flowers', 5, 13, false]], oasis: [['flowers', -6, 13, false], ['flowers', 6, 9, false], ['barrel', 11, 13], ['crates', -11, 13], ['banner', 0, 7, false]] }[style] ?? [];
     for (const [kind, dx, dy, solid] of FURN) if (!isBlockedTile(m, x + dx, y0 + dy)) deco(m, kind, x + dx, y0 + dy, solid === false ? { solid: false } : {});
+    // life around the edge: haystacks, stumps and flower beds just outside the green
+    for (let k = 0; k < 16; k++) { const a = rng.range(0, Math.PI * 2), rx = x + Math.cos(a) * (W / 2 + 3 + rng.range(0, 4)), ry = y0 + 8 + Math.sin(a) * (H / 2 + 3 + rng.range(0, 3)), tx = Math.round(rx), ty = Math.round(ry), c = tileAt(m, tx, ty); if ((c === T.GRASS || c === T.SAND) && !isBlockedTile(m, tx, ty) && !m.decor.some((d) => d.x === tx && d.y === ty)) { const kd = ['haystack', 'flowers', 'stump', 'flowers', 'mushrooms'][k % 5]; deco(m, kd, tx, ty, kd === 'flowers' || kd === 'mushrooms' ? { solid: false } : {}); } }
     if (style === 'grove') for (let k = 0; k < 14; k++) { const tx = x0 + rng.int(0, W - 1), ty = y0 + rng.int(8, 16); if (Math.abs(tx - x) > 3 && Math.abs(ty - (y0 + 11)) > 2 && tileAt(m, tx, ty) === T.GRASS && !m.decor.some((d) => d.x === tx && d.y === ty)) set(m, tx, ty, T.TREE); }
     pt(m, 'waystone', 'waystone', x + 1, y0 + 12, { name: 'Waystone' });
     pt(m, 'npc', 'vendor', x - 5, y0 + 11, { name: L.vendor ?? 'Village Vendor', role: 'vendor', ware: L.ware ?? null, town: L.town ?? null, lines: ['Fair prices. Fairer than the city, some say.'] });
@@ -441,16 +464,36 @@ const LM = {
 function genOutdoor(S) {
   const { id, name, w, h, theme, seed } = S, m = mk(id, name, w, h, S.ground, theme), rng = new Rng(seed);
   m.eliteSpawns = [];
-  const f1 = noiseField(w, h, seed + 1, S.fs ?? 18), f2 = noiseField(w, h, seed + 7, S.ws ?? 24), f3 = noiseField(w, h, seed + 13, 10);
+  const f1 = noiseField(w, h, seed + 1, S.fs ?? 18, 3, 7), f2 = noiseField(w, h, seed + 7, S.ws ?? 24, 3, 9), f3 = noiseField(w, h, seed + 13, 10, 3, 3);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x; let t = S.ground;
     if (S.patch && f3[i] > S.patch[0]) t = S.patch[1];
     if (S.rocks != null && f3[i] > S.rocks) t = T.ROCK;
-    if (S.trees != null && f1[i] > S.trees && !(S.rocks != null && f3[i] > S.rocks)) t = rng.chance(S.thin ?? 0.12) ? S.ground : T.TREE;
+    if (S.trees != null && f1[i] > S.trees && !(S.rocks != null && f3[i] > S.rocks)) {
+      // a forest thickens towards its heart: sparse at the fringe, dense inside, with the odd glade
+      const dens = Math.min(1, 0.22 + (f1[i] - S.trees) * 8) * (1 - (S.thin ?? 0.12)) * (f3[i] > 0.66 ? 0.35 : 1);
+      t = rng.chance(dens) ? T.TREE : S.ground;
+    } else if (t === S.ground && S.trees != null && f1[i] > S.trees - 0.05 && rng.chance(0.16)) t = T.TREE;   // lone trees along the fringe
     if (S.water != null && f2[i] > S.water) t = T.WATER;
     m.tiles[i] = t;
   }
-  for (let k = 0; k < 3; k++) for (let i = 0; i < w; i++) { set(m, i, k, S.edge ?? T.TREE); set(m, i, h - 1 - k, S.edge ?? T.TREE); } for (let k = 0; k < 3; k++) for (let j = 0; j < h; j++) { set(m, k, j, S.edge ?? T.TREE); set(m, w - 1 - k, j, S.edge ?? T.TREE); }
+  // a river: the zero-contour of a slow warped noise winds across the map like a real one (and closes into the odd lake); it is as wide as the
+  // noise is flat there, so it narrows and broadens by itself
+  if (S.river === true || (S.river == null && S.ground === T.GRASS && hh(seed, 7, 3) < 0.5)) {
+    const fr = noiseField(w, h, seed + 31, 46, 2, 16), rw = 0.012 + hh(seed, 9, 4) * 0.014;
+    for (let i = 0; i < w * h; i++) if (Math.abs(fr[i] - 0.5) < rw + (f3[i] - 0.5) * 0.02 && m.tiles[i] !== T.ROCK) m.tiles[i] = T.WATER;
+  }
+  // beaches: grass beside water turns to sand
+  if (S.ground !== T.SAND && S.ground !== T.ROCK) {
+    const wet = new Uint8Array(w * h); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (m.tiles[y * w + x] === T.WATER) wet[y * w + x] = 1;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (m.tiles[i] !== S.ground || m.tiles[i] === T.WATER) continue; let n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) n += wet[(y + dy) * w + x + dx]; if (n && f3[i] > 0.3) m.tiles[i] = T.SAND; }
+  }
+  // the border is a ragged band of trees/rock, thicker in places - not a ruled frame
+  const edgeT = S.edge ?? T.TREE;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const d = Math.min(x, y, w - 1 - x, h - 1 - y), i = y * w + x;
+    if (d < 3 || (d < 10 && f3[i] > 0.36 + (d - 3) * 0.06 && !(edgeT === T.TREE && rng.chance(0.12)))) m.tiles[i] = edgeT;
+  }
   const nodes = [];
   const at = (f, n) => Math.round(f * (n - 1));
   for (const p of S.portals) {                                         // edge exits

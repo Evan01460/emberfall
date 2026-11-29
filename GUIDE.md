@@ -285,3 +285,5 @@ Before every attack except **All In** the Desperado rolls dice (one per projecti
 * **Kingdom of Aurelia** lies at the east edge of the old map; the Crown City has an armoury, a cathedral and a throne room. Each town sells goods found nowhere else; spending there raises your **renown** for discounts and a finer ware.
 * Region lair bosses each have a unique mechanic set; raid bosses add soak and interrupt phases.
 * **Gilt is scarce:** monsters, chests, dungeon clears and raids pay about a third of what they used to; shop (town-ware) gear costs three times as much and shops buy gear back at a fifth of its value. Earn gear through drops and smiths; use the Exchange for trade.
+* **Power ladder:** hidden classes hit a little harder than ascended base classes; mythic classes (one per server) hit about 2.5× harder than hidden ones and have far more health.
+* **Regions** are drawn with rivers, lakes, beaches, glades and winding roads; the online server is woken as soon as you open the game, so logging in needs only one click.

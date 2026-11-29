@@ -12,11 +12,54 @@ export class Net {
   send() {} close() {}
 }
 
-export function connectWs(url, login) {
-  return new Promise((resolve, reject) => {
-    let ws; try { ws = new WebSocket(url); } catch (e) { return reject(new Error('Could not open a connection: ' + e.message)); }
+// ── waking a sleeping server ────────────────────────────────────────────────
+// A free host (Render) puts the server to sleep after ~15 idle minutes and takes up to a minute to boot it again. The old login gave up after 8 s,
+// so players had to press "Log in" again and again. Now the page starts waking the server as soon as the title screen shows, keeps retrying for up to
+// three minutes in the background, and a login simply waits for that (and goes in the moment the server answers).
+const warm = new Map();
+export function warmUp(url) {
+  let w = warm.get(url);
+  if (w && (w.state === 'failed' || (w.state === 'ready' && Date.now() - w.readyAt > 45000))) { warm.delete(url); w = null; }
+  if (w) return w;
+  w = { state: 'waking', t0: Date.now(), readyAt: 0, tries: 0, done: null }; warm.set(url, w);
+  w.done = new Promise((resolve) => {
+    const next = () => { if (Date.now() - w.t0 > 180000) { w.state = 'failed'; resolve(false); } else setTimeout(attempt, 1000); };
+    const attempt = () => {
+      w.tries++; let ws, fin = false;
+      const t = setTimeout(() => { if (fin) return; fin = true; try { ws.close(); } catch {} next(); }, 9000);
+      try { ws = new WebSocket(url); } catch { clearTimeout(t); fin = true; return next(); }
+      ws.onopen = () => { if (fin) return; fin = true; clearTimeout(t); w.state = 'ready'; w.readyAt = Date.now(); try { ws.close(); } catch {} resolve(true); };
+      ws.onerror = ws.onclose = () => { if (fin) return; fin = true; clearTimeout(t); next(); };
+    };
+    attempt();
+  });
+  return w;
+}
+export const warmSecs = (w) => Math.max(0, Math.round((Date.now() - w.t0) / 1000));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function connectWs(url, login, { onStatus } = {}) {
+  let w = warmUp(url), tick = null;
+  if (onStatus) { const say = () => { if (w.state === 'waking') onStatus(`Waking the server… ${warmSecs(w)}s — you will be let in the moment it answers.`); else if (w.state === 'ready') onStatus('Server is up — logging in…'); }; say(); tick = setInterval(say, 500); }
+  try {
+    if (!(await w.done)) throw new Error('The server did not wake up within 3 minutes. Try again in a moment, or play the Solo world meanwhile.');
+    let last;
+    for (let i = 0; i < 3; i++) {
+      try { return await connectWsOnce(url, login); } catch (e) {
+        if (!e.transient) throw e; last = e;
+        warm.delete(url); w = warmUp(url); if (onStatus) onStatus('Server went quiet — reconnecting…'); await w.done; await sleep(500);
+      }
+    }
+    throw last;
+  } finally { if (tick) clearInterval(tick); }
+}
+
+function connectWsOnce(url, login) {
+  return new Promise((resolve, reject0) => {
+    const reject = (e, transient = false) => { const er = e instanceof Error ? e : new Error(e); er.transient = transient; reject0(er); };
+    let ws; try { ws = new WebSocket(url); } catch (e) { return reject(new Error('Could not open a connection: ' + e.message), true); }
     const net = new Net('online'); let welcomed = false;
-    const timer = setTimeout(() => { if (!welcomed) { try { ws.close(); } catch {} reject(new Error('Connection timed out. Is the server running at that address?')); } }, 8000);
+    const timer = setTimeout(() => { if (!welcomed) { try { ws.close(); } catch {} reject(new Error('Connection timed out. Is the server running at that address?'), true); } }, 12000);
     net.send = (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
     net.close = () => { net.closed = true; try { ws.close(); } catch {} };
     const VK = `emberfall-vault-${(() => { try { return new URL(url).host; } catch { return 'x'; } })()}-${String(login.name ?? '').trim().toLowerCase()}`;
@@ -33,8 +76,8 @@ export function connectWs(url, login) {
       }
       net.emit(m);
     };
-    ws.onerror = () => { if (!welcomed) { clearTimeout(timer); reject(new Error('Could not reach the server. Check the address and that it is running.')); } };
-    ws.onclose = () => { if (welcomed && !net.closed) net.emit({ t: 'disconnected' }); else if (!welcomed) reject(new Error('Connection closed.')); };
+    ws.onerror = () => { if (!welcomed) { clearTimeout(timer); reject(new Error('Could not reach the server. Check the address and that it is running.'), true); } };
+    ws.onclose = () => { if (welcomed && !net.closed) net.emit({ t: 'disconnected' }); else if (!welcomed) reject(new Error('Connection closed.'), true); };
     // latency probe
     const pinger = setInterval(() => { if (ws.readyState === 1) net.send({ t: 'ping', c: performance.now() }); else clearInterval(pinger); }, 4000);
     net.on('pong', (m) => { net.ping = Math.round(performance.now() - m.c); });

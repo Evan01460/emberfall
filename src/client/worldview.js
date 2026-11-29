@@ -16,7 +16,7 @@ import { designOf, swingColors } from './geardesign.js';
 import { parseLook } from '../look.js';
 import { GroundLayer, isGround } from './ground.js';
 import { hash as hash2, C, q, blit, flipped, drawText, drawTag, cellAt, pdisc, pring, pline, prect, vignette, hex } from './px.js';
-import { groundTile, wallSprite, doorSprite, treeSprite, rockSprite, rugTile, cliffSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
+import { stoneSprite, groundTile, wallSprite, doorSprite, treeSprite, rockSprite, rugTile, cliffSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
 import { uiIcon } from './icons.js';
 import { navTarget } from './worldmap.js';
 import { drawHazards } from './hazards.js';
@@ -233,6 +233,7 @@ export class WorldView {
     for (const d of m.decor) {
       if (d.x * TS > camX + this.vw + 64 || (d.x + d.w) * TS < camX - 64 || d.y * TS > camY + this.vh + 64 || (d.y + d.h) * TS < camY - 64) continue;
       const cx = (d.x + d.w / 2) * TS, foot = (d.y + d.h) * TS;
+      if (d.kind === 'stone') { const spr = stoneSprite(m.rock, d.v ?? 1); list.push({ y: foot - 2, fn: () => blit(g, spr, cx, foot + 2) }); continue; }
       if (d.kind === 'window') { list.push({ y: foot + 1, fn: () => g.drawImage(prop('window', f2), d.x * TS + 6, foot - 28, 20, 20) }); continue; }
       const anim = { furnace: f3, cauldron: f3, lamp: f2, fireplace: f3, fountain: f2, obelisk: f2, campfire: f3 }[d.kind] ?? (d.kind === 'counter' ? (d.x + d.y) % 2 : 0);
       const spr = prop(d.kind, anim);

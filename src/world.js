@@ -8,6 +8,7 @@ import { EXP_ZONES, SPIRE_ZONES, SPIRE_FLOORS, FAR_EDGES, FAR_POS, REALM_EDGES, 
 import { RAIDS } from './raids.js';
 import { Rng } from './rng.js';
 import { regionSize } from './regionsize.js';
+import { rockStyleFor } from './rockstyle.js';
 
 export const TS = 32;
 export const T = { GRASS: 0, PATH: 1, WATER: 2, TREE: 3, ROCK: 4, WALL: 5, FLOOR: 6, SAND: 7, HOLLOW: 8, CRYSTAL: 9, DOOR: 10, COBBLE: 11, BRIDGE: 12, SHELF: 13, RUG: 14, VOID: 15, CHASM: 16 };
@@ -77,11 +78,26 @@ function chests(m, rng, n, opts, name) {
   }
 }
 const decoScatter = (m, rng, kind, n, opts = {}, placeOpts = {}) => {
+  const done = [];
   for (const [x, y] of place(m, rng, n, { gap: 4, ...placeOpts })) {
     deco(m, kind, x, y, opts);
-    if (opts.solid !== false && !everythingReachable(m)) { m.decor.pop(); m.solid[y * m.w + x] = 0; }
+    if (opts.solid !== false && !everythingReachable(m)) { m.decor.pop(); m.solid[y * m.w + x] = 0; } else done.push([x, y]);
   }
+  return done;
 };
+// Loose stones: pebbles, small and mossy rocks, clusters and the odd boulder lie about the open ground (thickest a few tiles from the mountains), always in the
+// stone of the region (m.rock). Small ones can be walked over; clusters and boulders are solid.
+const STONE_KINDS = [[0, 3, false], [1, 3, false], [2, 2, false], [3, 2, false], [4, 1, true], [5, 1, true]];   // [variant, weight, solid]: pebbles, small, medium, mossy, cluster, boulder
+function stones(m, rng, n, placeOpts = {}) {
+  const rd = rockDistance(m, 10), total = STONE_KINDS.reduce((a, k) => a + k[1], 0), done = [], ground = [T.GRASS, T.SAND, T.COBBLE].filter((t) => t !== T.COBBLE);
+  const pts = place(m, rng, n, { gap: 3, foot: false, onlyOn: ground, ...placeOpts, ok: (x, y) => { const d = rd[y * m.w + x]; if (d < 2) return false; const p = d <= 3 ? 0.55 : d <= 8 ? 0.8 : 0.3; return hh(x, y, 77) < p; } });
+  for (const [x, y] of pts) {
+    let r = hh(x, y, 78) * total, v = 0, solid = false; for (const [kv, kw, ks] of STONE_KINDS) { if (r < kw) { v = kv; solid = ks; break; } r -= kw; }
+    deco(m, 'stone', x, y, { solid }); m.decor[m.decor.length - 1].v = v;
+    if (solid && !everythingReachable(m)) { m.decor.pop(); m.solid[y * m.w + x] = 0; } else done.push([x, y]);
+  }
+  return done;
+}
 const portal = (m, x, y, w, h, to, label, extra = {}) => { m.portals.push({ x, y, w, h, to, label, ...extra }); };
 
 function reach(m, sx, sy) {
@@ -98,8 +114,8 @@ function reach(m, sx, sy) {
 export const reachableFrom = reach;
 
 // Place `n` items on free, reachable tiles (away from entrance + each other).
-function place(m, rng, n, { minX = 0, maxX = m.w - 1, minY = 0, maxY = m.h - 1, gap = 3, avoid = [], onlyOn = null } = {}) {
-  const base = reach(m, Math.floor(m.spawn.x), Math.floor(m.spawn.y)), out = [];
+function place(m, rng, n, { minX = 0, maxX = m.w - 1, minY = 0, maxY = m.h - 1, gap = 3, avoid = [], onlyOn = null, ok = null, foot = true } = {}) {
+  const base = reach(m, Math.floor(m.spawn.x), Math.floor(m.spawn.y)), out = [], mouths = Object.keys(m).filter((k) => k.startsWith('mouth_') || k === 'stairs' || k === 'exit').map((k) => m[k]).filter((q) => q && typeof q.x === 'number'), rd = foot && m.shape && !m.cave ? (RD.get(m) ?? (RD.set(m, rockDistance(m, 3)), RD.get(m))) : null;
   let tries = 0;
   while (out.length < n && tries++ < 4000) {
     const x = rng.int(minX, maxX), y = rng.int(minY, maxY);
@@ -107,7 +123,12 @@ function place(m, rng, n, { minX = 0, maxX = m.w - 1, minY = 0, maxY = m.h - 1, 
     if (onlyOn && !onlyOn.includes(tileAt(m, x, y))) continue;
     if (avoid.some(([ax, ay, ar]) => near(x, y, ax, ay, ar))) continue;
     if (out.some(([ox, oy]) => Math.abs(ox - x) + Math.abs(oy - y) < gap)) continue;
-    if (m.points.some((p) => Math.abs(p.x - x) + Math.abs(p.y - y) < 2)) continue;
+    if (rd ? m.points.some((p) => Math.abs(Math.floor(p.x) - x) + Math.abs(Math.floor(p.y) - y) < 3) : m.points.some((p) => Math.abs(p.x - x) + Math.abs(p.y - y) < 2)) continue;   // outdoors: at least a tile of air between two things, on every side
+    if (rd && rd[y * m.w + x] <= 2) continue;                                                              // nothing stands on a mountain's foot
+    if (rd && (tileAt(m, x - 1, y + 1) === T.TREE || tileAt(m, x, y + 1) === T.TREE || tileAt(m, x + 1, y + 1) === T.TREE)) continue;   // a tree in front would hide it
+    if (m.decor.some((d) => x >= d.x - 1 && x <= d.x + (d.w ?? 1) && y >= d.y - 1 && y <= d.y + (d.h ?? 1))) continue;   // nothing is put on or against another prop
+    if (mouths.some((q) => Math.abs(q.x - x - 0.5) <= 2 && Math.abs(q.y - y - 0.5) <= 2)) continue;   // never on a dungeon mouth or stair
+    if (ok && !ok(x, y)) continue;
     out.push([x, y]);
   }
   return out;
@@ -504,8 +525,28 @@ function waterDistance(m, maxd, wt = T.WATER) {                                 
   for (let k = 0; k < q.length; k++) { const i = q[k], x = i % w, y = (i / w) | 0; if (d[i] >= maxd) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const j = ny * w + nx; if (d[j] === 255) { d[j] = d[i] + 1; q.push(j); } } }
   return d;
 }
+// Mountains are drawn as terrain with a foot that spreads a little onto the ground around them, and trees are tall: a tree standing against a mountain overlaps it.
+// So trees keep their distance: none within two tiles of rock (three where the rock lies to their north, since a tree is drawn upwards).
+const RD = new WeakMap();   // tiles-to-rock fields, one per map (computed once the terrain is final)
+function clearTreesNearRock(m, ground, skip = null) {
+  const { w, h, tiles } = m, out = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (tiles[y * w + x] !== T.TREE || (skip && skip[y * w + x])) continue; let bad = false;
+    for (let j = -2; j <= 2 && !bad; j++) for (let i = -2; i <= 2; i++) { const nx = x + i, ny = y + j; if (nx >= 0 && ny >= 0 && nx < w && ny < h && tiles[ny * w + nx] === T.ROCK) { bad = true; break; } }
+    for (let k = 3; k <= 3 && !bad; k++) if (y - k >= 0 && tiles[(y - k) * w + x] === T.ROCK) bad = true;
+    if (bad) out.push(y * w + x);
+  }
+  for (const i of out) tiles[i] = ground;
+  return out.length;
+}
+// tiles to the nearest rock (4-neighbour BFS), capped
+function rockDistance(m, maxd) {
+  const w = m.w, h = m.h, d = new Uint8Array(w * h).fill(255), q = []; for (let i = 0; i < w * h; i++) if (m.tiles[i] === T.ROCK) { d[i] = 0; q.push(i); }
+  for (let k = 0; k < q.length; k++) { const i = q[k], x = i % w, y = (i / w) | 0; if (d[i] >= maxd) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const j = ny * w + nx; if (d[j] === 255) { d[j] = d[i] + 1; q.push(j); } } }
+  return d;
+}
 function paintTerrain(S, m) {
-  const { w, h, seed } = S, N = w * h, g = S.ground, { shape, side } = pickShape(S); m.shape = shape; const WT = S.waterTile ?? T.WATER, RT = S.rockTile ?? T.ROCK;
+  const { w, h, seed } = S, N = w * h, g = S.ground, { shape, side } = pickShape(S); m.shape = shape; m.rock = rockStyleFor(S.theme ?? m.theme, seed); m.seed = seed; const WT = S.waterTile ?? T.WATER, RT = S.rockTile ?? T.ROCK;
   const base = noiseField(w, h, seed + 3, S.fs ?? 18, 4, 9), det = noiseField(w, h, seed + 19, 6, 2, 2), moist0 = noiseField(w, h, seed + 23, 20, 3, 8), tex = noiseField(w, h, seed + 41, 9, 3, 3);
   const cx = 0.35 + hh(seed, 1, 1) * 0.3, cy = 0.35 + hh(seed, 2, 1) * 0.3, axis = hh(seed, 3, 1) < 0.5 ? 0 : 1, e = new Float32Array(N), interior = new Uint8Array(N);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -575,6 +616,7 @@ function paintTerrain(S, m) {
   // the border: a ragged band of trees/rock, thicker in places
   const edgeT = S.edge ?? T.TREE;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const d = Math.min(x, y, w - 1 - x, h - 1 - y), i = y * w + x; if (d < 3 || (d < 10 && tex[i] > 0.36 + (d - 3) * 0.06 && !(edgeT === T.TREE && rng_(seed, i + 13) < 0.12))) m.tiles[i] = edgeT; }
+  if (RT === T.ROCK) clearTreesNearRock(m, g === T.ROCK ? T.SAND : g);
   return { shape, side, e, wd, land };
 }
 const rng_ = (seed, i) => hh(i & 0xffff, i >>> 16, seed + 99);
@@ -643,14 +685,16 @@ function genOutdoor(S) {
   const vill = nodes.find((n) => n.village)?.village;
   const keep = [[m.spawn.x, m.spawn.y, 6]]; if (vill) keep.push([vill.x + 15, vill.y + 8, 22]);
   for (const n of nodes) if (n.hub) keep.push([n.x, n.y, 5]);        // every arrival point stays clear of props
-  const resNodes = S.nodes ?? {};
-  for (const [type, n] of Object.entries(resNodes)) for (const [x, y] of place(m, rng, Math.round(n * K), { gap: 6, avoid: keep })) pt(m, 'node', `${type}${x}_${y}`, x, y, { node: type });
+  clearTreesNearRock(m, S.ground === T.ROCK ? T.SAND : S.ground);   // roads and landmarks are down: make sure no tree still leans on a mountain
+  const resNodes = S.nodes ?? {}, occ = [];                          // everything placed from here on is remembered, so nothing is put on or against anything else
+  for (const [type, n] of Object.entries(resNodes)) for (const [x, y] of place(m, rng, Math.round(n * K), { gap: 6, avoid: [...keep, ...occ] })) { pt(m, 'node', `${type}${x}_${y}`, x, y, { node: type }); occ.push([x, y, 1]); }
   const mobAvoid = [...keep, ...(vill ? [[vill.x + 15, vill.y + 8, 24]] : [])];
   m.mobSpawns = m.mobSpawns.filter((s) => !(vill && s.x > vill.x - 3 && s.x < vill.x + 33 && s.y > vill.y - 5 && s.y < vill.y + 22));
-  for (const [x, y] of place(m, rng, Math.round((S.mobs ?? 30) * K), { gap: 6, avoid: mobAvoid })) m.mobSpawns.push({ x, y });
-  chests(m, rng, Math.round((S.chests ?? 6) * Math.pow(K, 0.8)), { gap: 16, avoid: mobAvoid }, S.chestName ?? 'Chest');
-  for (const [kind, n, opts] of S.deco ?? []) decoScatter(m, rng, kind, Math.round(n * K), opts ?? {}, { gap: 3, avoid: mobAvoid });
-  for (const [x, y] of place(m, rng, Math.max(S.waystones ?? 0, K > 1.5 ? 2 : 0), { gap: 30, avoid: mobAvoid })) pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' });
+  for (const [x, y] of place(m, rng, Math.round((S.mobs ?? 30) * K), { gap: 6, avoid: [...mobAvoid, ...occ] })) m.mobSpawns.push({ x, y });
+  { const before = m.points.length; chests(m, rng, Math.round((S.chests ?? 6) * Math.pow(K, 0.8)), { gap: 16, avoid: [...mobAvoid, ...occ] }, S.chestName ?? 'Chest'); for (const p of m.points.slice(before)) occ.push([Math.floor(p.x), Math.floor(p.y), 1]); }
+  for (const [kind, n, opts] of S.deco ?? []) for (const [x, y] of decoScatter(m, rng, kind, Math.round(n * K), opts ?? {}, { gap: 3, avoid: [...mobAvoid, ...occ] })) occ.push([x, y, 1]);
+  for (const [x, y] of place(m, rng, Math.max(S.waystones ?? 0, K > 1.5 ? 2 : 0), { gap: 30, avoid: [...mobAvoid, ...occ] })) { pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' }); if (!everythingReachable(m)) { m.points.pop(); m.solid[y * m.w + x] = 0; } else occ.push([x, y, 1]); }
+  stones(m, rng, Math.round(K * 64 * (['desert', 'volcano', 'bonewaste', 'brass'].includes(theme) ? 1.4 : 1)), { avoid: [...mobAvoid, ...occ] });
   ensureReach(m, rng);
   return m;
 }
@@ -1188,13 +1232,15 @@ function reframe(old, cfg) {
     if (Math.abs(x - cx) < ow / 2 + 6 && Math.abs(y - cy) < oh / 2 + 6) continue;                              // never on top of the core
     const n = LM[L.t](m, rng, x, y, L); placed.push({ x, y, r: Math.max(...(FOOT[L.t] ?? [14, 12])) / 2 }); if (n) { const r0 = nearestRoad(m, n.x, n.y); if (r0) road(m, rng, n, r0, 3); }
   }
+  clearTreesNearRock(m, spec.ground === T.ROCK ? T.SAND : spec.ground, prot);   // (the hand-built core is left as it was drawn)
   ensureReach(m, rng);
-  const wide = (n) => Math.round(n);
-  for (const [type, n] of Object.entries(c.nodes ?? {})) for (const [x, y] of place(m, rng, wide(n), { gap: 6, avoid })) pt(m, 'node', `${type}${x}_${y}`, x, y, { node: type });
-  for (const [x, y] of place(m, rng, wide(c.mobs ?? 0), { gap: 6, avoid })) m.mobSpawns.push({ x, y });
-  chests(m, rng, wide(c.chests ?? 0), { gap: 16, avoid }, c.chestName ?? 'Chest');
-  for (const [kind, n, opts] of c.deco ?? []) decoScatter(m, rng, kind, wide(n), opts ?? {}, { gap: 3, avoid });
-  if (c.waystone) for (const [x, y] of place(m, rng, 1, { gap: 30, avoid })) pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' });
+  const wide = (n) => Math.round(n), occ = [];
+  for (const [type, n] of Object.entries(c.nodes ?? {})) for (const [x, y] of place(m, rng, wide(n), { gap: 6, avoid: [...avoid, ...occ] })) { pt(m, 'node', `${type}${x}_${y}`, x, y, { node: type }); occ.push([x, y, 1]); }
+  for (const [x, y] of place(m, rng, wide(c.mobs ?? 0), { gap: 6, avoid: [...avoid, ...occ] })) m.mobSpawns.push({ x, y });
+  { const before = m.points.length; chests(m, rng, wide(c.chests ?? 0), { gap: 16, avoid: [...avoid, ...occ] }, c.chestName ?? 'Chest'); for (const p of m.points.slice(before)) occ.push([Math.floor(p.x), Math.floor(p.y), 1]); }
+  for (const [kind, n, opts] of c.deco ?? []) for (const [x, y] of decoScatter(m, rng, kind, wide(n), opts ?? {}, { gap: 3, avoid: [...avoid, ...occ] })) occ.push([x, y, 1]);
+  if (c.waystone) for (const [x, y] of place(m, rng, 1, { gap: 30, avoid: [...avoid, ...occ] })) { pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' }); if (!everythingReachable(m)) { m.points.pop(); m.solid[y * m.w + x] = 0; } else occ.push([x, y, 1]); }
+  stones(m, rng, Math.round((W * H) / 15000 * 64), { avoid: [...avoid, ...occ] });
   ensureReach(m, rng);
   return m;
 }

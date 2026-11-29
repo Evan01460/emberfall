@@ -8,6 +8,7 @@ import { MON2 } from './sprites2.js';
 import { styleColor, METAL } from './icons.js';
 import { parseLook } from '../look.js';
 import { NEW_PROPS, NEW_NODES, tierNode } from './art.js';
+import { rockFamily } from '../rockstyle.js';
 import { designOf, wornHead, wornChest, wornLegs, wornBoot, wornWeapon, bodyColor } from './geardesign.js';
 
 const cache = new Map();
@@ -183,6 +184,29 @@ export function rockSprite(theme, v) {
     pen.ell(9, 11 - h / 4, w / 2, h / 2 + 1, P[1]); pen.ell(8, 10 - h / 4, w / 2 - 1, h / 2 - 1, P[0]); pen.ell(6, 8 - h / 4, 2.5, 1.6, P[3]);
     pen.r(3, 13, 12, 1, P[2]); for (let i = 0; i < 3; i++) pen.p(4 + Math.floor(hash(i, v, 5) * 9), 8 + Math.floor(hash(i, v, 6) * 4), P[2]);
     if (v % 4 === 1) { pen.r(5, 7, 4, 1, '#4a8a3c'); pen.r(6, 6, 2, 1, '#5fa352'); }
+  }));
+}
+// LOOSE STONES lying about the ground (map decor kind "stone", variant v): pebbles, small, medium and mossy rocks, a cluster and a boulder, in the stone of the region
+// (see rockstyle.js). Lit from the north-west like everything else: a bright cap, a mid body, a dark underside, a dark crack, and a shadow on the ground.
+export function stoneSprite(rock, v) {
+  return memo(`st${rock}:${v}`, () => sprite(24, 18, (pen) => {
+    const F = rockFamily(rock), T6 = F.tones, moss = F.moss, S = (rr, c) => c;
+    const blob = (cx, cy, rx, ry, seed) => {                                                  // one rock: dark body, lit shoulder, bright cap, a facet and a crack
+      pen.ell(cx + 1, cy + ry - 0.5, rx + 1, 1.7, 'rgba(14,10,24,.34)');                       // cast shadow on the ground
+      pen.ell(cx, cy, rx, ry, T6[3]); pen.ell(cx - 0.8, cy - 0.7, rx - 1, ry - 1, T6[2]); pen.ell(cx - 1.6, cy - 1.6, Math.max(1, rx - 3), Math.max(1, ry - 2.6), T6[1]);
+      pen.ell(cx - 2.4, cy - 2.4, Math.max(0.8, rx / 3), Math.max(0.8, ry / 3.2), T6[0]);
+      for (let x = -rx + 1; x < rx; x++) if (hash(x + cx, cy, seed) < 0.55) pen.p(Math.round(cx + x), Math.round(cy + ry - 1.2 - hash(x, cy, seed + 1) * 1.4), T6[4]);   // dark underside
+      const cx2 = Math.round(cx + (hash(cx, cy, seed + 2) - 0.3) * rx), top = Math.round(cy - ry * 0.4);
+      pen.p(cx2, top + 1, T6[4]); pen.p(cx2 + 1, top + 2, T6[4]); pen.p(cx2 + 1, top + 3, T6[5]);                  // crack
+    };
+    const mossy = (cx, cy, rx, ry) => { for (let i = 0; i < 9; i++) { const x = Math.round(cx - rx + 1 + hash(i, v, 31) * (rx * 2 - 2)), y = Math.round(cy - ry + 1 + hash(i, v, 32) * (ry * 0.9)); pen.p(x, y, moss); if (i % 2) pen.p(x + 1, y, shade(moss, 0.82)); } };
+    if (v === 0) {                                                                            // pebbles
+      for (const [x, y, r] of [[7, 12, 2.2], [13, 13, 1.7], [11, 9, 1.4], [17, 11, 1.2]]) { pen.ell(x + 0.5, y + 1, r + 0.6, 0.9, 'rgba(14,10,24,.3)'); pen.ell(x, y, r, r * 0.72, T6[2]); pen.p(Math.round(x - r * 0.4), Math.round(y - r * 0.4), T6[0]); pen.p(Math.round(x + r * 0.4), Math.round(y + r * 0.3), T6[4]); }
+    } else if (v === 1) blob(12, 12, 4.6, 3.4, 5);
+    else if (v === 2) { blob(12, 11.5, 6.2, 4.6, 6); }
+    else if (v === 3) { blob(12, 11.5, 6.2, 4.6, 7); mossy(12, 11.5, 5, 3.6); pen.p(9, 6, moss); pen.p(10, 5, moss); pen.p(15, 7, moss); }
+    else if (v === 4) { blob(9, 10.5, 5.6, 4.2, 8); blob(16, 12.5, 4.4, 3.4, 9); blob(12, 14, 3, 2.2, 10); }
+    else { blob(12, 9.5, 8.4, 6.6, 11); pen.line(8, 8, 12, 12, T6[4]); pen.line(12, 12, 11, 15, T6[4]); pen.p(17, 8, T6[1]); pen.p(18, 9, T6[1]); mossy(12, 9.5, 6, 3); }
   }));
 }
 // The south face of a mountain (see mountain.js for the relief itself): a vertical cliff with strata, lit along its crest and dark at the foot.

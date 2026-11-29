@@ -167,16 +167,18 @@ function drawSlash(g, e, k, wall) {
   if (e.ty === 'arcane' || e.mag) for (let j = 0; j < 5; j++) { const aa = lo + span * (j / 4); cellAt(g, x + Math.cos(aa) * (R + 6 + Math.sin(wall / 120 + j) * 3), y + Math.sin(aa) * (R + 6 + Math.sin(wall / 120 + j) * 3), j % 2 ? '#ffffff' : cols[1]); }
 }
 // The weapon in the fighter's hand during a swing — drawn at the fighter's CURRENT position by the world view.
-export function drawSwing(g, who, X, footY) {
+export function drawSwing(g, who, X, footY, SC = null) {
   const now = performance.now(); let best = null, bk = 0;
   for (const e of list) if (e.k === 'slash' && e.who === who) { const k = (now - e.t0) / e.dur; if (k < 0.62 && (!best || e.t0 > best.t0)) { best = e; bk = k; } }
   if (!best) return; const sw = sweepOf(best, bk), ang = sw.cur, ca = Math.cos(ang), sa = Math.sin(ang), cx = X, cy = footY - 14, len = Math.min(best.range * TS * 0.62, 30), ty = best.ty, mob = who.toString().startsWith('m');
   if (mob) return;
   const hx = cx + ca * 6, hy = cy + sa * 6, tx = cx + ca * (6 + len), ty2 = cy + sa * (6 + len);
-  if (ty === 'blunt') { pline(g, hx, hy, tx, ty2, '#6a4528'); pline(g, hx, hy - 1, tx, ty2 - 1, '#a67546'); pdisc(g, tx, ty2, C * 2.6, '#6f7882'); pdisc(g, tx - 1, ty2 - 1, C * 1.6, '#c8d0d8'); }
-  else if (ty === 'pierce') { pline(g, hx, hy, tx, ty2, '#a67546'); pline(g, tx, ty2, tx + ca * 7, ty2 + sa * 7, '#e8f0ff'); cellAt(g, tx + ca * 8, ty2 + sa * 8, '#ffffff'); }
-  else if (ty === 'arcane') { pline(g, hx, hy, tx, ty2, '#6a4528'); pdisc(g, tx, ty2, C * 2.2, '#9ad8ff'); pdisc(g, tx, ty2, C * 1.1, '#ffffff'); }
-  else { pline(g, hx, hy, tx, ty2, '#8a909c'); pline(g, hx, hy - 1, tx, ty2 - 1, '#e8f0ff'); cellAt(g, tx, ty2, '#ffffff'); const px = -sa, py = ca; pline(g, hx + px * 4, hy + py * 4, hx - px * 4, hy - py * 4, '#e0b24a'); }
+  const K = SC ?? { blade: '#8a909c', hi: '#e8f0ff', guard: '#e0b24a', haft: '#6a4528', haftHi: '#a67546', head: '#6f7882', headHi: '#c8d0d8', orb: '#9ad8ff', acc: null, rank: 0, arch: null };
+  if (K.acc && K.rank >= 1) { for (let i = 1; i <= 4; i++) { const a2 = ang - i * 0.2 * (best.dir ?? 1), bx = cx + Math.cos(a2) * (6 + len * 0.85), by = cy + Math.sin(a2) * (6 + len * 0.85); g.globalAlpha = 0.55 - i * 0.1; cellAt(g, bx, by, K.acc); } g.globalAlpha = 1; }   // a trail in the weapon's own colour
+  if (ty === 'blunt') { pline(g, hx, hy, tx, ty2, K.haft); pline(g, hx, hy - 1, tx, ty2 - 1, K.haftHi); pdisc(g, tx, ty2, C * (K.arch === 'hammer' ? 3.2 : 2.6), K.head); pdisc(g, tx - 1, ty2 - 1, C * 1.6, K.headHi); if (K.acc) cellAt(g, tx, ty2, K.acc); }
+  else if (ty === 'pierce') { pline(g, hx, hy, tx, ty2, K.haft); pline(g, tx, ty2, tx + ca * 7, ty2 + sa * 7, K.hi); pline(g, tx, ty2 - 1, tx + ca * 6, ty2 + sa * 6 - 1, K.blade); cellAt(g, tx + ca * 8, ty2 + sa * 8, K.acc ?? '#ffffff'); }
+  else if (ty === 'arcane') { pline(g, hx, hy, tx, ty2, K.haft); pdisc(g, tx, ty2, C * 2.2, K.orb); pdisc(g, tx, ty2, C * 1.1, '#ffffff'); }
+  else { pline(g, hx, hy, tx, ty2, K.blade); pline(g, hx, hy - 1, tx, ty2 - 1, K.hi); cellAt(g, tx, ty2, K.acc ?? '#ffffff'); const px = -sa, py = ca; pline(g, hx + px * 4, hy + py * 4, hx - px * 4, hy - py * 4, K.guard); }
 }
 // Ground bursts: a white flash, a thick shockwave with a dithered body, secondary ring and style-specific flourishes.
 function drawBoom(g, e, k, wall) {

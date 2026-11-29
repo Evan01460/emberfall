@@ -8,6 +8,7 @@ import { MON2 } from './sprites2.js';
 import { styleColor, METAL } from './icons.js';
 import { parseLook } from '../look.js';
 import { NEW_PROPS, NEW_NODES, tierNode } from './art.js';
+import { designOf, wornHead, wornChest, wornLegs, wornBoot, wornWeapon, bodyColor } from './geardesign.js';
 
 const cache = new Map();
 const memo = (key, fn) => { let v = cache.get(key); if (!v) { v = fn(); cache.set(key, v); } return v; };
@@ -317,12 +318,12 @@ const armCol = (pc) => styleColor(pc.t, pc.s);
 function person(cls, dir, frame, seed, color, opts = {}) {
   return memo(`P:${cls}:${dir}:${frame}:${seed}:${color}:${opts.glow ?? ''}:${opts.noGear ?? ''}:${opts.look ?? ''}`, () => {
     if (dir === 'l') return flipped(person(cls, 'r', frame, seed, color, opts));
-    return volumize(shrink(sprite(16, 26, (p) => {
-      const LK = parseLook(opts.look), skin = SKIN[seed % 4], hair = HAIR[(seed >> 2) % HAIR.length], main = LK.chest ? armCol(LK.chest) : color, dk = shade(main, 0.62), lt = tint(main, '#ffffff', 0.3);
+    const body = volumize(shrink(sprite(16, 26, (p) => {
+      const LK = parseLook(opts.look), DH = LK.head && designOf(LK.head.id), DC = LK.chest && designOf(LK.chest.id), DL = LK.legs && designOf(LK.legs.id), DF = LK.feet && designOf(LK.feet.id), DW = LK.weapon && designOf(LK.weapon.id), skin = SKIN[seed % 4], hair = HAIR[(seed >> 2) % HAIR.length], main = DC ? bodyColor(DC) : color, dk = shade(main, 0.62), lt = tint(main, '#ffffff', 0.3);
       const side = dir === 'r', back = dir === 'u', oy = 2 + (frame === 1 || frame === 3 ? -1 : 0), step = frame === 1 ? 1 : frame === 3 ? -1 : 0;
       const pants = LK.legs ? shade(armCol(LK.legs), LK.legs.s === 'robe' || LK.legs.s === 'coat' ? 0.9 : 0.8) : '#3a3550', boot = LK.feet ? shade(armCol(LK.feet), LK.feet.s === 'plate' || LK.feet.s === 'mail' ? 0.85 : 0.7) : '#251c2c', trim = '#e0b24a';
       // legs + boots
-      const leg = (x, y0, len) => { p.r(x, y0, 3, len, pants); p.r(x, y0 + len, 3, 2, boot); p.p(x, y0 + len, '#4a3a58'); };
+      const leg = (x, y0, len) => { if (DL) wornLegs(p, DL, x, y0, len); else p.r(x, y0, 3, len, pants); if (DF) wornBoot(p, DF, x, y0 + len, side, !side && !back); else { p.r(x, y0 + len, 3, 2, boot); p.p(x, y0 + len, '#4a3a58'); } };
       if (side) { leg(6 - step, 17 + 2, 5 - Math.abs(step)); leg(7 + step, 17 + 2, 5 - Math.abs(step)); } else { leg(5, 19 - (step > 0 ? 1 : 0), 4 + (step > 0 ? 1 : 0)); leg(8, 19 - (step < 0 ? 1 : 0), 4 + (step < 0 ? 1 : 0)); }
       // torso
       const tx = side ? 5 : 4, tw = side ? 6 : 8;
@@ -331,24 +332,43 @@ function person(cls, dir, frame, seed, color, opts = {}) {
       // arms
       const arm = (x) => { p.r(x, oy + 9, 2, 6, main); p.r(x, oy + 9, 2, 1, lt); p.r(x, oy + 15, 2, 2, skin); };
       if (side) arm(7 + (step ? step : 0) * 0); else { arm(2); arm(12); }
-      if (LK.chest) chestDetail(p, LK.chest, tx, tw, oy, side, back, main, lt, dk);
-      if (LK.legs) legsDetail(p, LK.legs, side, step, pants);
-      if (LK.feet) feetDetail(p, LK.feet, side, step, boot);
+      if (DC) wornChest(p, DC, tx, tw, oy, side, back, main);
       // head
       const hx = side ? 5 : 4;
       p.r(hx, oy, 8, 8, skin); p.r(hx, oy + 7, 8, 1, shade(skin, 0.88));
       if (back) { p.r(hx, oy - 1, 8, 8, hair); p.r(hx + 1, oy + 7, 6, 1, hair); }
       else if (side) { p.r(hx, oy - 1, 8, 4, hair); p.r(hx, oy + 2, 3, 5, hair); p.p(hx + 6, oy + 4, '#1c1224'); p.p(hx + 7, oy + 5, shade(skin, 0.8)); }
       else { p.r(hx, oy - 1, 8, 3, hair); p.r(hx, oy + 2, 1, 3, hair); p.r(hx + 7, oy + 2, 1, 3, hair); p.p(hx + 1, oy - 1, tint(hair, '#ffffff', 0.25)); p.p(hx + 2, oy + 4, '#1c1224'); p.p(hx + 5, oy + 4, '#1c1224'); p.p(hx + 3, oy + 6, shade(skin, 0.75)); p.p(hx + 4, oy + 6, shade(skin, 0.75)); }
-      if (opts.noGear) { if (LK.head) helmDetail(p, LK.head, side, back, hx, oy, skin); return; }
+      if (opts.noGear) { if (DH) wornHead(p, DH, hx, oy, side, back, skin); return; }
       // a worn helmet replaces the class's own hat: its drawing is kept off the head, and the helmet goes on top
-      gear(LK.head ? clipHead(p, hx, oy) : p, cls, dir, oy, hx, skin, main, lt, trim, opts);
-      if (LK.head) helmDetail(p, LK.head, side, back, hx, oy, skin);
+      gear(clipHand(DH ? clipHead(p, hx, oy) : p, DW ? (side ? 11 : 13) : null, oy), cls, dir, oy, hx, skin, main, lt, trim, opts);
+      if (DH) wornHead(p, DH, hx, oy, side, back, skin);
     }, { outline: null }), PERSON_W, PERSON_H), 0.45);
+    const held = opts.noGear ? null : parseLook(opts.look).weapon;
+    return held ? withHeld(body, designOf(held.id), dir, frame) : body;
   });
 }
 
+// The weapon in hand is its own small outlined sprite laid over the finished body (a 1–2 px weapon drawn inside the 16×26 art melts into the arm), so the sprite
+// gets some empty room on both sides and above — it stays centred on the feet, so nothing else moves.
+const HELD_PAD = 6, HELD_TOP = 9;
+const heldArt = (D) => memo(`W:${D.id}`, () => sprite(14, 26, (p) => wornWeapon(p, D, 6, 22)));
+function withHeld(body, D, dir, frame) {
+  const c = document.createElement('canvas'); c.width = body.width + HELD_PAD * 2; c.height = body.height + HELD_TOP;
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+  const w = heldArt(D), oy = 2 + (frame === 1 || frame === 3 ? -1 : 0), hy = HELD_TOP + Math.round((oy + 15) * PERSON_H / 26) + 1;     // the hand's row
+  const side = dir === 'r', back = dir === 'u', hx = HELD_PAD + (side ? 12 : 15);                                                         // and its column
+  if (back) g.drawImage(w, hx - 7, hy - 23);
+  g.drawImage(body, HELD_PAD, HELD_TOP);
+  if (!back) g.drawImage(w, hx - 7, hy - 23);
+  return c;
+}
+
 // ── worn armour on the 16×26 body ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+function clipHand(p, wx, oy) {   // when a weapon is equipped the class's own tool is dropped from the weapon hand: the equipped one is drawn there instead
+  if (wx == null) return p; const keep = (x, y, w = 1) => !(x + w > wx - 2 && x < wx + 4 && y >= oy + 1);
+  return { p: (x, y, c) => keep(x, y) && p.p(x, y, c), r: (x, y, w, h, c) => keep(x, y, w) && p.r(x, y, w, h, c), disc: (cx, cy, r, c) => (keep(cx - r, cy, r * 2) ? p.disc(cx, cy, r, c) : 0), ell: (cx, cy, rx, ry, c) => (keep(cx - rx, cy, rx * 2) ? p.ell(cx, cy, rx, ry, c) : 0), line: (x0, y0, x1, y1, c) => (keep(x0, y0) && keep(x1, y1) ? p.line(x0, y0, x1, y1, c) : 0) };
+}
 function clipHead(p, hx, oy) {   // a pen that drops whatever the class hat would paint above the eyes (its weapon hand is outside these columns)
   const keep = (x, y, w = 1, h = 1) => !(y + h <= oy + 3 && x >= hx - 2 && x + w <= hx + 10);
   return { p: (x, y, c) => keep(x, y) && p.p(x, y, c), r: (x, y, w, h, c) => keep(x, y, w, h) && p.r(x, y, w, h, c), disc: (cx, cy, r, c) => (cy + r <= oy + 3 && cx >= hx - 2 && cx <= hx + 10 ? 0 : p.disc(cx, cy, r, c)), ell: (...a) => p.ell(...a), line: (x0, y0, x1, y1, c) => p.line(x0, y0, x1, y1, c) };

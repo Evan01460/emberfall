@@ -1,20 +1,19 @@
-// WHAT A PLAYER LOOKS LIKE. Helmet, chestplate, leggings and boots change the character's sprite: the cloth, leather or metal of each piece (its style and
-// its metal tier) is sent along with the player as a short string, and the client draws it. Pure, shared by server and client.
-import { ITEMS, ARCH, archOf, tierOf, TIERS } from './data.js';
+// WHAT A PLAYER LOOKS LIKE. Helmet, chestplate, leggings, boots and the weapon in hand are drawn on the character, and ring and charm give it their glow: the id
+// of each equipped piece is sent along with the player as a short string (an index into the list of all gear), and the client draws that very piece from its own
+// design (src/client/geardesign.js). Pure, shared by server and client.
+import { ITEMS, ARCH, archOf, tierOf } from './data.js';
 
-const STYLE_CODE = { robe: 'r', coat: 'c', mail: 'm', plate: 'p' }, CODE_STYLE = { r: 'robe', c: 'coat', m: 'mail', p: 'plate' };
-export const LOOK_SLOTS = ['head', 'chest', 'legs', 'feet'];
-const tierIndex = (id) => Math.max(0, TIERS.findIndex((t) => t.id === tierOf(id)));
-// "p14|r3||c0": head = plate/tier 14, chest = robe/tier 3, legs = nothing, feet = coat(leather)/tier 0
+export const LOOK_SLOTS = ['head', 'chest', 'legs', 'feet', 'weapon', 'ring', 'charm'];
+let IDS = null, INDEX = null;
+const ids = () => { if (!IDS) { IDS = Object.keys(ITEMS).filter((k) => ITEMS[k].k === 'gear'); INDEX = new Map(IDS.map((k, i) => [k, i])); } return IDS; };
+export const gearStyle = (id) => { const A = ARCH[archOf(id)]; return A?.style ?? (['robe', 'coat', 'mail', 'plate'].includes(archOf(id)) ? archOf(id) : /robe/.test(id) ? 'robe' : /plate|aegis/.test(id) ? 'plate' : /mail/.test(id) ? 'mail' : 'coat'); };
+// "a3|1f|||k2|9z|": base-36 index of the item worn in each slot (empty = nothing)
 export function lookOf(P) {
-  return LOOK_SLOTS.map((slot) => {
-    const g = P.gear?.find((x) => x.uid === P.equip?.[slot]); if (!g) return ''; const it = ITEMS[g.id], A = ARCH[archOf(g.id)];
-    const style = A?.style ?? (['robe', 'coat', 'mail', 'plate'].includes(archOf(g.id)) ? archOf(g.id) : /robe/.test(g.id) ? 'robe' : /plate|aegis/.test(g.id) ? 'plate' : /mail/.test(g.id) ? 'mail' : 'coat');
-    return it ? `${STYLE_CODE[style] ?? 'c'}${tierIndex(g.id)}` : '';
-  }).join('|');
+  ids();
+  return LOOK_SLOTS.map((slot) => { const g = P.gear?.find((x) => x.uid === P.equip?.[slot]); if (!g || !INDEX.has(g.id)) return ''; return INDEX.get(g.id).toString(36); }).join('|');
 }
 export function parseLook(str) {
-  const out = {}; if (!str) return out;
-  str.split('|').forEach((part, i) => { const m = /^([rcmp])(\d+)$/.exec(part); if (m) out[LOOK_SLOTS[i]] = { s: CODE_STYLE[m[1]], t: TIERS[+m[2]]?.id ?? 'iron' }; });
+  const out = {}; if (!str) return out; const all = ids();
+  str.split('|').forEach((part, i) => { if (!part) return; const id = all[parseInt(part, 36)]; if (!id) return; out[LOOK_SLOTS[i]] = { id, s: gearStyle(id), t: tierOf(id) ?? 'iron' }; });
   return out;
 }

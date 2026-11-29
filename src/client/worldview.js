@@ -12,6 +12,8 @@ import { actionFor } from './keys.js';
 import { drawBadge, drawTitle, TITLE_COL } from './badges.js';
 import { titleInfo } from '../rules.js';
 import { MountainLayer } from './mountain.js';
+import { designOf, swingColors } from './geardesign.js';
+import { parseLook } from '../look.js';
 import { GroundLayer, isGround } from './ground.js';
 import { hash as hash2, C, q, blit, flipped, drawText, drawTag, cellAt, pdisc, pring, pline, prect, vignette, hex } from './px.js';
 import { groundTile, wallSprite, doorSprite, treeSprite, rockSprite, rugTile, cliffSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
@@ -30,6 +32,28 @@ export const weatherOf = (m, now) => { if (m.theme === 'snow') return 'snow'; if
 const flip = (spr) => { let f = flipCache.get(spr); if (!f) { f = flipped(spr); flipCache.set(spr, f); } return f; };
 const solidKinds = new Set(['forge', 'cauldron', 'exchange', 'camp', 'bazaar', 'gate', 'chest']);
 
+// the designs worn by a player (cached per look string) and the particle effects they give off
+const lookCache = new Map();
+function gearLooks(lk) { if (!lk) return {}; let v = lookCache.get(lk); if (!v) { v = {}; for (const [slot, pc] of Object.entries(parseLook(lk))) v[slot] = designOf(pc.id); lookCache.set(lk, v); } return v; }
+function drawGearFx(g, GL, X, foot, t, id, dir) {
+  const pieces = [['weapon', dir === 'l' ? -9 : 9, -14], ['chest', 0, -16], ['head', 0, -26], ['ring', dir === 'l' ? 8 : -8, -9], ['charm', 0, -18], ['feet', 0, -2]].filter(([k]) => GL[k] && GL[k].rank >= (k === 'weapon' ? 1 : 2) && GL[k].T.particle !== 'none');
+  let seed = 0; for (let i = 0; i < String(id).length; i++) seed = (seed * 31 + String(id).charCodeAt(i)) | 0;
+  for (const [slot, ox, oy] of pieces) {
+    const D = GL[slot], style = D.T.particle, n = 1 + Math.min(3, Math.floor(D.rank / 4)), col = D.acc;
+    for (let k = 0; k < n; k++) {
+      const ph = ((t / (900 + k * 140) + hash2(seed, k, slot.length)) % 1), a = ph * 6.283 + k * 2.1, rise = ph * 14, fade = ph < 0.15 ? ph / 0.15 : 1 - (ph - 0.15) / 0.85;
+      let px = X + ox + Math.sin(a * (style === 'mote' || style === 'star' ? 1 : 2)) * (slot === 'chest' ? 9 : 5), py = foot + oy - rise, c = col;
+      if (style === 'ember') { c = ph < 0.5 ? '#ffd060' : '#ff8a2e'; px += Math.sin(a) * 2; }
+      else if (style === 'shadow' || style === 'void') { c = style === 'void' ? '#b070ff' : D.T.acc2 === '#2e2250' ? '#7a5ac0' : col; py = foot + oy - rise * 0.6; }
+      else if (style === 'glint') { c = '#ffffff'; py = foot + oy - rise * 0.3; if (ph > 0.5) continue; }
+      else if (style === 'spark') { c = ph < 0.5 ? '#fff6a0' : col; }
+      else if (style === 'star') { c = ph < 0.5 ? '#ffffff' : col; }
+      else if (style === 'leaf') { c = ph < 0.5 ? col : '#7ad8a8'; px += Math.sin(a) * 3; py = foot + oy - rise * 0.7 + ph * 8; }
+      else if (style === 'glitch') { c = hash2(Math.floor(t / 120), k, seed) < 0.5 ? col : '#ffffff'; px += Math.round(Math.sin(a * 5)) * 3; }
+      g.globalAlpha = Math.max(0, fade) * 0.9; cellAt(g, px, py, c); if (D.rank > 8 && k === 0) cellAt(g, px, py - 2, '#ffffff'); g.globalAlpha = 1;
+    }
+  }
+}
 export class WorldView {
   constructor(canvas) {
     this.cv = canvas; this.g = canvas.getContext('2d');
@@ -290,7 +314,7 @@ export class WorldView {
     blit(g, shadowSprite(12), X, foot);
     if (p.sl) g.globalAlpha = 0.4; if (self && this.dash) g.globalAlpha = 0.6;
     const bob = !moving && Math.floor(t / 650 + seed) % 2 ? 0 : (!moving ? -C / 2 : 0);
-    blit(g, personSprite(p.c, dir, frame, seed, c.color, p.lk ? { look: p.lk } : undefined), X, foot + bob); g.globalAlpha = 1; drawSwing(g, p.id, X, foot);
+    blit(g, personSprite(p.c, dir, frame, seed, c.color, p.lk ? { look: p.lk } : undefined), X, foot + bob); g.globalAlpha = 1; const GL = gearLooks(p.lk); drawSwing(g, p.id, X, foot, GL.weapon ? swingColors(GL.weapon) : null); drawGearFx(g, GL, X, foot + bob, this.t, p.id, dir);
     const foe = G.guild?.war && p.gl && p.gl.toLowerCase() === G.guild.war.foe.toLowerCase(), hostile = !self && ((p.pv && G.pvp) || foe) && !partyMate, flagged = self ? !!G.pvp : !!p.pv;
     if (self || partyMate || p.dl || hostile || flagged) { const col = hostile || p.dl ? '#ff6a5a' : self && flagged ? '#ff9a5a' : self ? '#ffe9a8' : flagged ? '#c8a06a' : '#8fe0a8'; cellAt(g, X - 8, foot + 2, col); cellAt(g, X + 6, foot + 2, col); }
     if (p.gd) { pring(g, X, foot - 14, 22, C, '#7fb8ff'); pring(g, X, foot - 14, 18, C, 'rgba(127,184,255,.5)'); }

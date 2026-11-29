@@ -1,5 +1,6 @@
 // Pixel icons (16×16 art px) for items, skills, classes and UI. Replaces every emoji.
 import { sprite, shade, tint } from './px.js';
+import { gearArt } from './geardesign.js';
 import { ITEMS, SKILLS, BASICS, CLASSES, tierOf, archOf, ARCH } from '../data.js';
 import { EXP_TIERS, EXP_POTIONS } from '../expansion.js';
 import { basicOf } from '../loadout.js';
@@ -119,6 +120,7 @@ const tomeIcon = (p, sid) => { const c = CLASSES[SKILLS[sid].cls[0]]?.color ?? '
 for (const t of EXP_TIERS) { ITEM[t.ore] = (p) => oreIcon(p, t.ore3[0], t.ore3[1], t.ore3[2]); ITEM[t.ing] = (p) => ingotIcon(p, t.metal[0], t.metal[1], t.metal[2]); }
 for (const p of EXP_POTIONS) ITEM[p.id] = (q) => bottle(q, p.color, !!p.pct && p.pct >= 0.45 || !!p.mpPct && p.mpPct >= 0.5);
 export function itemIcon(id) {
+  if (ITEMS[id]?.k === 'gear') return memo(`i:${id}`, () => gearArt(id));   // every piece of gear has its own design (src/client/geardesign.js)
   return memo(`i:${id}`, () => {
     const draw = (p) => { const it = ITEMS[id]; if (!it) return p.r(4, 4, 8, 8, '#888'); (ITEM[id] ?? (it.skill ? (q) => tomeIcon(q, it.skill) : it.k === 'gear' ? gearIcon(id) : (q) => bottle(q, '#888')))(p); };
     // every item sits in the middle of its square: measure what was drawn and shift it by whole art pixels so its bounding box is centred

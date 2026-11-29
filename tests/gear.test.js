@@ -40,11 +40,13 @@ test('equipping goes to the right slot; old saves are brought up to date', () =>
 });
 
 test('players look like what they wear: the look string round-trips and changes with the armour', () => {
-  const P = R.newPlayer({ id: 'l', name: 'Looker', classId: 'warrior' }); assert.equal(lookOf(P).split('|').length, 4);
+  const P = R.newPlayer({ id: 'l', name: 'Looker', classId: 'warrior' }); assert.equal(lookOf(P).split('|').length, 7, 'one entry per visible slot');
   const empty = lookOf(P); for (const id of ['aether_greathelm', 'iron_wraps', 'steel_boots']) R.equip(P, R.addGear(P, { id, q: 0.5 }).uid);
-  const lk = lookOf(P); assert.notEqual(lk, empty); const o = parseLook(lk); assert.deepEqual(o.head, { s: 'plate', t: 'aether' }); assert.equal(o.legs.s, 'robe'); assert.equal(o.feet.s, 'coat'); assert.ok(o.chest, 'the starter coat shows');
-  assert.deepEqual(parseLook(''), {}); assert.deepEqual(parseLook('||x|'), {});
-  const { srv, S, conn } = join(); R.equip(S.P, R.addGear(S.P, { id: 'iron_helm', q: 0.5 }).uid); srv.recalc(S); srv.broadcastSnaps(); const snap = conn.msgs.filter((m) => m.t === 'snap').at(-1); assert.ok(snap.players.find((p) => p.id === S.id).lk.includes('m0'), 'the snapshot carries the look');
+  const lk = lookOf(P); assert.notEqual(lk, empty); const o = parseLook(lk); assert.equal(o.head.id, 'aether_greathelm'); assert.equal(o.head.t, 'aether'); assert.equal(o.legs.id, 'iron_wraps'); assert.equal(o.feet.id, 'steel_boots'); assert.ok(o.chest, 'the starter coat shows');
+  assert.deepEqual(parseLook(''), {}); assert.deepEqual(parseLook('||zzzz|'), {});
+  const { srv, S, conn } = join(); R.equip(S.P, R.addGear(S.P, { id: 'iron_helm', q: 0.5 }).uid); srv.recalc(S); srv.broadcastSnaps(); const snap = conn.msgs.filter((m) => m.t === 'snap').at(-1); assert.equal(parseLook(snap.players.find((p) => p.id === S.id).lk).head?.id, 'iron_helm', 'the snapshot carries the look');
+  const Q = R.newPlayer({ id: 'm', name: 'Mixer', classId: 'mage' }); for (const id of ['moon_cowl', 'cinder_mail', 'iron_leggings', 'drakesteel_sabatons']) { try { R.equip(Q, R.addGear(Q, { id, q: 0.5 }).uid); } catch { /* wrong slot id */ } }
+  const mix = parseLook(lookOf(Q)); assert.equal(mix.head?.id, 'moon_cowl'); assert.equal(mix.chest?.id, 'cinder_mail'); assert.equal(mix.feet?.id, 'drakesteel_sabatons', 'every slot is its own piece, whatever the class');
 });
 
 test('every kind of gear has its own rune; the start and the end are never the same place; the polish step is short', () => {

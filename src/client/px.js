@@ -30,14 +30,48 @@ export function sprite(w, h, fn, { outline = '#14101c' } = {}) {
 }
 // Add the 1px dark edge to a canvas that has empty room around it (pad px).
 export function outlined(c, outline = '#14101c', pad = 1) {
-  const g = c.getContext('2d'), src = g.getImageData(0, 0, c.width, c.height), out = g.createImageData(c.width, c.height), oc = hex(outline);
-  const A = (x, y) => (x < 0 || y < 0 || x >= c.width || y >= c.height ? 0 : src.data[(y * c.width + x) * 4 + 3]);
-  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
-    const i = (y * c.width + x) * 4;
-    if (src.data[i + 3] > 0) { out.data.set(src.data.subarray(i, i + 4), i); continue; }
-    if (A(x - 1, y) || A(x + 1, y) || A(x, y - 1) || A(x, y + 1)) out.data.set([oc[0], oc[1], oc[2], 255], i);
+  const g = c.getContext('2d'), W = c.width, H = c.height, src = g.getImageData(0, 0, W, H), out = g.createImageData(W, H), oc = hex(outline), selout = outline === '#14101c', big = W * H >= 150;
+  const A = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : src.data[(y * W + x) * 4 + 3]);
+  const rgbAt = (x, y) => { const i = (y * W + x) * 4; return [src.data[i], src.data[i + 1], src.data[i + 2]]; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    if (src.data[i + 3] > 0) {
+      let r = src.data[i], gg = src.data[i + 1], b = src.data[i + 2];
+      if (big) {                                                        // a 1px bevel: lit along the north-west rim, in shade along the south-east rim
+        const nT = !A(x, y - 1), nL = !A(x - 1, y), nB = !A(x, y + 1), nR = !A(x + 1, y);
+        let k = 1; if ((nT || nL) && !(nB || nR)) k = 1.16; else if ((nB || nR) && !(nT || nL)) k = 0.8; else if (nB && nR) k = 0.74;
+        if (k !== 1) { r = Math.min(255, r * k + (k > 1 ? 6 : 0)); gg = Math.min(255, gg * k + (k > 1 ? 6 : 0)); b = Math.min(255, b * k + (k > 1 ? 10 : 0)); }
+      }
+      out.data.set([r, gg, b, 255], i); continue;
+    }
+    const ns = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].filter(([nx, ny]) => A(nx, ny));
+    if (!ns.length) continue;
+    if (!selout) { out.data.set([oc[0], oc[1], oc[2], 255], i); continue; }
+    // selective outline: the rim takes the colour of the sprite beside it, darkened (heavier on the south-east, softer on the lit north-west)
+    let r = 0, gg = 0, b = 0; for (const [nx, ny] of ns) { const [pr, pg, pb] = rgbAt(nx, ny); r += pr; gg += pg; b += pb; } r /= ns.length; gg /= ns.length; b /= ns.length;
+    const lit = A(x + 1, y) || A(x, y + 1) ? 0.5 : 0.34;               // outline on the north/west of the sprite is lighter (the sprite is to its south/east)
+    out.data.set([Math.round(r * lit + 8), Math.round(gg * lit + 5), Math.round(b * lit + 14), 255], i);
   }
   g.putImageData(out, 0, 0); c.pad = pad; return c;
+}
+// Give a flat-coloured, already outlined sprite volume: every pixel is lit by the surface normal implied by its distance from the sprite's edge (a rounded
+// form, light from the north-west), in a few dithered steps so it stays pixel art. The outline ring itself is left alone.
+const VL = (() => { const l = [-0.55, -0.75, 0.42], n = Math.hypot(...l); return l.map((c) => c / n); })();
+const VBAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+export function volumize(c, k = 0.5) {
+  const g = c.getContext('2d'), W = c.width, H = c.height; if (W * H < 200) return c;
+  const img = g.getImageData(0, 0, W, H), px = img.data, D = new Uint8Array(W * H), A = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : px[(y * W + x) * 4 + 3]);
+  for (let i = 0; i < W * H; i++) D[i] = px[i * 4 + 3] ? 255 : 0;
+  for (let pass = 0; pass < 6; pass++) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!D[i]) continue; let m = 255; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, v = nx < 0 || ny < 0 || nx >= W || ny >= H ? 0 : D[ny * W + nx]; if (v < m) m = v; } D[i] = Math.min(255, m + 1); }   // 1 on the rim
+  const dAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : D[y * W + x]);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, d = D[i]; if (d < 2) continue;                                      // the outline ring (d = 1) keeps its colour
+    const t = Math.min(d - 1, 4) / 4, nz = Math.sqrt(Math.max(0, 1 - (1 - t) * (1 - t))), gx = dAt(x + 1, y) - dAt(x - 1, y), gy = dAt(x, y + 1) - dAt(x, y - 1), gl = Math.hypot(gx, gy) || 1, nxy = Math.sqrt(Math.max(0, 1 - nz * nz));
+    const lit = (-gx / gl) * nxy * VL[0] + (-gy / gl) * nxy * VL[1] + nz * VL[2];
+    let f = 1 + (lit - 0.5) * k * 1.1 + (VBAY[(x & 3) + (y & 3) * 4] / 16 - 0.5) * 0.06; f = Math.round(f * 7) / 7;
+    const o = i * 4; px[o] = Math.max(0, Math.min(255, px[o] * f + (f > 1 ? 4 : 0))); px[o + 1] = Math.max(0, Math.min(255, px[o + 1] * f + (f > 1 ? 4 : 0))); px[o + 2] = Math.max(0, Math.min(255, px[o + 2] * f + (f > 1 ? 6 : 0)));
+  }
+  g.putImageData(img, 0, 0); return c;
 }
 // Re-sample an UN-outlined sprite to a smaller grid (area average, hard alpha) so characters can be a size
 // between the 16×26 master drawing and a full redraw — every pixel of the result is still one art pixel.

@@ -1,12 +1,13 @@
 // All world art, drawn as pixel sprites. 1 art pixel = 2 world px; a tile is 16×16 art px.
 // Nothing here uses smooth shapes, gradients, glow or emoji — only pixels, on one shared grid.
-import { shrink, sprite, flashed, flipped, hash, shade, tint } from './px.js';
+import { shrink, sprite, flashed, flipped, hash, shade, tint, volumize } from './px.js';
 import { T } from '../world.js';
 import { CLASSES } from '../data.js';
 import { EXP_TIERS } from '../expansion.js';
 import { MON2 } from './sprites2.js';
 import { styleColor, METAL } from './icons.js';
 import { parseLook } from '../look.js';
+import { NEW_PROPS, NEW_NODES, tierNode } from './art.js';
 
 const cache = new Map();
 const memo = (key, fn) => { let v = cache.get(key); if (!v) { v = fn(); cache.set(key, v); } return v; };
@@ -285,6 +286,7 @@ export const PROPS = {
   sign: () => sprite(16, 24, (p) => { p.r(7, 6, 2, 18, wood[2]); p.r(1, 2, 14, 8, wood[0]); p.r(1, 2, 14, 1, wood[1]); p.r(1, 9, 14, 1, wood[3]); p.r(3, 4, 8, 1, '#e8e0c8'); p.r(3, 6, 6, 1, '#e8e0c8'); p.r(11, 4, 3, 4, '#e0b24a'); }),
   customer: () => null,
 };
+Object.assign(PROPS, NEW_PROPS);   // the lit-volume redraws (src/client/art.js) replace the older flat drawings
 export const prop = (name, a = 0) => memo(`p:${name}:${a}`, () => PROPS[name](a));
 
 // ── resource nodes (walk-over pickups): [normal, depleted] ──────────────────
@@ -303,7 +305,8 @@ const NODE = {
   hollow_ore: (d) => sprite(16, 16, (p) => { if (d) { p.ell(8, 11, 5, 3, '#2e2948'); return; } p.ell(8, 12, 7, 3, '#2e2948'); for (const [x, b, h, w] of [[5, 12, 9, 4], [10, 12, 11, 5], [8, 13, 6, 3]]) { for (let y = 0; y < h; y++) p.r(x - Math.floor(w / 2) + (y > h - 3 ? 0 : 1), b - y, Math.max(1, w - Math.floor(y / 3)), 1, y % 3 ? '#7a56d8' : '#a984ff'); } p.p(10, 3, '#ffffff'); p.p(5, 5, '#e0d0ff'); }),
   ghostbloom: (d) => sprite(16, 16, (p) => { if (d) { p.r(7, 11, 2, 3, '#3a3060'); return; } p.r(7, 8, 2, 7, '#5a8a9a'); p.ell(4, 11, 3, 1.5, '#7ab0c0'); p.ell(12, 10, 3, 1.5, '#7ab0c0'); for (const [x, y, r] of [[8, 5, 4]]) { p.disc(x, y, r, '#c8b0ff'); p.disc(x, y, r - 1.5, '#f0e8ff'); p.disc(x, y, 1, '#a984ff'); } for (const [x, y] of [[3, 3], [13, 4], [11, 1]]) p.p(x, y, '#e0d0ff'); }),
 };
-for (const t of EXP_TIERS) NODE[t.id] = (d) => sprite(16, 16, (p) => { p.ell(8, 10, 7, 5, d ? shade(t.ore3[0], 0.7) : t.ore3[0]); p.ell(7, 9, 5, 3.5, d ? shade(t.ore3[1], 0.6) : t.ore3[1]); if (!d) for (const [x, y] of [[4, 8], [9, 6], [11, 10], [6, 11]]) { p.r(x, y, 2, 2, t.ore3[2]); p.p(x, y, '#ffffff'); } });
+for (const t of EXP_TIERS) NODE[t.id] = tierNode(t.ore3);
+Object.assign(NODE, NEW_NODES);
 export const nodeSprite = (type, depleted) => memo(`n:${type}:${depleted}`, () => NODE[type](depleted));
 
 // ── people (16 × 26): class gear, 4 directions, 4 walk frames ───────────────
@@ -314,7 +317,7 @@ const armCol = (pc) => styleColor(pc.t, pc.s);
 function person(cls, dir, frame, seed, color, opts = {}) {
   return memo(`P:${cls}:${dir}:${frame}:${seed}:${color}:${opts.glow ?? ''}:${opts.noGear ?? ''}:${opts.look ?? ''}`, () => {
     if (dir === 'l') return flipped(person(cls, 'r', frame, seed, color, opts));
-    return shrink(sprite(16, 26, (p) => {
+    return volumize(shrink(sprite(16, 26, (p) => {
       const LK = parseLook(opts.look), skin = SKIN[seed % 4], hair = HAIR[(seed >> 2) % HAIR.length], main = LK.chest ? armCol(LK.chest) : color, dk = shade(main, 0.62), lt = tint(main, '#ffffff', 0.3);
       const side = dir === 'r', back = dir === 'u', oy = 2 + (frame === 1 || frame === 3 ? -1 : 0), step = frame === 1 ? 1 : frame === 3 ? -1 : 0;
       const pants = LK.legs ? shade(armCol(LK.legs), LK.legs.s === 'robe' || LK.legs.s === 'coat' ? 0.9 : 0.8) : '#3a3550', boot = LK.feet ? shade(armCol(LK.feet), LK.feet.s === 'plate' || LK.feet.s === 'mail' ? 0.85 : 0.7) : '#251c2c', trim = '#e0b24a';
@@ -341,7 +344,7 @@ function person(cls, dir, frame, seed, color, opts = {}) {
       // a worn helmet replaces the class's own hat: its drawing is kept off the head, and the helmet goes on top
       gear(LK.head ? clipHead(p, hx, oy) : p, cls, dir, oy, hx, skin, main, lt, trim, opts);
       if (LK.head) helmDetail(p, LK.head, side, back, hx, oy, skin);
-    }, { outline: null }), PERSON_W, PERSON_H);
+    }, { outline: null }), PERSON_W, PERSON_H), 0.45);
   });
 }
 
@@ -474,7 +477,7 @@ const MON = {
 Object.assign(MON, MON2);   // the five new realms' creatures (src/client/sprites2.js)
 export function monsterSprite(shape, color, frame, flash = false) {
   const key = `m:${shape}:${color}:${frame}:${flash}`;
-  return memo(key, () => { const base = memo(`m:${shape}:${color}:${frame}`, () => (MON[shape] ?? MON.hound)(color, frame)); return flash ? flashed(base) : base; });
+  return memo(key, () => { const base = memo(`m:${shape}:${color}:${frame}`, () => volumize((MON[shape] ?? MON.hound)(color, frame), 0.55)); return flash ? flashed(base) : base; });
 }
 // ── trees ──────────────────────────────────────────────────────────────────
 // Broadleaf trees are built from overlapping spherical leaf clusters: every pixel is lit by the normal of the cluster on top (light from the north-west),

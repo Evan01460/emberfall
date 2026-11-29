@@ -21,7 +21,7 @@ import { PROTOCOL } from '../version.js';
 import { ensureSkillState, eligibleTomes } from '../loadout.js';
 import { questPointVisible } from '../quests.js';
 import { ITEMS, CLASSES, ZONES, NODE_TYPES, RECIPES, RUMORS, BASE_CLASSES, ENEMIES, TOMES } from '../data.js';
-import { getMap, MAP_IDS, blockedAt, portalAt, portalDest, inSafeZone, stepMove, dist, PLAYER_SPEED, realmOf } from '../world.js';
+import { getMap, MAP_IDS, blockedAt, portalAt, portalDest, inSafeZone, stepMove, dist, PLAYER_SPEED, realmOf, TOWN_HOME } from '../world.js';
 import { createMarket, tickMarket, listItem, cancelListing, takeFromListing, valueOf, listingValue, trend, gearFactor, GOLD_RATE, WARE_MARKUP } from '../economy.js';
 import * as R from '../rules.js';
 import { WARES, renownTier } from '../wares.js';
@@ -86,7 +86,7 @@ export class GameServer {
     if (old) { old.conn.send({ t: 'kicked', msg: 'Logged in from elsewhere.' }); this.leave(old.conn); }
     // Safety: never resume inside a dead map/blocked tile.
     const mp = getMap(P.map in POINTS ? P.map : 'town');
-    if (!(P.map in POINTS)) { P.map = 'town'; P.x = 26.5; P.y = 19.5; } else if (blockedAt(mp, P.x, P.y)) { P.x = mp.spawn.x; P.y = mp.spawn.y; }   // saved spot is now inside a tree (the map was redrawn): start at the map's arrival point
+    if (!(P.map in POINTS)) { P.map = 'town'; P.x = TOWN_HOME.x; P.y = TOWN_HOME.y; } else if (blockedAt(mp, P.x, P.y)) { P.x = mp.spawn.x; P.y = mp.spawn.y; }   // saved spot is now inside a tree (the map was redrawn): start at the map's arrival point
     else if (RAID_ARENA_IDS.includes(P.map)) { const R0 = Object.values(RAIDS).find((r) => r.wings.some((w) => w.id === P.map)), ex = getMap(R0.entry.map).raidExit ?? getMap(R0.entry.map).spawn; P.map = R0.entry.map; P.x = ex.x; P.y = ex.y; }
     const S = { conn, P, id: P.id, map: P.map, x: P.x, y: P.y, dir: 'd', moving: false, lastMoveAt: this.now(), immuneUntil: this.now() + 4000, gather: null, ticket: null, haggle: null, market: null, dirtyMe: true, visSig: '', lastChat: 0, msgCount: 0, msgWindow: 0, partyId: null, tradeId: null, listening: new Set() };
     this.initPlayerCombat(S);

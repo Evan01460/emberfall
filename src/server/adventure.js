@@ -1,7 +1,7 @@
 // ADVENTURES (server): progress on each region's goals, discoveries as you walk, rewards, mastery. Also two conveniences that belong with
 // getting around: RECALL (channel for five seconds, return to Lanternfall) and EQUIP BEST.
 import { ZONES, ITEMS, TOMES, fits } from '../data.js';
-import { getMap, dist, regionOf, WORLD_POS } from '../world.js';
+import { getMap, dist, regionOf, WORLD_POS, TOWN_HOME } from '../world.js';
 import { adventureGoals, POI_KINDS } from '../adventure.js';
 import { eligibleTomes } from '../loadout.js';
 import { SLOTS } from '../gearsets.js';
@@ -67,7 +67,7 @@ export const adventureMethods = {
   tickRecalls(nw) {
     for (const S of this.sessions.values()) { const r = S.recall; if (!r) continue;
       if (S.dead || S.lastHurt > r.hurt || dist(S.x, S.y, r.x, r.y) > 0.8) { S.recall = null; S.conn.send({ t: 'recall', state: 'cancel' }); this.toast(S, 'Recall interrupted.', 'bad'); continue; }
-      if (nw >= r.until) { S.recall = null; S.P.recallAt = nw + RECALL.cooldown; this.travel(S, 'town', 26.5, 19.5); S.conn.send({ t: 'recall', state: 'done', cd: RECALL.cooldown }); this.toast(S, 'You are back in Lanternfall.', 'good'); } }
+      if (nw >= r.until) { S.recall = null; S.P.recallAt = nw + RECALL.cooldown; this.travel(S, 'town', TOWN_HOME.x, TOWN_HOME.y); S.conn.send({ t: 'recall', state: 'done', cd: RECALL.cooldown }); this.toast(S, 'You are back in Lanternfall.', 'good'); } }
   },
 
   // ── equip the best piece in every slot ──

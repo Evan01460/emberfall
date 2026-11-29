@@ -1,7 +1,7 @@
 // Shared client-side state (the server is authoritative; this is the client's view of it).
 export const G = {
   net: null, mode: 'solo', id: null, me: null,
-  map: 'town', pos: { x: 26.5, y: 19.5 }, dir: 'd', moving: false,
+  map: 'town', pos: { x: 66.5, y: 49.5 }, dir: 'd', moving: false,
   vis: new Set(), cds: new Set(),
   players: new Map(), mobs: new Map(), cust: new Map(),
   bubbles: new Map(), party: null, invites: [], chat: [],

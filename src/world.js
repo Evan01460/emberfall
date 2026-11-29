@@ -14,6 +14,14 @@ export const T = { GRASS: 0, PATH: 1, WATER: 2, TREE: 3, ROCK: 4, WALL: 5, FLOOR
 const BLOCK = new Set([T.WATER, T.TREE, T.ROCK, T.WALL, T.CRYSTAL, T.SHELF, T.CHASM]);
 export const PLAYER_R = 0.28;
 export const PLAYER_SPEED = 4.4;      // tiles / second
+// The hand-built maps (Lanternfall, the Quarry, Gloomwood, the two Shadow maps) are kept as the CORE of a much larger, naturally generated map: their
+// buildings, roads, NPCs and quest spots keep their layout and sit at an offset (ox, oy) inside the new frame, their exits move out to the new edges, and
+// the land between is generated like every other region. TW() turns an old in-core coordinate into the new frame.
+export const REFRAME = { town: { W: 132, H: 96, ox: 40, oy: 30 }, quarry: { W: 128, H: 84, ox: 34, oy: 22 }, gloomwood: { W: 124, H: 80, ox: 30, oy: 20 }, hollow_reach: { W: 112, H: 80, ox: 24, oy: 18 }, hollow_depths: { W: 88, H: 64, ox: 20, oy: 14 } };
+export const TW = (id, x, y) => ({ x: x + REFRAME[id].ox, y: y + REFRAME[id].oy });
+// where you arrive when you come in through one of those maps' edge exits (along = the old exit's centre line)
+export const edgeArrive = (id, side, along) => { const f = REFRAME[id]; return side === 'w' ? { x: 5.5, y: along + f.oy } : side === 'e' ? { x: f.W - 5.5, y: along + f.oy } : side === 'n' ? { x: along + f.ox, y: 5.5 } : { x: along + f.ox, y: f.H - 5.5 }; };
+export const TOWN_HOME = TW('town', 26.5, 19.5);
 
 // ── Builder helpers ─────────────────────────────────────────────────────────
 function mk(id, name, w, h, fill, theme) {
@@ -135,8 +143,8 @@ function buildTown() {
   pt(m, 'npc', 'sign_gloom', 6, 16, { name: 'Signpost', icon: '', role: 'lore', lines: ['GLOOMWOOD < (Lv 3+). Thorn stags, wisps, witches. Bring herbs back for the Alchemists.'] });
   pt(m, 'npc', 'sign_quarry', 46, 16, { name: 'Signpost', icon: '', role: 'lore', lines: ['> QUARRY (Lv 1+)  Hounds, imps, brutes. Ore, coal and hides. Start here.'] });
   pt(m, 'npc', 'sign_arch', 28, 31, { name: 'Signpost', icon: '', role: 'lore', lines: ['DROWNED ARCHIVE (south) (Lv 5+). Mind the wet pages. Mind the dry ones more.'] });
-  portal(m, 51, 16, 1, 5, { map: 'quarry', x: 2.5, y: 20.5 }, 'To Whispering Quarry >');
-  portal(m, 0, 16, 1, 5, { map: 'gloomwood', x: 61.5, y: 20.5 }, '< To Gloomwood');
+  portal(m, 51, 16, 1, 5, { map: 'quarry', ...edgeArrive('quarry', 'w', 20.5) }, 'To Whispering Quarry >');
+  portal(m, 0, 16, 1, 5, { map: 'gloomwood', ...edgeArrive('gloomwood', 'e', 20.5) }, '< To Gloomwood');
   portal(m, 24, 35, 5, 1, { map: 'archive', x: 28.5, y: 2.5 }, 'To Drowned Archive');
   return m;
 }
@@ -168,7 +176,7 @@ function buildQuarry() {
   polyline(m, [[0, 20], [14, 20], [22, 14], [34, 18], [46, 12], [58, 8]], T.PATH, 3);
   polyline(m, [[22, 14], [24, 28], [38, 32], [50, 28]], T.PATH, 3);
   rect(m, 0, 18, 6, 5, T.PATH);
-  portal(m, 0, 18, 1, 5, { map: 'town', x: 49.5, y: 18.5 }, '< To Lanternfall');
+  portal(m, 0, 18, 1, 5, { map: 'town', ...edgeArrive('town', 'e', 18.5) }, '< To Lanternfall');
   // cold-forge nook in the NE corner
   carve(m, 58, 6, 2, T.PATH); rect(m, 54, 5, 3, 3, T.PATH);
   for (const [x, y] of [[56, 3], [57, 3], [58, 3], [59, 3], [60, 3], [56, 9], [57, 9], [58, 9], [59, 9], [60, 9], [61, 4], [61, 5], [61, 6], [61, 7], [61, 8]]) set(m, x, y, T.ROCK);
@@ -192,7 +200,7 @@ function buildGloomwood() {
   polyline(m, [[42, 12], [44, 30], [30, 34]], T.PATH, 3); polyline(m, [[20, 24], [26, 34]], T.PATH, 3);
   rect(m, 58, 18, 6, 5, T.PATH);
   for (const [x, y] of [[40, 8], [18, 12], [34, 30], [8, 28]]) carve(m, x, y, 3, T.GRASS);
-  portal(m, 63, 18, 1, 5, { map: 'town', x: 2.5, y: 18.5 }, 'To Lanternfall >');
+  portal(m, 63, 18, 1, 5, { map: 'town', ...edgeArrive('town', 'w', 18.5) }, 'To Lanternfall >');
   for (const [x, y] of place(m, rng, 11, { maxX: 55, gap: 5 })) pt(m, 'node', `herb${x}_${y}`, x, y, { node: 'herb' });
   for (const [x, y] of place(m, rng, 4, { maxX: 55, gap: 8 })) pt(m, 'node', `hide${x}_${y}`, x, y, { node: 'hide' });
   for (const [x, y] of place(m, rng, 12, { maxX: 52, gap: 6 })) m.mobSpawns.push({ x, y });
@@ -212,7 +220,7 @@ function buildArchive() {
   rect(m, 26, 19, 5, 5, T.RUG);
   rect(m, 23, 33, 11, 6, T.FLOOR); rect(m, 25, 35, 7, 3, T.RUG);
   rect(m, 26, 1, 5, 2, T.FLOOR);
-  portal(m, 26, 0, 5, 1, { map: 'town', x: 26.5, y: 33.5 }, 'To Lanternfall');
+  portal(m, 26, 0, 5, 1, { map: 'town', ...edgeArrive('town', 's', 26.5) }, 'To Lanternfall');
   pt(m, 'secret', 'lectern', 28, 36, { name: 'Cracked Lectern', icon: '', hidden: 'archivist', secret: 'lectern' });
   pt(m, 'gate', 'gate', 28, 38, { name: 'The Sealed Gate', icon: '' });
   for (const [x, y] of place(m, rng, 9, { minY: 6, maxY: 31, gap: 4 })) pt(m, 'node', `shelf${x}_${y}`, x, y, { node: 'shelf' });
@@ -220,6 +228,7 @@ function buildArchive() {
   m.bossSpawn = { x: 28, y: 21 };
   chests(m, rng, 2, { minY: 6, maxY: 32, gap: 14, avoid: [[28, 21, 5]] }, 'Sealed Chest');
   decoScatter(m, rng, 'table', 3, {}, { minY: 6, maxY: 32, avoid: [[28, 21, 5]] }); decoScatter(m, rng, 'pillar', 4, {}, { minY: 6, maxY: 32, avoid: [[28, 21, 5]] });
+  decoScatter(m, rng, 'bones', 8, { solid: false }, { minY: 6, maxY: 33, gap: 3, avoid: [[28, 21, 3]] }); decoScatter(m, rng, 'crates', 4, {}, { minY: 6, maxY: 33, gap: 5, avoid: [[28, 21, 4]] }); decoScatter(m, rng, 'mushrooms', 10, { solid: false }, { minY: 6, maxY: 33, gap: 3, avoid: [[28, 21, 3]] });
   return m;
 }
 
@@ -235,7 +244,7 @@ function buildShadowReach() {
   carve(m, 32, 40, 4, T.HOLLOW); rect(m, 29, 38, 7, 5, T.RUG);
   m.safe.push({ x: 27, y: 36, w: 11, h: 8 });
   portal(m, 29, 43, 7, 1, { map: 'archive', x: 28.5, y: 36.5 }, 'To The Sealed Gate');
-  portal(m, 30, 0, 5, 1, { map: 'hollow_depths', x: 24.5, y: 33.5 }, 'To The Depths');
+  portal(m, 30, 0, 5, 1, { map: 'hollow_depths', ...edgeArrive('hollow_depths', 's', 24.5) }, 'To The Depths');
   pt(m, 'camp', 'camp', 31, 40, { name: 'Camp Fire', icon: '' });
   pt(m, 'bazaar', 'bazaar', 34, 40, { name: 'Shadow Bazaar', icon: '' });
   pt(m, 'npc', 'keeper', 33, 38, { name: 'The Ledger Keeper', icon: '', role: 'lore', lines: ['Everything here is a reflection. Prices too — mundane goods fetch a fortune; Shadow goods go cheap. A clever merchant would carry both ways.', 'Rest at the fire to wash off Dread. Stay too long outside and your Sanity frays. Dice-minded Archivists are the only ones the Shadowfell cannot nibble.'] });
@@ -255,7 +264,7 @@ function buildShadowDepths() {
   ring(m, T.CRYSTAL);
   polyline(m, [[24, 35], [24, 12]], T.PATH, 3); polyline(m, [[8, 26], [40, 26]], T.PATH, 3);
   carve(m, 24, 10, 5, T.RUG);
-  portal(m, 22, 35, 5, 1, { map: 'hollow_reach', x: 32.5, y: 2.5 }, 'To Shadow Reach');
+  portal(m, 22, 35, 5, 1, { map: 'hollow_reach', ...edgeArrive('hollow_reach', 'n', 32.5) }, 'To Shadow Reach');
   for (const [x, y] of place(m, rng, 5, { minY: 14, maxY: 30, gap: 5 })) pt(m, 'node', `hore${x}_${y}`, x, y, { node: 'hollow_ore' });
   for (const [x, y] of place(m, rng, 5, { minY: 14, maxY: 30, gap: 5 })) pt(m, 'node', `gb${x}_${y}`, x, y, { node: 'ghostbloom' });
   for (const [x, y] of place(m, rng, 8, { minY: 14, maxY: 30, gap: 5, avoid: [[24, 33, 5]] })) m.mobSpawns.push({ x, y });
@@ -297,7 +306,7 @@ const SOLIDISH = new Set([T.WALL, T.FLOOR, T.DOOR, T.COBBLE, T.RUG, T.SHELF]);
 // A road finds its own way: A* over the terrain, so it swings round lakes, slips through gaps in a forest, climbs no rock it can avoid, reuses roads that
 // already exist (junctions form naturally) and crosses a river where it is narrowest (a bridge). A little noise in the cost makes it meander like a
 // cart track instead of a ruler line. It is then carved with a brush whose width wobbles, so the verge is ragged. Never overwrites buildings.
-const ROAD_COST = (t) => (t === T.PATH || t === T.BRIDGE || t === T.COBBLE ? 0.3 : t === T.WATER ? 6 : t === T.TREE ? 3.2 : t === T.ROCK || t === T.CRYSTAL || t === T.CHASM ? 9 : SOLIDISH.has(t) ? Infinity : 1);
+const ROAD_COST = (t) => (t === T.PATH || t === T.BRIDGE || t === T.COBBLE ? 0.3 : t === T.WATER || t === T.CHASM ? 6 : t === T.TREE ? 3.2 : t === T.ROCK || t === T.CRYSTAL ? 9 : SOLIDISH.has(t) ? Infinity : 1);
 function road(m, rng, a, b, wd = 3) {
   const w = m.w, h = m.h, N = w * h, sx = clamp(Math.round(a.x), 1, w - 2), sy = clamp(Math.round(a.y), 1, h - 2), gx = clamp(Math.round(b.x), 1, w - 2), gy = clamp(Math.round(b.y), 1, h - 2);
   const g = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N), heap = [];
@@ -313,16 +322,16 @@ function road(m, rng, a, b, wd = 3) {
     for (const [dx, dy, dc] of DIRS) {
       const nx = x + dx, ny = y + dy; if (nx < 1 || ny < 1 || nx >= w - 1 || ny >= h - 1) continue; const j = ny * w + nx; if (closed[j]) continue;
       const t = m.tiles[j]; let c = ROAD_COST(t); if (c === Infinity && j !== goal && j !== start) continue; if (c === Infinity) c = 1;
-      if (dc > 1 && (t === T.WATER || tc === T.WATER)) continue;                      // bridges run straight
+      if (dc > 1 && (t === T.WATER || tc === T.WATER || t === T.CHASM || tc === T.CHASM)) continue;                      // bridges run straight
       const edgeD = Math.min(nx, ny, w - 1 - nx, h - 1 - ny), nearEnd = Math.hypot(nx - sx, ny - sy) < 9 || Math.hypot(nx - gx, ny - gy) < 9, pen = edgeD < 5 && !nearEnd ? 25 : 0;
       const ng = g[i] + dc * (c + pen + (c > 0.5 ? wob(nx, ny) * 0.9 : 0)); if (ng < g[j]) { g[j] = ng; from[j] = i; push(ng + Math.hypot(gx - nx, gy - ny) * 0.9, j); }
     }
   }
   const path = []; if (found) for (let i = goal; i !== -1; i = from[i]) path.push(i);
   if (!found) { let x = sx, y = sy; path.push(y * w + x); while (x !== gx || y !== gy) { if (x !== gx) x += Math.sign(gx - x); else y += Math.sign(gy - y); path.push(y * w + x); } }
-  const brush = (cx, cy, r) => { for (let j = Math.floor(cy - r); j <= Math.ceil(cy + r); j++) for (let i = Math.floor(cx - r); i <= Math.ceil(cx + r); i++) { if ((i - cx) * (i - cx) + (j - cy) * (j - cy) > r * r + 0.25 || !inb(m, i, j)) continue; const c = tileAt(m, i, j); if (!SOLIDISH.has(c)) set(m, i, j, c === T.WATER ? T.BRIDGE : T.PATH); } };
+  const brush = (cx, cy, r) => { for (let j = Math.floor(cy - r); j <= Math.ceil(cy + r); j++) for (let i = Math.floor(cx - r); i <= Math.ceil(cx + r); i++) { if ((i - cx) * (i - cx) + (j - cy) * (j - cy) > r * r + 0.25 || !inb(m, i, j)) continue; const c = tileAt(m, i, j); if (!SOLIDISH.has(c)) set(m, i, j, c === T.WATER || c === T.CHASM ? T.BRIDGE : T.PATH); } };
   const base = wd / 2 + 0.15;
-  for (const i of path) { const x = i % w, y = (i / w) | 0, onWater = tileAt(m, x, y) === T.WATER || tileAt(m, x, y) === T.BRIDGE; brush(x, y, onWater ? base : base - 0.35 + wob(x + 7, y + 3) * 0.7); }
+  for (const i of path) { const x = i % w, y = (i / w) | 0, onWater = tileAt(m, x, y) === T.WATER || tileAt(m, x, y) === T.CHASM || tileAt(m, x, y) === T.BRIDGE; brush(x, y, onWater ? base : base - 0.35 + wob(x + 7, y + 3) * 0.7); }
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -490,13 +499,13 @@ function pickShape(S) {
   let side = null; if (shape === 'coast') { if (free.length) side = free[Math.floor(hh(S.seed, 6, 9) * free.length)]; else shape = 'basin'; }
   return { shape, side };
 }
-function waterDistance(m, maxd) {                                         // tiles to the nearest water (4-neighbour BFS), capped
-  const w = m.w, h = m.h, d = new Uint8Array(w * h).fill(255), q = []; for (let i = 0; i < w * h; i++) if (m.tiles[i] === T.WATER) { d[i] = 0; q.push(i); }
+function waterDistance(m, maxd, wt = T.WATER) {                                         // tiles to the nearest water (4-neighbour BFS), capped
+  const w = m.w, h = m.h, d = new Uint8Array(w * h).fill(255), q = []; for (let i = 0; i < w * h; i++) if (m.tiles[i] === wt) { d[i] = 0; q.push(i); }
   for (let k = 0; k < q.length; k++) { const i = q[k], x = i % w, y = (i / w) | 0; if (d[i] >= maxd) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const j = ny * w + nx; if (d[j] === 255) { d[j] = d[i] + 1; q.push(j); } } }
   return d;
 }
 function paintTerrain(S, m) {
-  const { w, h, seed } = S, N = w * h, g = S.ground, { shape, side } = pickShape(S); m.shape = shape;
+  const { w, h, seed } = S, N = w * h, g = S.ground, { shape, side } = pickShape(S); m.shape = shape; const WT = S.waterTile ?? T.WATER, RT = S.rockTile ?? T.ROCK;
   const base = noiseField(w, h, seed + 3, S.fs ?? 18, 4, 9), det = noiseField(w, h, seed + 19, 6, 2, 2), moist0 = noiseField(w, h, seed + 23, 20, 3, 8), tex = noiseField(w, h, seed + 41, 9, 3, 3);
   const cx = 0.35 + hh(seed, 1, 1) * 0.3, cy = 0.35 + hh(seed, 2, 1) * 0.3, axis = hh(seed, 3, 1) < 0.5 ? 0 : 1, e = new Float32Array(N), interior = new Uint8Array(N);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -543,15 +552,15 @@ function paintTerrain(S, m) {
   const rockFrac = Math.min(0.26, (S.rocks != null ? (1 - S.rocks) * 0.9 : 0.015) * { highland: 1.5, valley: 1.3, swamp: 0.25, archipelago: 0.5, coast: 0.8, basin: 0.8, meadow: 1 }[shape]);
   const ev = new Float32Array(N); for (let i = 0; i < N; i++) ev[i] = e[i] + (tex[i] - 0.5) * 0.08;
   const rockMask = new Uint8Array(N); for (let i = 0; i < N; i++) rockMask[i] = land[i] && !wet[i] ? 1 : 0;
-  const qr = quantile(ev, rockMask, rockFrac), rock = new Uint8Array(N); for (let i = 0; i < N; i++) if (rockMask[i] && ev[i] > qr && g !== T.ROCK) rock[i] = 1;
-  for (let i = 0; i < N; i++) if (wet[i]) m.tiles[i] = T.WATER; else if (rock[i]) m.tiles[i] = T.ROCK;
+  const qr = quantile(ev, rockMask, rockFrac), rock = new Uint8Array(N); for (let i = 0; i < N; i++) if (!wet[i] && ev[i] > qr && g !== T.ROCK) rock[i] = 1;   // (the threshold is measured inland, but rock runs right to the map edge)
+  for (let i = 0; i < N; i++) if (wet[i]) m.tiles[i] = WT; else if (rock[i]) m.tiles[i] = RT;
   // beaches along the water (not in bogs, snow or fungal ground)
-  const wd = waterDistance(m, 3);
-  if (g !== T.SAND && g !== T.ROCK && !['swamp', 'snow', 'fungal'].includes(S.theme)) for (let i = 0; i < N; i++) if (m.tiles[i] !== T.WATER && m.tiles[i] !== T.ROCK && (wd[i] <= 1 || (wd[i] === 2 && tex[i] > 0.5))) m.tiles[i] = T.SAND;
+  const wd = waterDistance(m, 3, WT);
+  if (g !== T.SAND && g !== T.ROCK && !S.noBeach && !['swamp', 'snow', 'fungal', 'hollow'].includes(S.theme)) for (let i = 0; i < N; i++) if (m.tiles[i] !== WT && m.tiles[i] !== RT && (wd[i] <= 1 || (wd[i] === 2 && tex[i] > 0.5))) m.tiles[i] = T.SAND;
   // forest: where it is wet - sparse at the fringe, dense in the heart, with glades
   if (S.trees != null) {
     const moist = new Float32Array(N); for (let i = 0; i < N; i++) moist[i] = moist0[i] + (wd[i] <= 6 ? (6 - wd[i]) * 0.025 : 0) - Math.max(0, e[i] - 0.62) * 0.4;
-    const tm = new Uint8Array(N); for (let i = 0; i < N; i++) tm[i] = land[i] && m.tiles[i] !== T.WATER && m.tiles[i] !== T.ROCK && wd[i] > 1 ? 1 : 0;
+    const tm = new Uint8Array(N); for (let i = 0; i < N; i++) tm[i] = land[i] && m.tiles[i] !== WT && m.tiles[i] !== RT && wd[i] > 1 ? 1 : 0;
     const q = quantile(moist, tm, Math.max(0.03, Math.min(0.62, (1 - S.trees) * 1.15))), thin = S.thin ?? 0.12;
     for (let i = 0; i < N; i++) if (tm[i]) {
       const d = moist[i] - q; if (d > 0) { if (rng_(seed, i) < Math.min(1, 0.25 + d * 7) * (1 - thin) * (tex[i] > 0.68 ? 0.3 : 1)) m.tiles[i] = T.TREE; }
@@ -628,6 +637,7 @@ function genOutdoor(S) {
   m.spawn = { x: nodes[0].x + 0.5, y: nodes[0].y + 0.5 };
   const vill = nodes.find((n) => n.village)?.village;
   const keep = [[m.spawn.x, m.spawn.y, 6]]; if (vill) keep.push([vill.x + 15, vill.y + 8, 22]);
+  for (const n of nodes) if (n.hub) keep.push([n.x, n.y, 5]);        // every arrival point stays clear of props
   const resNodes = S.nodes ?? {};
   for (const [type, n] of Object.entries(resNodes)) for (const [x, y] of place(m, rng, Math.round(n * K), { gap: 6, avoid: keep })) pt(m, 'node', `${type}${x}_${y}`, x, y, { node: type });
   const mobAvoid = [...keep, ...(vill ? [[vill.x + 15, vill.y + 8, 24]] : [])];
@@ -660,26 +670,54 @@ function ensureReach(m, rng) {
 function genCave(S) {
   const { id, name, w, h, theme, seed } = S, m = mk(id, name, w, h, T.ROCK, theme), rng = new Rng(seed);
   m.eliteSpawns = [];
-  let cells = new Uint8Array(w * h); for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) cells[y * w + x] = rng.chance(S.fill ?? 0.5) ? 1 : 0;
-  for (let it = 0; it < 5; it++) {
-    const n = new Uint8Array(w * h);
-    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { let c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) c += cells[(y + dy) * w + x + dx]; n[y * w + x] = c >= 5 ? 1 : 0; }
-    cells = n;
+  // CAVE ENGINE v2. Each cave has its own archetype: a WARREN (many small chambers), a CAVERN (great halls hung with pillars) or a GORGE (one long
+  // winding canyon with side alcoves). Then it gets an underground river (or a lava fissure in volcanic rock), pillars where it is open, crystal clusters
+  // growing on the walls beside the floor, and pools.
+  const shape = S.cave ?? ['warren', 'cavern', 'gorge'][Math.floor(hh(seed, 4, 4) * 3)]; m.shape = shape;
+  const smooth = (cells0, iters, thr = 5) => { let c0 = cells0; for (let it = 0; it < iters; it++) { const n = new Uint8Array(w * h); for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { let c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) c += c0[(y + dy) * w + x + dx]; n[y * w + x] = c >= thr ? 1 : 0; } c0 = n; } return c0; };
+  const mkCells = (attempt) => {
+    let cells = new Uint8Array(w * h);
+    if (shape === 'gorge') {
+      for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) cells[y * w + x] = rng.chance(0.3) ? 1 : 0;           // side alcoves
+      const horiz = w >= h; let px = horiz ? 6 : rng.int(10, w - 10), py = horiz ? rng.int(10, h - 10) : 6, wid = rng.int(4, 6);
+      for (let step = 0; step < (horiz ? w : h) * 3; step++) {
+        for (let j = -wid; j <= wid; j++) for (let i = -wid; i <= wid; i++) if (i * i + j * j <= wid * wid && px + i > 2 && py + j > 2 && px + i < w - 3 && py + j < h - 3) cells[(py + j) * w + px + i] = 1;
+        if (horiz) { px += 1; py += rng.int(-1, 1); if (rng.chance(0.04)) wid = clamp(wid + rng.int(-1, 1), 3, 8); } else { py += 1; px += rng.int(-1, 1); if (rng.chance(0.04)) wid = clamp(wid + rng.int(-1, 1), 3, 8); }
+        px = clamp(px, 6, w - 7); py = clamp(py, 6, h - 7); if ((horiz && px >= w - 6) || (!horiz && py >= h - 6)) break;
+      }
+      return smooth(cells, 2, 4);
+    }
+    const fill = shape === 'cavern' ? 0.45 + attempt * 0.01 : (S.fill ?? 0.5) + 0.03 + attempt * 0.01;
+    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) cells[y * w + x] = rng.chance(fill) ? 1 : 0;
+    cells = smooth(cells, shape === 'cavern' ? 6 : 4);
+    if (shape === 'cavern') for (let k = 0; k < 4; k++) { const cx = rng.int(14, w - 15), cy = rng.int(12, h - 13), rx = rng.int(7, 13), ry = rng.int(6, 10); for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++) if ((x / rx) ** 2 + (y / ry) ** 2 <= 1 + (hh(cx + x, cy + y, 17) - 0.5) * 0.4 && cx + x > 2 && cx + x < w - 3 && cy + y > 2 && cy + y < h - 3) cells[(cy + y) * w + cx + x] = 1; }
+    return cells;
+  };
+  let cells, lab = new Int32Array(w * h), main = 0;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    cells = mkCells(attempt); lab = new Int32Array(w * h).fill(-1); const sizes = []; let id2 = 0;
+    for (let i = 0; i < w * h; i++) if (cells[i] && lab[i] < 0) { let n = 0; const st = [i]; lab[i] = id2; while (st.length) { const c = st.pop(); n++; const x = c % w, y = (c / w) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < w && ny < h && cells[ny * w + nx] && lab[ny * w + nx] < 0) { lab[ny * w + nx] = id2; st.push(ny * w + nx); } } } sizes.push(n); id2++; }
+    main = sizes.indexOf(Math.max(...sizes)); if (Math.max(...sizes) > w * h * 0.2) break;
   }
-  // keep the biggest cave
-  const lab = new Int32Array(w * h).fill(-1), sizes = []; let id2 = 0;
-  for (let i = 0; i < w * h; i++) if (cells[i] && lab[i] < 0) { let n = 0; const st = [i]; lab[i] = id2; while (st.length) { const c = st.pop(); n++; const x = c % w, y = (c / w) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < w && ny < h && cells[ny * w + nx] && lab[ny * w + nx] < 0) { lab[ny * w + nx] = id2; st.push(ny * w + nx); } } } sizes.push(n); id2++; }
-  const main = sizes.indexOf(Math.max(...sizes));
   for (let i = 0; i < w * h; i++) m.tiles[i] = lab[i] === main ? S.ground : T.ROCK;
+  // a river, or a lava fissure in volcanic rock: the zero-contour of a warped noise field, over the cave floor
+  if (shape === 'gorge' || hh(seed, 6, 6) < 0.55) {
+    const fr = noiseField(w, h, seed + 31, 30, 2, 12), hazard = theme === 'volcano' ? T.CHASM : T.WATER, rw = 0.016 + hh(seed, 7, 7) * 0.012;
+    for (let i = 0; i < w * h; i++) if (m.tiles[i] === S.ground && Math.abs(fr[i] - 0.5) < rw) m.tiles[i] = hazard;
+  }
   const f2 = noiseField(w, h, seed + 5, 12);
-  for (let i = 0; i < w * h; i++) if (m.tiles[i] === S.ground && f2[i] > (S.pool ?? 0.7)) m.tiles[i] = T.WATER;
-  for (let i = 0; i < w * h; i++) if (m.tiles[i] === T.ROCK && rng.chance(S.crystal ?? 0.03)) m.tiles[i] = T.CRYSTAL;
+  for (let i = 0; i < w * h; i++) if (m.tiles[i] === S.ground && f2[i] > (S.pool ?? 0.7)) m.tiles[i] = theme === 'volcano' ? T.CHASM : T.WATER;
+  // pillars where the cave is open; crystals growing on the walls beside the floor
+  if (shape !== 'gorge') for (let k = 0, made = 0; k < 600 && made < Math.round((w * h) / 520); k++) { const x = rng.int(6, w - 8), y = rng.int(6, h - 8); let open = true; for (let j = -3; j <= 4 && open; j++) for (let i = -3; i <= 4; i++) if (m.tiles[(y + j) * w + x + i] !== S.ground) { open = false; break; } if (open) { rect(m, x, y, 2, 2, T.ROCK); made++; } }
+  const cr = Math.max(S.crystal ?? 0.03, shape === 'cavern' ? 0.06 : 0.03) * 3;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (m.tiles[y * w + x] === T.ROCK && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => m.tiles[(y + dy) * w + x + dx] === S.ground) && rng.chance(cr)) m.tiles[y * w + x] = T.CRYSTAL;
   const nodes = [];
   for (const p of S.portals) {
     const tx = p.side === 'w' ? 5 : p.side === 'e' ? w - 6 : Math.round((p.at ?? 0.5) * (w - 1)), ty = p.side === 'n' ? 5 : p.side === 's' ? h - 6 : Math.round((p.at ?? 0.5) * (h - 1));
     // tunnel from the edge toward the nearest cave floor
     const okTile = nodes.length ? reach(m, Math.floor(nodes[0].x), Math.floor(nodes[0].y)) : null;
     let best = null, bd = 1e9; for (let i = 0; i < w * h; i++) if (lab[i] === main && m.tiles[i] === S.ground && (!okTile || okTile[i])) { const x = i % w, y = (i / w) | 0, d = Math.abs(x - tx) + Math.abs(y - ty); if (d < bd) { bd = d; best = { x, y }; } }
+    if (!best) for (let i = 0; i < w * h; i++) if (lab[i] === main && m.tiles[i] === S.ground) { best = { x: i % w, y: (i / w) | 0 }; break; }
     rect(m, tx - 2, ty - 2, 5, 5, S.ground); road(m, rng, { x: tx, y: ty }, best, 3); for (const [dx, dy] of [[0, 0]]) set(m, tx, ty, S.ground);
     const rx = p.side === 'w' ? 0 : p.side === 'e' ? w - 1 : tx - 2, ry = p.side === 'n' ? 0 : p.side === 's' ? h - 1 : ty - 2, rw = p.side === 'w' || p.side === 'e' ? 1 : 5, rh = p.side === 'w' || p.side === 'e' ? 5 : 1;
     rect(m, Math.min(rx, tx - 2), Math.min(ry, ty - 2), Math.abs(rx - (tx - 2)) + 5, Math.abs(ry - (ty - 2)) + 5, S.ground); portal(m, rx, ry, rw, rh, p.to, p.label); nodes.push({ x: tx, y: ty });
@@ -802,9 +840,9 @@ const Z = {
   ruined_citadel: { kind: 'out', id: 'ruined_citadel', name: 'The Ruined Citadel', w: 128, h: 96, theme: 'main', seed: 1707, ground: T.SAND, patch: [0.55, T.COBBLE], trees: 0.78, thin: 0.5, water: 0.8, rocks: 0.66, fs: 14, portals: [], edge: T.ROCK, clear: T.COBBLE,
     landmarks: [{ t: 'citadel', at: [0.5, 0.3] }, { t: 'ruin', at: [0.22, 0.6], chest: 'Collapsed Chapel' }, { t: 'ruin', at: [0.78, 0.6], chest: 'Collapsed Barracks' }, { t: 'camp', at: [0.2, 0.25], chest: 'Knight\'s Last Stand' }, { t: 'camp', at: [0.8, 0.25] }, { t: 'tower', at: [0.5, 0.78], name: 'Broken Herald', lines: ['"THE LORD STILL SITS. THE LORD STILL WAITS. THE LORD DOES NOT KNOW THE KING IS DEAD."'] }, { t: 'shrine', at: [0.12, 0.82] }],
     nodes: { ore: 10, coal: 8, sunsteel: 6 }, mobs: 46, chests: 8, deco: [['pillar', 14], ['bones', 12, { solid: false }], ['banner', 6, { solid: false }]], waystones: 1 },
-  ironhold: { kind: 'cave', id: 'ironhold', name: 'Ironhold Mines', w: 112, h: 96, theme: 'cave', seed: 1808, ground: T.GRASS, fill: 0.5, pool: 0.74, crystal: 0.02, portals: [],
+  ironhold: { kind: 'cave', id: 'ironhold', name: 'Ironhold Mines', w: 136, h: 84, theme: 'cave', seed: 1808, ground: T.GRASS, fill: 0.5, pool: 0.74, crystal: 0.02, portals: [],
     nodes: { ore: 22, coal: 16 }, mobs: 44, elites: 4, chests: 7, deco: [['crates', 10], ['barrel', 8], ['bones', 10, { solid: false }]], waystones: 1 },
-  crystal_caverns: { kind: 'cave', id: 'crystal_caverns', name: 'Crystal Caverns', w: 112, h: 96, theme: 'cave', seed: 1909, ground: T.GRASS, fill: 0.54, pool: 0.72, crystal: 0.06, portals: [],
+  crystal_caverns: { kind: 'cave', id: 'crystal_caverns', name: 'Crystal Caverns', w: 100, h: 104, theme: 'cave', seed: 1909, ground: T.GRASS, fill: 0.54, pool: 0.72, crystal: 0.06, portals: [],
     nodes: { echo: 18, ore: 8 }, mobs: 46, elites: 4, chests: 7, deco: [['bones', 8, { solid: false }]], waystones: 1 },
 };
 // ── Endgame regions (see src/content2.js) ──────────────────────────────────────────────────────────────────────────────────────
@@ -837,7 +875,7 @@ for (const e of EXP_ZONES) {
       ? { rooms: 10, elites: 3, deco: [['pillar', 8], ['bones', 12, { solid: false }], ['crates', 5]], chestName: `${nm.split(' — ')[0]} Chest`, up: { label: `Out to ${EXP_ZONES.find((z) => z.id === zn).name}`, to: { map: zn, x: 0, y: 0 } }, down: { label: 'Down into the Heart', to: { map: `${e.dk}_2` } } }
       : { rooms: 9, elites: 4, boss: true, bossChest: `${nm.split(' — ')[0]} Hoard`, deco: [['pillar', 8], ['bones', 10, { solid: false }]], up: { label: 'Up the stairs', to: { map: `${e.dk}_1` }, toKey: 'stairs' } });
   } else if (e.kind) {
-    Z[e.id] = { kind: e.kind, id: e.id, name: e.name, ...(e.kind === 'out' ? regionSize(e) : { w: e.w, h: e.h }), biome: e.biome, role: e.role, theme: e.theme, seed: e.seed, ground: TG[e.ground], patch: e.patch ? [e.patch[0], TG[e.patch[1]]] : undefined, edge: e.edge ? TG[e.edge] : undefined, clear: e.clear ? TG[e.clear] : undefined,
+    Z[e.id] = { kind: e.kind, id: e.id, name: e.name, ...(e.kind === 'out' || e.kind === 'cave' ? regionSize(e) : { w: e.w, h: e.h }), biome: e.biome, role: e.role, theme: e.theme, seed: e.seed, ground: TG[e.ground], patch: e.patch ? [e.patch[0], TG[e.patch[1]]] : undefined, edge: e.edge ? TG[e.edge] : undefined, clear: e.clear ? TG[e.clear] : undefined,
       trees: e.trees, thin: e.thin, water: e.water, rocks: e.rocks, fs: e.fs, fill: e.fill, pool: e.pool, crystal: e.crystal, portals: [], landmarks: e.landmarks, nodes: e.nodes, mobs: e.mobs, elites: e.elites, chests: e.chests, deco: e.deco, waystones: e.waystones };
   }
 }
@@ -856,9 +894,9 @@ for (const dkey of Object.keys(DUN)) { const S = DUN[dkey]; if (S.up.to.x === 0)
 const approach = (id, side, at) => { const S = Z[id], a = at ?? 0.5; return side === 's' ? { x: Math.round(a * (S.w - 1)) + 0.5, y: S.h - 5.5 } : side === 'n' ? { x: Math.round(a * (S.w - 1)) + 0.5, y: 5.5 } : side === 'w' ? { x: 5.5, y: Math.round(a * (S.h - 1)) + 0.5 } : { x: S.w - 5.5, y: Math.round(a * (S.h - 1)) + 0.5 }; };
 const link = (a, sa, aa, b, sb, ab, la, lb) => { Z[a].portals.push({ side: sa, at: aa, label: la, to: { map: b, ...approach(b, sb, ab) } }); Z[b].portals.push({ side: sb, at: ab, label: lb, to: { map: a, ...approach(a, sa, aa) } }); };
 // The first portal of each zone is its spawn ("arrival") point.
-Z.greenmeadow.portals.push({ side: 's', at: 0.5, label: 'To Lanternfall v', to: { map: 'town', x: 17.5, y: 4.5 } });
-Z.ironhold.portals.push({ side: 'w', at: 0.5, label: '< To the Quarry', to: { map: 'quarry', x: 61.5, y: 28.5 } });
-Z.mistfen.portals.push({ side: 'e', at: 0.5, label: 'To Gloomwood >', to: { map: 'gloomwood', x: 2.5, y: 10.5 } });
+Z.greenmeadow.portals.push({ side: 's', at: 0.5, label: 'To Lanternfall v', to: { map: 'town', ...edgeArrive('town', 'n', 18) } });
+Z.ironhold.portals.push({ side: 'w', at: 0.5, label: '< To the Quarry', to: { map: 'quarry', ...edgeArrive('quarry', 'e', 28.5) } });
+Z.mistfen.portals.push({ side: 'e', at: 0.5, label: 'To Gloomwood >', to: { map: 'gloomwood', ...edgeArrive('gloomwood', 'w', 10.5) } });
 link('greenmeadow', 'n', 0.5, 'frostpeak', 's', 0.5, 'To Frostpeak ^', 'To Greenmeadow v');
 link('greenmeadow', 'e', 0.45, 'sunscorch', 'w', 0.5, 'To Sunscorch Dunes >', '< To Greenmeadow');
 link('greenmeadow', 'w', 0.55, 'saltmere', 'e', 0.5, '< To Saltmere Coast', 'To Greenmeadow >');
@@ -937,7 +975,7 @@ function buildRootCellar() {
   for (const [x, y, w, h] of [[16, 14, 8, 1], [16, 20, 8, 1], [16, 15, 1, 5], [23, 15, 1, 5]]) rect(m, x, y, w, h, T.ROCK);   // central root-knot
   rect(m, 19, 14, 2, 1, T.FLOOR);
   for (const [x, y] of [[9, 11], [9, 23], [31, 11], [31, 23], [12, 18], [28, 18]]) set(m, x, y, T.ROCK);
-  portal(m, 19, 31, 3, 1, { map: 'town', x: 33.5, y: 16.5 }, 'Up to Lanternfall');
+  portal(m, 19, 31, 3, 1, { map: 'town', ...TW('town', 33.5, 16.5) }, 'Up to Lanternfall');
   pt(m, 'secret', 'inscription', 20, 24, { name: 'Root-Carved Inscription', secret: 'q', q: 'apostle', qs: 'inscription' });
   pt(m, 'secret', 'stone_e', 30, 17, { name: 'Root-Stone', secret: 'q', q: 'apostle', qs: 'stone', dir: 'e' });
   pt(m, 'secret', 'stone_s', 20, 22, { name: 'Root-Stone', secret: 'q', q: 'apostle', qs: 'stone', dir: 's' });
@@ -947,6 +985,8 @@ function buildRootCellar() {
   for (const [x, y] of place(m, rng, 8, { minY: 9, maxY: 25, gap: 5, avoid: [[20, 28, 4], [20, 17, 4]] })) m.mobSpawns.push({ x, y });
   m.bossSpawn = { x: 20, y: 3 }; m.sealedBoss = true;       // reached only through the Living Gate (a teleport)
   decoScatter(m, rng, 'pillar', 4, {}, { minY: 9, maxY: 25, avoid: [[20, 17, 5], [20, 28, 4]] });
+  // living roots: glowing fungus, root-wrapped stumps, a seep of water and old bones along the walls
+  { const av = [[20, 28, 3], [20, 17, 3], [20, 7, 2]]; decoScatter(m, rng, 'mushrooms', 18, { solid: false }, { gap: 3, avoid: av }); decoScatter(m, rng, 'stump', 6, {}, { gap: 4, avoid: av }); decoScatter(m, rng, 'bones', 6, { solid: false }, { gap: 4, avoid: av }); for (const [x, y] of [[8, 25], [32, 25], [8, 9]]) blob(m, x, y, 1, T.WATER, rng); if (!everythingReachable(m)) for (const [x, y] of [[8, 25], [32, 25], [8, 9]]) set(m, x, y, T.FLOOR); }
   return m;
 }
 
@@ -956,10 +996,11 @@ function buildWorldTree() {
   scatter(m, T.TREE, 0.18, rng); ring(m, T.TREE);
   rect(m, 14, 2, 16, 33, T.GRASS); blob(m, 22, 18, 5, T.ROCK, rng); blob(m, 22, 18, 3, T.WATER, rng);
   polyline(m, [[22, 34], [22, 24]], T.PATH, 3); rect(m, 17, 4, 10, 9, T.PATH);
-  portal(m, 20, 35, 5, 1, { map: 'gloomwood', x: 8.5, y: 13.5 }, 'Down to Gloomwood');
+  portal(m, 20, 35, 5, 1, { map: 'gloomwood', ...TW('gloomwood', 8.5, 13.5) }, 'Down to Gloomwood');
   pt(m, 'secret', 'altar', 22, 3, { name: 'The Heartwood Altar', secret: 'q', q: 'apostle', qs: 'altar' });
   for (const [x, y] of place(m, rng, 10, { minY: 14, maxY: 30, gap: 5, avoid: [[22, 32, 4]] })) m.mobSpawns.push({ x, y });
   m.bossSpawn = { x: 22, y: 9 };
+  { const av = [[22, 32, 3], [22, 3, 3], [22, 9, 4]]; decoScatter(m, rng, 'flowers', 40, { solid: false }, { gap: 2, avoid: av }); decoScatter(m, rng, 'mushrooms', 14, { solid: false }, { gap: 3, avoid: av }); decoScatter(m, rng, 'stump', 8, {}, { gap: 4, avoid: av }); decoScatter(m, rng, 'haystack', 3, {}, { gap: 6, avoid: av }); }
   return m;
 }
 
@@ -969,12 +1010,13 @@ function buildSunkenVault() {
   rect(m, 4, 8, 22, 9, T.FLOOR); rect(m, 12, 16, 6, 7, T.FLOOR); rect(m, 11, 2, 8, 6, T.FLOOR); rect(m, 14, 7, 2, 2, T.FLOOR);
   for (const [x, y] of [[7, 10], [22, 10], [7, 15], [22, 15]]) set(m, x, y, T.ROCK);
   blob(m, 15, 13, 1, T.WATER, rng);
-  portal(m, 13, 23, 4, 1, { map: 'quarry', x: 12.5, y: 33.5 }, 'Up to the Quarry');
+  portal(m, 13, 23, 4, 1, { map: 'quarry', ...TW('quarry', 12.5, 33.5) }, 'Up to the Quarry');
   pt(m, 'secret', 'inscription', 15, 19, { name: 'Weathered Inscription', secret: 'q', q: 'vault', qs: 'inscription' });
   pt(m, 'secret', 'plate1', 8, 12, { name: 'Pressure Plate (I)', secret: 'q', q: 'vault', qs: 'plate', n: 1 });
   pt(m, 'secret', 'plate2', 15, 15, { name: 'Pressure Plate (II)', secret: 'q', q: 'vault', qs: 'plate', n: 2 });
   pt(m, 'secret', 'plate3', 21, 12, { name: 'Pressure Plate (III)', secret: 'q', q: 'vault', qs: 'plate', n: 3 });
   pt(m, 'secret', 'treasure', 15, 4, { name: 'The Vault Chest', secret: 'q', q: 'vault', qs: 'treasure' });
+  { const av = [[15, 21, 2], [15, 4, 2], [8, 12, 1], [15, 15, 1], [21, 12, 1]]; decoScatter(m, rng, 'bones', 8, { solid: false }, { gap: 3, avoid: av }); decoScatter(m, rng, 'coffin', 3, {}, { gap: 5, avoid: av }); decoScatter(m, rng, 'crates', 3, {}, { gap: 5, avoid: av }); for (const [x, y] of [[5, 9], [24, 9], [5, 16], [24, 16]]) if (!isBlockedTile(m, x, y)) deco(m, 'lamp', x, y); }
   return m;
 }
 
@@ -984,10 +1026,11 @@ function buildVoidRift() {
   rect(m, 19, 28, 11, 7, T.HOLLOW); rect(m, 8, 16, 12, 8, T.HOLLOW); rect(m, 28, 14, 12, 8, T.HOLLOW); rect(m, 15, 2, 18, 9, T.HOLLOW);
   polyline(m, [[24, 29], [18, 22], [20, 14], [24, 10]], T.PATH, 3); polyline(m, [[24, 29], [32, 22], [30, 14], [26, 10]], T.PATH, 3);
   for (const [x, y] of [[12, 19], [34, 17], [18, 5], [30, 5]]) set(m, x, y, T.CRYSTAL);
-  portal(m, 21, 35, 7, 1, { map: 'hollow_depths', x: 24.5, y: 28.5 }, 'Back to the Depths');
+  portal(m, 21, 35, 7, 1, { map: 'hollow_depths', ...TW('hollow_depths', 24.5, 28.5) }, 'Back to the Depths');
   pt(m, 'secret', 'throne', 24, 3, { name: 'The Empty Throne', secret: 'q', q: 'void', qs: 'throne' });
   for (const [x, y] of place(m, rng, 8, { minY: 12, maxY: 30, gap: 5, avoid: [[24, 32, 5]] })) m.mobSpawns.push({ x, y });
   m.bossSpawn = { x: 24, y: 7 };
+  { const av = [[24, 32, 3], [24, 3, 2]]; decoScatter(m, rng, 'obelisk', 5, {}, { gap: 5, avoid: av, onlyOn: [T.HOLLOW] }); decoScatter(m, rng, 'bones', 8, { solid: false }, { gap: 3, avoid: av, onlyOn: [T.HOLLOW] }); }
   return m;
 }
 
@@ -1000,6 +1043,8 @@ function buildRaid() {
   for (const [x, y, w, h] of [[4, 6, 7, 9], [49, 6, 7, 9], [4, 24, 7, 9], [49, 24, 7, 9]]) rect(m, x, y, w, h, T.WATER);          // lava pools
   for (const [x, y] of [[16, 10], [44, 10], [16, 20], [44, 20], [16, 30], [44, 30], [24, 14], [36, 14]]) deco(m, 'pillar', x, y);
   portal(m, 26, 45, 9, 1, { map: 'emberwaste', ...approach('emberwaste', 'w', 0.5) }, 'Leave the Bastion');
+  for (const [x, y] of [[23, 6], [37, 6], [23, 26], [37, 26]]) deco(m, 'lamp', x, y, { solid: false });
+  decoScatter(m, rng, 'banner', 6, { solid: false }, { gap: 4, avoid: [[30, 42, 5], [30, 12, 5]] }); decoScatter(m, rng, 'bones', 8, { solid: false }, { gap: 3, avoid: [[30, 42, 5]] });
   m.bossSpawn = { x: 30, y: 12 }; return m;
 }
 
@@ -1008,7 +1053,10 @@ function buildGuildRaid() {
   m.spawn = { x: 32.5, y: 46.5 }; ring(m, T.WALL); rect(m, 2, 2, 60, 46, T.COBBLE); ring(m, T.WALL); rect(m, 28, 48, 9, 2, T.FLOOR); rect(m, 20, 8, 25, 26, T.RUG);
   for (const [x, y, w, h] of [[4, 5, 8, 10], [52, 5, 8, 10], [4, 26, 8, 10], [52, 26, 8, 10], [26, 38, 12, 3]]) rect(m, x, y, w, h, T.WATER);
   for (const [x, y] of [[16, 10], [47, 10], [16, 22], [47, 22], [16, 32], [47, 32], [26, 16], [37, 16], [26, 28], [37, 28]]) deco(m, 'pillar', x, y);
-  portal(m, 28, 49, 9, 1, { map: 'town', x: 27.5, y: 24.5 }, 'Leave the Crucible'); m.bossSpawn = { x: 32, y: 14 }; return m;
+  portal(m, 28, 49, 9, 1, { map: 'town', ...TW('town', 27.5, 24.5) }, 'Leave the Crucible'); m.bossSpawn = { x: 32, y: 14 };
+  for (const [x, y] of [[20, 10], [43, 10], [20, 30], [43, 30]]) deco(m, 'lamp', x, y, { solid: false });
+  decoScatter(m, new Rng(2121), 'banner', 6, { solid: false }, { gap: 4, avoid: [[32, 46, 5], [32, 14, 5]] }); decoScatter(m, new Rng(2122), 'bones', 8, { solid: false }, { gap: 3, avoid: [[32, 46, 5]] });
+  return m;
 }
 
 // Add the quest points that live inside existing maps (invisible search spots + the doors they open).
@@ -1047,20 +1095,122 @@ function addHiddenSpots(m) {
 }
 
 // ── raid arenas: one walled hall per wing (see src/raids.js and src/server/raids.js) ─────────────────────────────────────────────────────
-function genRaidArena(R, W) {
-  const w = 64, h = 48, floor = W.theme === 'snow' ? T.FLOOR : T.COBBLE, m = mk(W.id, `${R.name} — ${W.name}`, w, h, floor, W.theme), rng = new Rng(W.seed);
-  m.spawn = { x: 32.5, y: 43.5 }; ring(m, T.WALL); rect(m, 2, 2, w - 4, h - 4, floor); ring(m, T.WALL); rect(m, 27, h - 3, 11, 3, T.FLOOR);
-  rect(m, 22, 6, 20, 22, T.RUG);                                                         // the dais the encounter happens on
-  for (const [x, y, ww, hh] of [[4, 5, 7, 9], [w - 11, 5, 7, 9], [4, 24, 7, 9], [w - 11, 24, 7, 9]]) if (W.theme !== 'main') rect(m, x, y, ww, hh, W.theme === 'volcano' ? T.WATER : T.ROCK);
-  for (const [x, y] of [[14, 10], [w - 15, 10], [14, 22], [w - 15, 22], [14, 34], [w - 15, 34], [26, 18], [37, 18], [26, 30], [37, 30]]) deco(m, 'pillar', x, y);
-  for (const [x, y] of [[20, 40], [w - 21, 40], [20, 4], [w - 21, 4]]) deco(m, 'lamp', x, y, { solid: false });
-  void rng; portal(m, 27, h - 1, 11, 1, { map: R.entry.map }, 'Flee the raid', { toKey: 'raidExit' });
-  m.bossSpawn = { x: 32, y: 14 }; m.raidArena = { raid: R.id, wing: W.id }; return m;
+// Every raid wing has its own arena. The encounter needs only: the arrival at the south, an open dais in the north where the bosses stand in a row (y ~14),
+// a central avenue between them, and the exit gate. Everything around that is the wing's own: a round colosseum, a moated hall, a cathedral cross, terraces,
+// a ruined hall, a crystal grotto, a pit with a bridge, a chapel-flanked nave, or islands over a chasm.
+const ARENA_STYLES = ['colosseum', 'moat', 'cross', 'terraces', 'ruins', 'grotto', 'pit', 'nave', 'islands'];
+function raidLayout(style, m, rng, F, HZ, theme) {
+  const w = m.w, h = m.h, oval = (cx, cy, rx, ry, t) => { for (let y = cy - ry; y <= cy + ry; y++) for (let x = cx - rx; x <= cx + rx; x++) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1 && inb(m, x, y)) set(m, x, y, t); };
+  const ring = (cx, cy, rx, ry, n, kind, skip) => { for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2, x = Math.round(cx + Math.cos(a) * rx), y = Math.round(cy + Math.sin(a) * ry); if (!skip(x, y) && !isBlockedTile(m, x, y)) deco(m, kind, x, y); } };
+  const inBand = (x, y) => x >= 9 && x < 55 && y >= 8 && y < 20, inAve = (x, y) => x >= 25 && x < 39 && y >= 19, hold = (x, y) => inBand(x, y) || inAve(x, y);
+  if (style === 'colosseum') { oval(32, 24, 29, 22, F); rect(m, 11, 10, 42, 8, F); oval(32, 14, 7, 5, T.RUG); ring(32, 22, 22, 15, 12, 'pillar', hold); }
+  else if (style === 'moat') { rect(m, 3, 3, 58, 42, F); rect(m, 6, 3, 52, 4, HZ); rect(m, 4, 7, 4, 18, HZ); rect(m, 56, 7, 4, 18, HZ); rect(m, 6, 26, 18, 3, HZ); rect(m, 40, 26, 18, 3, HZ); rect(m, 20, 10, 24, 7, T.RUG); for (const [x, y] of [[10, 9], [53, 9], [10, 31], [53, 31]]) deco(m, 'lamp', x, y, { solid: false }); }
+  else if (style === 'cross') { rect(m, 25, 2, 14, 44, F); rect(m, 4, 9, 56, 11, F); rect(m, 4, 26, 13, 10, F); rect(m, 47, 26, 13, 10, F); rect(m, 17, 30, 8, 3, F); rect(m, 39, 30, 8, 3, F); rect(m, 27, 10, 10, 9, T.RUG); for (let y = 24; y < 44; y += 5) { deco(m, 'pillar', 27, y); deco(m, 'pillar', 36, y); } for (const [x, y] of [[6, 28], [14, 28], [49, 28], [57, 28]]) deco(m, 'lamp', x, y, { solid: false }); }
+  else if (style === 'terraces') { rect(m, 3, 3, 58, 42, F); rect(m, 3, 25, 20, 2, T.WALL); rect(m, 41, 25, 20, 2, T.WALL); rect(m, 3, 32, 15, 2, T.WALL); rect(m, 46, 32, 15, 2, T.WALL); rect(m, 22, 8, 20, 11, T.RUG); for (const x of [8, 20, 44, 56]) deco(m, 'lamp', x, 24, { solid: false }); }
+  else if (style === 'ruins') { rect(m, 3, 3, 58, 42, F); for (let k = 0; k < 16; k++) { const x = rng.int(4, 56), y = rng.int(4, 42), ww = rng.int(2, 4), hh2 = rng.int(1, 3); let ok = true; for (let j = -1; j <= hh2; j++) for (let i = -1; i <= ww; i++) if (hold(x + i, y + j)) ok = false; if (ok) rect(m, x, y, ww, hh2, T.WALL); } for (let k = 0; k < 4; k++) { const x = rng.int(6, 52), y = rng.int(24, 36); let ok = true; for (let i = -1; i < 9; i++) if (hold(x + i, y)) ok = false; if (ok) rect(m, x, y, rng.int(5, 8), 1, HZ); } for (let k = 0; k < 18; k++) { const x = rng.int(4, 58), y = rng.int(4, 43); if (!hold(x, y) && !isBlockedTile(m, x, y)) deco(m, k % 3 ? 'bones' : 'pillar', x, y, k % 3 ? { solid: false } : {}); } }
+  else if (style === 'grotto') {
+    let c = new Uint8Array(w * h); for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) c[y * w + x] = rng.chance(0.52) ? 1 : 0;
+    for (let it = 0; it < 4; it++) { const n = new Uint8Array(w * h); for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { let q = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) q += c[(y + dy) * w + x + dx]; n[y * w + x] = q >= 5 ? 1 : 0; } c = n; }
+    for (let i = 0; i < w * h; i++) if (c[i]) m.tiles[i] = F; rect(m, 11, 10, 42, 8, F);
+    for (let k = 0; k < 5; k++) { const x = rng.int(6, 56), y = rng.int(22, 36); if (!hold(x, y)) oval(x, y, rng.int(2, 4), rng.int(2, 3), HZ); }
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (m.tiles[y * w + x] === T.WALL && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => m.tiles[(y + dy) * w + x + dx] === F) && rng.chance(0.14)) m.tiles[y * w + x] = T.CRYSTAL;
+  }
+  else if (style === 'pit') { rect(m, 3, 3, 58, 42, F); oval(32, 31, 17, 6, HZ); oval(11, 28, 5, 6, HZ); oval(53, 28, 5, 6, HZ); oval(32, 14, 8, 4, T.RUG); for (const [x, y] of [[8, 8], [55, 8], [8, 40], [55, 40]]) deco(m, 'lamp', x, y, { solid: false }); }
+  else if (style === 'nave') { rect(m, 17, 2, 30, 44, F); rect(m, 5, 8, 54, 12, F); rect(m, 3, 24, 13, 11, F); rect(m, 48, 24, 13, 11, F); rect(m, 14, 28, 4, 3, F); rect(m, 46, 28, 4, 3, F); rect(m, 24, 8, 16, 12, T.RUG); for (let y = 22; y < 44; y += 4) { deco(m, 'pillar', 19, y); deco(m, 'pillar', 44, y); } for (const [x, y] of [[5, 26], [13, 26], [50, 26], [58, 26]]) deco(m, 'lamp', x, y, { solid: false }); }
+  else { rect(m, 3, 3, 58, 42, F); rect(m, 3, 21, 58, 13, HZ); rect(m, 4, 22, 9, 9, F); rect(m, 51, 22, 9, 9, F); rect(m, 13, 25, 13, 2, F); rect(m, 38, 25, 13, 2, F); oval(32, 14, 7, 4, T.RUG); }
+  rect(m, 24, 36, 16, 9, F); rect(m, 26, 19, 12, 18, F); rect(m, 11, 10, 42, 8, style === 'colosseum' || style === 'cross' || style === 'nave' ? T.COBBLE === F ? F : F : F);   // the encounter's own needs: avenue, arrival plaza, dais
+  const RUG = { colosseum: () => oval(32, 14, 7, 5, T.RUG), moat: () => rect(m, 20, 10, 24, 7, T.RUG), cross: () => rect(m, 27, 10, 10, 8, T.RUG), terraces: () => rect(m, 22, 10, 20, 8, T.RUG), nave: () => rect(m, 24, 10, 16, 8, T.RUG), pit: () => oval(32, 14, 8, 4, T.RUG), islands: () => oval(32, 14, 7, 4, T.RUG) }[style];
+  if (RUG) RUG();   // the dais carpet goes down last, over the cleared dais
+  void theme;
 }
+function genRaidArena(R, W) {
+  const w = 64, h = 48, floor = W.theme === 'snow' ? T.FLOOR : T.COBBLE, HZ = W.theme === 'volcano' || W.theme === 'snow' ? T.WATER : T.CHASM, rng0 = new Rng(W.seed);
+  const idx = Object.values(RAIDS).flatMap((r) => r.wings).findIndex((x) => x.id === W.id), order = ARENA_STYLES.map((_, i) => i).sort((a, b) => hh(a, W.seed, 3) - hh(b, W.seed, 3));
+  for (const style of [ARENA_STYLES[(idx >= 0 ? idx : order[0]) % ARENA_STYLES.length], 'colosseum']) {
+    const m = mk(W.id, `${R.name} — ${W.name}`, w, h, T.WALL, W.theme), rng = new Rng(W.seed + 5);
+    m.spawn = { x: 32.5, y: 43.5 }; raidLayout(style, m, rng, floor, HZ, W.theme); rect(m, 27, h - 3, 11, 3, T.FLOOR);
+    for (const [x, y] of [[20, 40], [w - 21, 40]]) if (!isBlockedTile(m, x, y)) deco(m, 'lamp', x, y, { solid: false });
+    portal(m, 27, h - 1, 11, 1, { map: R.entry.map }, 'Flee the raid', { toKey: 'raidExit' }); m.bossSpawn = { x: 32, y: 14 }; m.raidArena = { raid: R.id, wing: W.id, style };
+    const seen = reach(m, 32, 43), open = (x, y) => seen[Math.floor(y) * w + Math.floor(x)];
+    if ([[14, 14], [50, 14], [32, 14], [32, 40]].every(([x, y]) => open(x, y)) && m.portals.every((p) => open(p.x + p.w / 2, p.y - 1))) { void rng0; return m; }
+  }
+}
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════
+// REFRAMING. A hand-built map is built exactly as before (its buildings, roads, NPCs, quest spots keep their layout - they are the CORE), then set into a
+// larger map whose land is generated by the terrain engine. Only the "structure" of the old map (walls, floors, roads, plazas, shelves) and a small clear
+// halo around every point, decoration, spawn and exit survive; the old random scatter of trees/ponds is replaced by real terrain. The exits move out to the
+// new map edge and roads lead there. Then the new land is populated (nodes, monsters, chests, camps, ruins, shrines).
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════
+const WILD = new Set([T.GRASS, T.TREE, T.WATER, T.ROCK, T.SAND, T.HOLLOW, T.VOID, T.CRYSTAL, T.CHASM]);
+function edgeExit(m, rng, S, side, along, h2, to, label) {                                  // an exit on the new map edge + its arrival glade; returns the arrival node
+  const W = m.w, H = m.h; let rx, ry, rw, rh, ax, ay;
+  if (side === 'w') { rx = 0; ry = Math.round(along - h2 / 2); rw = 1; rh = h2; ax = 5; ay = ry + (h2 >> 1); } else if (side === 'e') { rx = W - 1; ry = Math.round(along - h2 / 2); rw = 1; rh = h2; ax = W - 6; ay = ry + (h2 >> 1); }
+  else if (side === 'n') { rx = Math.round(along - h2 / 2); ry = 0; rw = h2; rh = 1; ax = rx + (h2 >> 1); ay = 5; } else { rx = Math.round(along - h2 / 2); ry = H - 1; rw = h2; rh = 1; ax = rx + (h2 >> 1); ay = H - 6; }
+  for (let j = -9; j <= 9; j++) for (let i = -10; i <= 10; i++) { const d = (i / 10) ** 2 + (j / 9) ** 2; if (d < 1 + (hh(ax + i, ay + j, 41) - 0.5) * 0.5 && inb(m, ax + i, ay + j) && !SOLIDISH.has(tileAt(m, ax + i, ay + j))) set(m, ax + i, ay + j, S.ground); }
+  rect(m, Math.min(rx, ax) - 0, Math.min(ry, ay), Math.abs(ax - rx) + rw, Math.abs(ay - ry) + rh, T.PATH); rect(m, ax - 3, ay - 3, 7, 7, T.PATH);
+  portal(m, rx, ry, rw, rh, to, label); return { x: ax, y: ay };
+}
+function nearestRoad(m, x, y) { let best = null, bd = 1e9; for (let i = 0; i < m.w * m.h; i++) { const t = m.tiles[i]; if (t !== T.PATH && t !== T.COBBLE && t !== T.BRIDGE) continue; const tx = i % m.w, ty = (i / m.w) | 0, d = (tx - x) ** 2 + (ty - y) ** 2; if (d < bd && d > 4) { bd = d; best = { x: tx, y: ty }; } } return best; }
+function reframe(old, cfg) {
+  const { W, H, ox, oy } = REFRAME[old.id], ow = old.w, oh = old.h, spec = { id: old.id, name: old.name, w: W, h: H, portals: [], theme: old.theme, ...cfg.spec };
+  const m = mk(old.id, old.name, W, H, spec.ground, old.theme), rng = new Rng(spec.seed + 7); m.eliteSpawns = []; m.dark = old.dark; m.reframe = { ox, oy, W, H, ow, oh };
+  paintTerrain(spec, m);
+  const prot = new Uint8Array(W * H), mark = (x, y, r) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (inb(m, x + i, y + j)) prot[(y + j) * W + x + i] = 1; };
+  for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) if (!WILD.has(old.tiles[y * ow + x])) mark(x + ox, y + oy, 1);
+  for (const p of old.points) mark(Math.floor(p.x) + ox, Math.floor(p.y) + oy, 2);
+  for (const p of old.portals) for (let j = -2; j < p.h + 2; j++) for (let i = -2; i < p.w + 2; i++) mark(p.x + i + ox, p.y + j + oy, 0);
+  for (const q of [...old.mobSpawns, ...(old.eliteSpawns ?? [])]) mark(Math.floor(q.x) + ox, Math.floor(q.y) + oy, 2);
+  mark(Math.floor(old.spawn.x) + ox, Math.floor(old.spawn.y) + oy, 3); if (old.bossSpawn) mark(Math.floor(old.bossSpawn.x) + ox, Math.floor(old.bossSpawn.y) + oy, 4);
+  for (const d of old.decor) for (let j = 0; j < (d.h ?? 1); j++) for (let i = 0; i < (d.w ?? 1); i++) mark(d.x + i + ox, d.y + j + oy, 1);
+  for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) { const i = (y + oy) * W + x + ox; if (prot[i]) m.tiles[i] = old.tiles[y * ow + x]; if (old.solid[y * ow + x]) m.solid[i] = 1; }
+  for (const d of old.decor) m.decor.push({ ...d, x: d.x + ox, y: d.y + oy });
+  for (const p of old.points) m.points.push({ ...p, x: p.x + ox, y: p.y + oy });
+  m.mobSpawns = old.mobSpawns.map((q) => ({ ...q, x: q.x + ox, y: q.y + oy })); m.eliteSpawns = (old.eliteSpawns ?? []).map((q) => ({ ...q, x: q.x + ox, y: q.y + oy }));
+  if (old.bossSpawn) m.bossSpawn = { x: old.bossSpawn.x + ox, y: old.bossSpawn.y + oy };
+  m.safe = cfg.safeAll ? [{ x: 0, y: 0, w: W, h: H }] : old.safe.map((r) => ({ ...r, x: r.x + ox, y: r.y + oy }));
+  m.spawn = { x: old.spawn.x + ox, y: old.spawn.y + oy };
+  // exits: out to the new map edge, with a road from the old gate
+  for (const p of old.portals) {
+    const dW = p.x, dE = ow - (p.x + p.w), dN = p.y, dS = oh - (p.y + p.h), mn = Math.min(dW, dE, dN, dS), side = mn === dW ? 'w' : mn === dE ? 'e' : mn === dN ? 'n' : 's';
+    const horiz = side === 'w' || side === 'e', along = horiz ? p.y + p.h / 2 + oy : p.x + p.w / 2 + ox, node = edgeExit(m, rng, spec, side, along, horiz ? p.h : p.w, p.to, p.label);
+    const gate = { x: Math.floor(p.x + p.w / 2) + ox, y: Math.floor(p.y + p.h / 2) + oy }; road(m, rng, node, gate, 3);
+    for (const k of ['toKey']) if (p[k]) m.portals[m.portals.length - 1][k] = p[k];
+  }
+  // populate the new land
+  const box = { x: ox, y: oy, w: ow, h: oh }, cx = ox + ow / 2, cy = oy + oh / 2, avoid = [[cx, cy, Math.max(ow, oh) / 2 + 2], [m.spawn.x, m.spawn.y, 6]], c = cfg.fill ?? {}, placed = [{ x: cx, y: cy, r: Math.max(ow, oh) / 2 + 6 }];
+  for (const L of c.landmarks ?? []) {
+    const tx = clamp(Math.round(L.at[0] * W), 14, W - 15), ty = clamp(Math.round(L.at[1] * H), 12, H - 16), [x, y] = snapSpot(m, L.t, tx, ty, placed, Math.round(0.12 * Math.min(W, H)));
+    if (Math.abs(x - cx) < ow / 2 + 6 && Math.abs(y - cy) < oh / 2 + 6) continue;                              // never on top of the core
+    const n = LM[L.t](m, rng, x, y, L); placed.push({ x, y, r: Math.max(...(FOOT[L.t] ?? [14, 12])) / 2 }); if (n) { const r0 = nearestRoad(m, n.x, n.y); if (r0) road(m, rng, n, r0, 3); }
+  }
+  ensureReach(m, rng);
+  const wide = (n) => Math.round(n);
+  for (const [type, n] of Object.entries(c.nodes ?? {})) for (const [x, y] of place(m, rng, wide(n), { gap: 6, avoid })) pt(m, 'node', `${type}${x}_${y}`, x, y, { node: type });
+  for (const [x, y] of place(m, rng, wide(c.mobs ?? 0), { gap: 6, avoid })) m.mobSpawns.push({ x, y });
+  chests(m, rng, wide(c.chests ?? 0), { gap: 16, avoid }, c.chestName ?? 'Chest');
+  for (const [kind, n, opts] of c.deco ?? []) decoScatter(m, rng, kind, wide(n), opts ?? {}, { gap: 3, avoid });
+  if (c.waystone) for (const [x, y] of place(m, rng, 1, { gap: 30, avoid })) pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' });
+  ensureReach(m, rng);
+  return m;
+}
+const prep = (m) => { openNewExits(m); addHiddenSpots(m); return m; };
+const REFRAME_CFG = {
+  town: { safeAll: true, spec: { seed: 7101, ground: T.GRASS, trees: 0.6, thin: 0.25, water: 0.68, rocks: 0.86, fs: 22, shape: 'meadow' },
+    fill: { nodes: { herb: 8 }, chests: 4, chestName: 'Orchard Chest', deco: [['flowers', 90, { solid: false }], ['haystack', 22], ['stump', 12], ['barrel', 8], ['crates', 8], ['boat', 3], ['mushrooms', 14, { solid: false }]], landmarks: [{ t: 'shrine', at: [0.15, 0.12], name: 'Roadside Shrine' }, { t: 'shrine', at: [0.86, 0.86], name: 'Pilgrims\' Cairn' }] } },
+  quarry: { spec: { seed: 7202, ground: T.SAND, patch: [0.62, T.GRASS], trees: 0.86, thin: 0.3, water: 0.86, rocks: 0.6, fs: 16, shape: 'valley' },
+    fill: { nodes: { ore: 14, coal: 10 }, mobs: 26, chests: 3, chestName: 'Old Chest', deco: [['cart', 5], ['bones', 10, { solid: false }], ['crates', 5]], waystone: false, landmarks: [{ t: 'camp', at: [0.12, 0.8], elite: false, chest: 'Miners\' Camp' }, { t: 'ruin', at: [0.8, 0.82], elite: false, chest: 'Collapsed Shaft' }, { t: 'shrine', at: [0.6, 0.1], name: 'Miners\' Shrine' }] } },
+  gloomwood: { spec: { seed: 7303, ground: T.GRASS, trees: 0.42, thin: 0.1, water: 0.62, rocks: 0.9, fs: 14, shape: 'swamp' },
+    fill: { nodes: { herb: 14, hide: 6 }, mobs: 26, chests: 3, chestName: 'Mossy Chest', deco: [['stump', 8], ['mushrooms', 16, { solid: false }], ['grave', 8]], landmarks: [{ t: 'camp', at: [0.22, 0.85], elite: false, chest: 'Poacher\'s Camp' }, { t: 'ruin', at: [0.78, 0.84], elite: false, chest: 'Witch\'s Chapel' }, { t: 'shrine', at: [0.55, 0.1], name: 'Hollow Shrine' }] } },
+  hollow_reach: { spec: { seed: 7404, ground: T.HOLLOW, theme: 'hollow', waterTile: T.CHASM, rockTile: T.CRYSTAL, edge: T.CRYSTAL, patch: [0.7, T.VOID], trees: null, water: 0.66, rocks: 0.8, fs: 14, shape: 'valley' },
+    fill: { nodes: { hollow_ore: 10, ghostbloom: 10 }, mobs: 24, chests: 3, chestName: 'Shadow Chest', deco: [['obelisk', 8], ['bones', 12, { solid: false }]] } },
+  hollow_depths: { spec: { seed: 7505, ground: T.HOLLOW, theme: 'hollow', waterTile: T.CHASM, rockTile: T.CRYSTAL, edge: T.CRYSTAL, patch: [0.72, T.VOID], trees: null, water: 0.62, rocks: 0.78, fs: 12, shape: 'basin' },
+    fill: { nodes: { hollow_ore: 6, ghostbloom: 6 }, mobs: 14, chests: 2, chestName: 'Shadow Chest', deco: [['obelisk', 5], ['bones', 8, { solid: false }]] } },
+};
+const framed = (id, legacy) => () => reframe(prep(legacy()), REFRAME_CFG[id]);
 const RAID_BUILDERS = Object.fromEntries(Object.values(RAIDS).flatMap((R) => R.wings.map((W) => [W.id, () => genRaidArena(R, W)])));
-const BUILDERS = { town: buildTown, quarry: buildQuarry, gloomwood: buildGloomwood, archive: buildArchive, hollow_reach: buildShadowReach, hollow_depths: buildShadowDepths, ...Object.fromEntries(Object.entries(DUN).map(([id, S]) => [id, () => genDungeon(S)])), raid_bastion: buildRaid, guild_raid: buildGuildRaid, ...RAID_BUILDERS, root_cellar: buildRootCellar, world_tree: buildWorldTree, sunken_vault: buildSunkenVault, void_rift: buildVoidRift, ...Object.fromEntries(Object.entries(Z).map(([id, S]) => [id, () => (S.kind === 'cave' ? genCave(S) : genOutdoor(S))])) };
+const BUILDERS = { town: framed('town', buildTown), quarry: framed('quarry', buildQuarry), gloomwood: framed('gloomwood', buildGloomwood), archive: buildArchive, hollow_reach: framed('hollow_reach', buildShadowReach), hollow_depths: framed('hollow_depths', buildShadowDepths), ...Object.fromEntries(Object.entries(DUN).map(([id, S]) => [id, () => genDungeon(S)])), raid_bastion: buildRaid, guild_raid: buildGuildRaid, ...RAID_BUILDERS, root_cellar: buildRootCellar, world_tree: buildWorldTree, sunken_vault: buildSunkenVault, void_rift: buildVoidRift, ...Object.fromEntries(Object.entries(Z).map(([id, S]) => [id, () => (S.kind === 'cave' ? genCave(S) : genOutdoor(S))])) };
 const cache = {};
-export function getMap(id) { if (!cache[id]) { cache[id] = BUILDERS[id](); openNewExits(cache[id]); addHiddenSpots(cache[id]); } return cache[id]; }
+export function getMap(id) { if (!cache[id]) { cache[id] = BUILDERS[id](); if (!cache[id].reframe) { openNewExits(cache[id]); addHiddenSpots(cache[id]); } } return cache[id]; }
 export { FAR_POS };
 export const MAP_IDS = Object.keys(BUILDERS);
 export const realmOf = (mapId) => (getMap(mapId).theme === 'hollow' ? 'hollow' : 'main');

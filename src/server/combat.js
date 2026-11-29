@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { clamp } from '../rng.js';
 import { ITEMS, ENEMIES, CLASSES, SKILLS, BASICS, MOVES, ZONES } from '../data.js';
-import { getMap, blockedAt, inSafeZone, realmOf, dist, TS } from '../world.js';
+import { getMap, blockedAt, inSafeZone, realmOf, dist, TS, TOWN_HOME } from '../world.js';
 import { rtStats, enemyStats, shadeStats, enemyLevel, computeRewards, calcDamage, mobHit } from '../units.js';
 import { HP_SCALE } from '../data.js';
 import { loadoutOf, basicOf, comboOf, perkOf } from '../loadout.js';
@@ -358,7 +358,7 @@ export const combatMethods = {
   },
   respawn(S) {
     S.dead = false; S.hp = S.rt.maxHp; S.mp = S.rt.maxMp; S.iframeUntil = this.now() + 3000; S.immuneUntil = this.now() + 4000; S.lastHurt = 0;
-    this.travel(S, 'town', 26.5, 19.5); S.conn.send({ t: 'respawned' });
+    this.travel(S, 'town', TOWN_HOME.x, TOWN_HOME.y); S.conn.send({ t: 'respawned' });
   },
 
   // ── mobs ──────────────────────────────────────────────────────────────────

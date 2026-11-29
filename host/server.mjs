@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { scryptSync, randomBytes, timingSafeEqual, createHmac, createHash } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { GameServer } from '../src/server/gameserver.js';
+import { PROTOCOL } from '../src/version.js';
 import { installRestored, heldFor, applyHeld } from '../src/server/restore.js';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -99,6 +100,7 @@ wss.on('connection', (ws, req) => {
     if (!conn.session) {
       if (msg.t !== 'login') return;
       if (++loginTries > 8) { ws.close(1008, 'too many attempts'); return; }
+      if (msg.ver !== PROTOCOL) return conn.send({ t: 'login.error', error: `This server runs Emberfall v${PROTOCOL} but your game file is ${msg.ver === undefined ? 'older' : 'v' + msg.ver}. Their maps differ, so please download the latest emberfall.html.` });
       const name = String(msg.name ?? '').replace(/[^\w \-'.]/g, '').trim().slice(0, 16), pass = String(msg.pass ?? '');
       if (pass.length < 4) return conn.send({ t: 'login.error', error: 'Passphrase needs at least 4 characters.' });
       if (name.length < 2) return conn.send({ t: 'login.error', error: 'Names need at least 2 letters.' });

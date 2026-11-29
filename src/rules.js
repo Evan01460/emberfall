@@ -3,6 +3,7 @@
 // game server. No DOM, no I/O. All randomness comes from the Rng passed in.
 // ─────────────────────────────────────────────────────────────────────────────
 import { clamp } from './rng.js';
+import { TOWN_HOME } from './world.js';
 import { SLOTS } from './gearsets.js';
 import { ITEMS, RECIPES, CLASSES, HINTS, AFFIXES, NODE_TYPES, COMBAT_CLASSES, MAX_LEVEL, gradeOf, ENEMIES } from './data.js';
 import { valueOf, vendorBuyPrice, vendorSellPrice } from './economy.js';
@@ -16,7 +17,7 @@ export function newPlayer({ id, name, classId = 'warrior' }) {
     id, name, classId, level: 1, xp: 0, gilt: 150, created: Date.now(),
     items: { iron_ore: 6, coal: 4, hide: 4, herb: 4, heal_potion: 2, calm_tonic: 1 },
     gear: [], nextUid: 1, equip: Object.fromEntries(SLOTS.map((k) => [k, null])),
-    map: 'town', x: 26.5, y: 19.5,
+    map: 'town', x: TOWN_HOME.x, y: TOWN_HOME.y,
     stats: { kills: 0, battles: 0, wins: 0, clashWins: 0, lowSpWins: 0, pagesFound: 0, ingots: 0, profit: 0, haggleWins: 0, masterworks: 0, crafted: 0, perfectBrews: 0, starmetalFound: 0, hollowVisits: 0, reflectionsSlain: 0, ichor: 0, gathered: 0, duelWins: 0, duelLosses: 0, distance: 0 },
     flags: {}, journal: [], rumorsHeard: 0, pendingGilt: 0, cooldowns: {}, crafted: {},
     asc: { path: null, mastery: null }, learned: [], loadout: null, quests: {}, titles: [], ways: [], qlog: [], pot: {}, flasks: [],

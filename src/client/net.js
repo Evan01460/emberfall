@@ -2,6 +2,7 @@
 //   net.send({t,...})  ·  net.on('type', fn)  ·  net.close()
 // ONLINE: WebSocket to the Node host.   SOLO: a GameServer running inside this page.
 import { GameServer } from '../server/gameserver.js';
+import { PROTOCOL } from '../version.js';
 
 export const SOLO_KEY = 'emberfall-solo-v2';
 
@@ -66,13 +67,16 @@ function connectWsOnce(url, login) {
     let restore = null; try { restore = JSON.parse(localStorage.getItem(VK) ?? 'null'); } catch { /* none */ }
     if (login.create && restore) { clearTimeout(timer); try { ws.close(); } catch {} return reject(new Error(`A character named ${login.name} is saved in this browser from this server. Creating a new one would overwrite it — use "Log in as existing" (it restores that character), or pick another name.`)); }
     if (login.create) restore = null;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'login', ...login, ...(restore ? { restore } : {}) }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'login', ver: PROTOCOL, ...login, ...(restore ? { restore } : {}) }));
     ws.onmessage = (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.t === 'vault') { try { localStorage.setItem(VK, JSON.stringify({ rec: m.rec, sig: m.sig })); } catch { /* quota */ } return; }
       if (!welcomed) {
         if (m.t === 'login.error') { clearTimeout(timer); ws.close(); return reject(new Error(m.error)); }
-        if (m.t === 'welcome') { welcomed = true; clearTimeout(timer); resolve({ net, welcome: m }); return; }
+        if (m.t === 'welcome') {
+          if (m.ver !== PROTOCOL) { clearTimeout(timer); try { ws.close(); } catch {} return reject(new Error(`This server runs an ${m.ver === undefined || m.ver < PROTOCOL ? 'older' : 'newer'} version of Emberfall (server v${m.ver ?? '?'}, your file v${PROTOCOL}). The two build the maps differently, so you would be stuck on invisible walls. The server needs the matching update (redeploy it), or use a matching emberfall.html. The Solo world works meanwhile.`)); }
+          welcomed = true; clearTimeout(timer); resolve({ net, welcome: m }); return;
+        }
       }
       net.emit(m);
     };

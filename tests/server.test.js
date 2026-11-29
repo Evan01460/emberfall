@@ -52,8 +52,8 @@ test('movement: valid steps accepted, teleports/walls rejected and corrected', (
 
 test('portals move you between maps; leaving the town spawns mobs-aware map messages', () => {
   const { srv, clock } = world();
-  const a = client(srv, 'Walker'); a.teleport('town', 50.4, 18.5);
-  clock.t += 200; a.send('move', { x: 51.4, y: 18.5 });
+  const a = client(srv, 'Walker'); a.teleport('town', 130.4, 48.5);
+  clock.t += 200; a.send('move', { x: 131.4, y: 48.5 });
   assert.equal(a.S.map, 'quarry'); assert.ok(a.last('map'));
 });
 
@@ -186,7 +186,7 @@ test('hidden unlocks happen in-world, evolve your class, and are gated by class 
 test('direct trading: two-sided confirm, atomic swap, resets on change, cancel leaves nothing moved', () => {
   const { srv } = world();
   const a = client(srv, 'Ann'), b = client(srv, 'Bo');
-  a.teleport('town', 20.5, 19.5); b.teleport('town', 22.5, 19.5);
+  a.teleport('town', 60.5, 49.5); b.teleport('town', 62.5, 49.5);
   a.send('trade.request', { to: 'Bo' }); assert.ok(b.last('invite')); b.send('trade.accept');
   assert.ok(a.last('trade.state'));
   a.P.items.iron_ore = 5; const gearUid = a.P.gear.find((g) => !R.isEquipped(a.P, g.uid)) ?? R.addGear(a.P, { id: 'iron_sword', q: 0.7 });
@@ -203,7 +203,7 @@ test('direct trading: two-sided confirm, atomic swap, resets on change, cancel l
 
 test('persistence: export → import restores players, markets, positions', () => {
   const { srv } = world();
-  const a = client(srv, 'Saver', 'merchant'); a.teleport('quarry', 10.5, 20.5); a.P.gilt = 777;
+  const a = client(srv, 'Saver', 'merchant'); a.teleport('quarry', 44.5, 42.5); a.P.gilt = 777;
   const state = JSON.parse(JSON.stringify(srv.exportState()));
   const srv2 = new GameServer({ state, now: () => 5_000_000 });
   const b = client(srv2, 'Saver', 'warrior', false);
@@ -271,7 +271,7 @@ test('projectiles travel, can miss, and hit what they cross; archers out-range m
 
 test('mana: skills cost mana and fail when empty; mana regenerates', () => {
   const { srv, clock, advance } = world();
-  const a = client(srv, 'Caster', 'mage'); place(a, 'quarry', 5.5, 20.5);
+  const a = client(srv, 'Caster', 'mage'); place(a, 'quarry', 39.5, 42.5);
   const mp0 = a.S.mp; a.send('skill', { i: 0, a: 0 }); assert.ok(a.S.mp < mp0, 'spent mana');
   a.S.mp = 0; clock.t += 5000; a.send('skill', { i: 0, a: 0 }); assert.ok(a.last('nomana'), 'out of mana');
   advance(5000); assert.ok(a.S.mp > 2, 'regenerated');
@@ -279,12 +279,12 @@ test('mana: skills cost mana and fail when empty; mana regenerates', () => {
 
 test('skills have cooldowns, unlock by level, and respect their kind (aoe at cursor, dash, guard, heal)', () => {
   const { srv, clock, advance } = world();
-  const w = client(srv, 'Fighter', 'warrior'); place(w, 'quarry', 5.5, 20.5);
+  const w = client(srv, 'Fighter', 'warrior'); place(w, 'quarry', 39.5, 42.5);
   assert.equal(srv.classSkills(w.S).filter(Boolean).length, 1, 'level 1 warrior has one skill');
   w.P.level = 6; srv.recalc(w.S); assert.equal(srv.classSkills(w.S).filter(Boolean).length, 4);
   w.send('skill', { i: 1, a: 0 }); advance(300); assert.ok(w.S.guardUntil > srv.now() - 1, 'bulwark raises the guard');
   const mp = w.S.mp; w.send('skill', { i: 1, a: 0 }); assert.equal(w.S.mp, mp, 'cooldown: no second cast');
-  const m = client(srv, 'Mager', 'mage'); m.P.level = 6; srv.recalc(m.S); place(m, 'quarry', 5.5, 22.5);
+  const m = client(srv, 'Mager', 'mage'); m.P.level = 6; srv.recalc(m.S); place(m, 'quarry', 39.5, 44.5);
   const x0 = m.S.x; m.send('skill', { i: 1, a: 0 }); advance(100); assert.ok(m.S.x > x0 + 2, 'blink teleports toward the cursor direction');
   assert.ok(m.last('dash'));
   m.S.hp = 10; clock.t += 12000; m.send('skill', { i: 2, a: 0 }); advance(100); assert.ok(m.S.shield > 0, 'ward grants a shield');
@@ -346,7 +346,7 @@ test('killing a mob pays XP, gold and drops to the killer AND nearby party membe
 
 test('dying: lose a little gilt, are sent to town after a delay, with full health', () => {
   const { srv, advance } = world();
-  const a = client(srv, 'Mortal', 'warrior'); place(a, 'quarry', 10.5, 20.5); a.P.gilt = 1000;
+  const a = client(srv, 'Mortal', 'warrior'); place(a, 'quarry', 44.5, 42.5); a.P.gilt = 1000;
   srv.hurtPlayer(a.S, 99999); assert.ok(a.S.dead && a.last('died')); assert.equal(a.P.gilt, 940);
   a.send('atk', { a: 0 }); advance(100); // cannot act while dead
   advance(5000); assert.ok(!a.S.dead); assert.equal(a.S.map, 'town'); assert.equal(a.S.hp, a.S.rt.maxHp);
@@ -369,7 +369,7 @@ test('potions: hotkey healing and mana restore with a shared cooldown and consum
 test('the Shadowfell drains mana (not for Archivists) and the camp restores it; shades copy your class', () => {
   const { srv, advance } = world();
   const w = client(srv, 'Diver', 'warrior'), ar = client(srv, 'Reader', 'warrior'); ar.P.classId = 'archivist'; srv.recalc(ar.S);
-  for (const c of [w, ar]) { place(c, 'hollow_reach', 32.5, 20.5); c.S.immuneUntil = Infinity; c.S.mp = 30; }
+  for (const c of [w, ar]) { place(c, 'hollow_reach', 56.5, 38.5); c.S.immuneUntil = Infinity; c.S.mp = 30; }
   advance(10000, 100); assert.ok(w.S.mp < 20, `drained ${w.S.mp}`); assert.ok(ar.S.mp >= 30, 'Archivist is immune');
   const camp = getMap('hollow_reach').points.find((p) => p.kind === 'camp'); place(w, 'hollow_reach', camp.x + 1, camp.y); w.S.immuneUntil = Infinity;
   w.send('interact', { id: camp.id }); assert.equal(w.S.mp, w.S.rt.maxMp);
@@ -380,11 +380,11 @@ test('the Shadowfell drains mana (not for Archivists) and the camp restores it; 
 test('PvP duel: consenting players hurt each other, outsiders cannot; the loser is restored, not killed', () => {
   const { srv, advance } = world();
   const a = client(srv, 'Alpha', 'warrior'), b = client(srv, 'Beta', 'warrior'), c = client(srv, 'Bystander', 'archer');
-  for (const x of [a, b, c]) place(x, 'town', 20.5, 19.5); b.S.x = 22.5; c.S.x = 21.5;
+  for (const x of [a, b, c]) place(x, 'town', 60.5, 49.5); b.S.x = 62.5; c.S.x = 61.5;
   a.send('atk', { a: 0 }); advance(300); assert.equal(b.S.hp, b.S.rt.maxHp, 'no PvP without a duel');
   a.send('duel.challenge', { to: 'Beta' }); b.send('duel.accept'); assert.ok(a.S.duel && b.S.duel);
   srv.hurtPlayer(c.S, 1); c.S.hp = c.S.rt.maxHp;
-  a.S.x = 21.5; b.S.x = 22.5; a.S.cds = {}; a.send('atk', { a: 0 }); advance(300); assert.ok(b.S.hp < b.S.rt.maxHp, 'duelist hit');
+  a.S.x = 61.5; b.S.x = 62.5; a.S.cds = {}; a.send('atk', { a: 0 }); advance(300); assert.ok(b.S.hp < b.S.rt.maxHp, 'duelist hit');
   assert.equal(c.S.hp, c.S.rt.maxHp, 'bystander untouched');
   srv.hurtPlayer(b.S, 99999); assert.ok(!b.S.dead && !a.S.duel); assert.equal(b.S.hp, b.S.rt.maxHp);
   assert.equal(a.P.stats.duelWins, 1);
@@ -488,7 +488,7 @@ test('direct trade: a crafter may hand creations to a Merchant but NOT to anyone
   const smith = client(srv, 'Maker', 'blacksmith'), fighter = client(srv, 'Buyer', 'warrior'), merch = client(srv, 'Dealer', 'merchant');
   smith.P.level = 3; R.addItem(smith.P, 'iron_ingot', 3); R.addItem(smith.P, 'leather', 1); const f = getMap('town').points.find((p) => p.kind === 'forge'); smith.teleport('town', f.x + 1, f.y); smith.send('craft.auto', { recipe: 'iron_sword' });
   const sword = smith.P.gear.find((g) => g.crafted);
-  for (const c of [smith, fighter, merch]) c.teleport('town', 20.5, 19.5);
+  for (const c of [smith, fighter, merch]) c.teleport('town', 60.5, 49.5);
   smith.send('trade.request', { to: 'Buyer' }); fighter.send('trade.accept'); smith.send('trade.offer', { items: {}, gear: [sword.uid], gilt: 0 }); assert.ok(/cannot offer your own creations/.test(smith.last('toast').msg));
   smith.send('trade.cancel');
   smith.send('trade.request', { to: 'Dealer' }); merch.send('trade.accept'); smith.send('trade.offer', { items: {}, gear: [sword.uid], gilt: 0 });
@@ -499,7 +499,7 @@ test('direct trade: a crafter may hand creations to a Merchant but NOT to anyone
 test('walk-in customers will not buy a crafter\'s own creations', () => {
   const { srv } = world();
   const smith = client(srv, 'Shy', 'blacksmith'); R.addItem(smith.P, 'iron_ingot', 2); smith.P.crafted = { iron_ingot: 2 };
-  const c = { id: 'cust:t', name: 'Bob', itemId: 'iron_ingot', minQ: 0, resolve: 2, ceil: 1.3, x: 20.5, y: 19.5 }; srv.customers = [c]; smith.teleport('town', 20.5, 19.5);
+  const c = { id: 'cust:t', name: 'Bob', itemId: 'iron_ingot', minQ: 0, resolve: 2, ceil: 1.3, x: 60.5, y: 49.5 }; srv.customers = [c]; smith.teleport('town', 60.5, 49.5);
   smith.send('interact', { id: 'cust:t' }); assert.ok(smith.last('ui').panel === 'dialog' && /Merchants/.test(smith.last('ui').lines[0]));
   R.addItem(smith.P, 'iron_ingot', 1); smith.send('interact', { id: 'cust:t' }); assert.ok(smith.last('haggle.state'), 'a bought ingot (not a creation) can be sold');
 });
@@ -514,7 +514,7 @@ test('chests: open once per player per cooldown, pay gold and materials, sometim
 });
 test('crafting emits a visible work effect at the station for everyone nearby', () => {
   const { srv } = world(); const s = client(srv, 'Worker', 'blacksmith'), watcher = client(srv, 'Watcher', 'warrior');
-  const forge = getMap('town').points.find((p) => p.kind === 'forge'); s.teleport('town', forge.x + 1, forge.y); watcher.teleport('town', 20.5, 19.5);
+  const forge = getMap('town').points.find((p) => p.kind === 'forge'); s.teleport('town', forge.x + 1, forge.y); watcher.teleport('town', 60.5, 49.5);
   s.send('craft.start', { recipe: 'iron_ingot' }); srv.tick(); srv.lastSnap = 0; srv.tick();
   assert.ok(watcher.all('snap').some((m) => m.ev.some((e) => e.t === 'work' && e.k === 'blacksmith')), 'the other player sees the anvil working');
 });

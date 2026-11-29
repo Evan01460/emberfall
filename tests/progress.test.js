@@ -64,7 +64,7 @@ test('ascension: level 8 gate, class-matched paths, mastery at 20, respec', () =
 
 test('warrior combo: three swings, the third is a wide heavy finisher, with a step into it', () => {
   const { srv, clock, advance } = world(); const w = client(srv, 'Combo', 'warrior');
-  w.teleport('quarry', 5.5, 20.5); const x0 = w.S.x;
+  w.teleport('quarry', 39.5, 42.5); const x0 = w.S.x;
   const seen = []; w.conn.send = function (m) { this.msgs.push(JSON.parse(JSON.stringify(m))); };
   for (let i = 0; i < 4; i++) { w.send('atk', { a: 0 }); advance(700); }
   const slashes = w.conn.msgs.filter((m) => m.t === 'snap').flatMap((m) => m.ev).filter((e) => e.t === 'slash');
@@ -91,7 +91,7 @@ test('mythic class: only ONE player can ever claim Yggdrasil\'s Apostle', () => 
 
 test('hidden quest chain: the Root That Remembers can only be started at night, at the well, by a fighter of level 20+', () => {
   const { srv, clock, advance } = world(); const a = client(srv, 'Seeker', 'warrior');
-  a.teleport('town', 33.5, 15.5); a.P.level = 20;
+  a.teleport('town', 73.5, 45.5); a.P.level = 20;
   a.send('search'); assert.equal(a.P.quests.apostle?.step ?? 0, 0, 'by day nothing happens (only a hint)');
   advance(1500); setNight(clock); advance(60); a.send('search'); assert.equal(a.P.quests.apostle.step, 1, 'night: the well opens');
   assert.ok(srv.visibleIds(a.S).includes('town.rootwell_door'), 'and now the shaft is visible');
@@ -101,14 +101,14 @@ test('hidden quest chain: the Root That Remembers can only be started at night, 
   a.teleport('root_cellar', 20.5, 11.5); const hp = a.S.hp; a.S.iframeUntil = 0; a.send('interact', { id: 'root_cellar.stone_n' }); assert.ok(a.S.hp < hp, 'wrong stone hurts');
   for (const d of ['e', 's', 'w', 'n']) { const p = srv.constructor ? null : null; const id = `root_cellar.stone_${d}`; const pt = [...getPts(a.S.map)].find((x) => x.id === id); a.teleport('root_cellar', pt.x, pt.y + 0.5); a.send('interact', { id }); }
   assert.equal(a.P.quests.apostle.step, 4, 'stones solved');
-  const wiz = client(srv, 'Smith', 'blacksmith'); wiz.teleport('town', 33.5, 15.5); wiz.P.level = 25; setNight(clock); wiz.send('search'); assert.equal(wiz.P.quests.apostle, undefined, 'wrong class: nothing');
+  const wiz = client(srv, 'Smith', 'blacksmith'); wiz.teleport('town', 73.5, 45.5); wiz.P.level = 25; setNight(clock); wiz.send('search'); assert.equal(wiz.P.quests.apostle, undefined, 'wrong class: nothing');
 });
 import { getMap } from '../src/world.js';
 function getPts(id) { return getMap(id).points; }
 
 test('hidden skill quest: the Weeping Wall rewards a class-specific hidden skill', () => {
   const { srv } = world(); const m = client(srv, 'Digger', 'mage'); m.P.level = 10;
-  m.teleport('quarry', 7.5, 34.5); m.send('search'); assert.equal(m.P.quests.vault.step, 1);
+  m.teleport('quarry', 41.5, 56.5); m.send('search'); assert.equal(m.P.quests.vault.step, 1);
   m.send('interact', { id: 'quarry.vault_door' }); assert.equal(m.S.map, 'sunken_vault');
   m.send('interact', { id: 'sunken_vault.inscription' });
   for (const n of [3, 1, 2]) { const pt = getPts('sunken_vault').find((x) => x.id === `sunken_vault.plate${n}`); m.teleport('sunken_vault', pt.x, pt.y + 0.6); m.send('interact', { id: pt.id }); }
@@ -126,7 +126,7 @@ test('mythic statuses actually do something', () => {
 });
 
 test('fighting above your level hurts: damage dealt shrinks and damage taken grows with the level gap', () => {
-  const { srv } = world(); const a = client(srv, 'Low', 'archer'); a.teleport('quarry', 10.5, 20.5);
+  const { srv } = world(); const a = client(srv, 'Low', 'archer'); a.teleport('quarry', 44.5, 42.5);
   const mob = srv.mobs.find((m) => m.map === 'quarry' && !m.boss);
   const dmgAt = (lvl) => { mob.level = lvl; mob.hp = mob.maxHp = 100000; mob.def = 5; mob.vulnUntil = 0; const h = mob.hp; for (let i = 0; i < 30; i++) srv.hit(a.S, mob, 20, 'pierce', { kind: 'proj' }, 0); return (h - mob.hp) / 30; };
   const even = dmgAt(1), above = dmgAt(6), far = dmgAt(14);
@@ -233,11 +233,11 @@ test('alchemists brew custom draughts/flasks/essences; essences go to a Blacksmi
   assert.equal(srv.validOffer(a.P, { items: {}, gear: [], flasks: [es.uid], gilt: 0 }, s.P), true, 'alchemist → blacksmith: allowed');
   assert.equal(srv.validOffer(a.P, { items: {}, gear: [], flasks: [es.uid], gilt: 0 }, w.P), false, 'alchemist → fighter: not allowed');
   // direct trade
-  a.teleport('town', 20, 20); s.teleport('town', 21, 20); a.send('trade.request', { to: 'Smiff' }); s.send('trade.accept'); a.send('trade.offer', { items: {}, gear: [], flasks: [es.uid], gilt: 0 }); s.send('trade.offer', { items: {}, gear: [], gilt: 0 }); a.send('trade.confirm'); s.send('trade.confirm');
+  a.teleport('town', 60, 50); s.teleport('town', 61, 50); a.send('trade.request', { to: 'Smiff' }); s.send('trade.accept'); a.send('trade.offer', { items: {}, gear: [], flasks: [es.uid], gilt: 0 }); s.send('trade.offer', { items: {}, gear: [], gilt: 0 }); a.send('trade.confirm'); s.send('trade.confirm');
   const got = s.P.flasks.find((f) => f.form === 'essence'); assert.ok(got && got.n === 3, 'the smith received the essences');
   // enchant: needs a forge, level/mastery-limited slots
   const forge = getMap('town').points.find((p) => p.kind === 'forge'); const gear = R.addGear(s.P, { id: 'iron_sword', q: 0.7 });
-  s.teleport('town', 30, 28); s.send('enchant', { gear: gear.uid, flask: got.uid }); assert.ok(!gear.ench, 'must stand at a forge');
+  s.teleport('town', 70, 58); s.send('enchant', { gear: gear.uid, flask: got.uid }); assert.ok(!gear.ench, 'must stand at a forge');
   s.teleport('town', forge.x + 1, forge.y + 1); let tries = 0; while (!(gear.ench ?? []).length && tries++ < 12) s.send('enchant', { gear: gear.uid, flask: got.uid });
   assert.ok(gear.ench?.length === 1 && gear.ench[0].id === 'siphoning', 'enchantment applied (after a few tries at most)');
   R.equip(s.P, gear.uid); srv.recalc(s.S); assert.ok(s.S.rt.mpOnHit >= 1, 'enchanted stats are live');
@@ -247,7 +247,7 @@ test('alchemists brew custom draughts/flasks/essences; essences go to a Blacksmi
 });
 
 test('guilds: found, invite, guild chat, leader succession, persistence', () => {
-  const { srv } = world(); const a = client(srv, 'Lead', 'warrior'), b = client(srv, 'Mate', 'mage'); a.P.gilt = 1000; a.teleport('town', 20, 20); b.teleport('town', 21, 20);
+  const { srv } = world(); const a = client(srv, 'Lead', 'warrior'), b = client(srv, 'Mate', 'mage'); a.P.gilt = 1000; a.teleport('town', 60, 50); b.teleport('town', 61, 50);
   a.send('guild.create', { name: 'Iron Oath' }); assert.equal(a.P.guild, 'Iron Oath'); assert.equal(a.P.gilt, 700);
   b.send('guild.create', { name: 'iron oath' }); assert.equal(b.P.guild ?? null, null, 'names are unique, case-insensitively');
   a.send('guild.invite', { to: 'Mate' }); b.send('guild.accept'); assert.equal(b.P.guild, 'Iron Oath'); assert.equal(srv.guildOf(a.P).members.length, 2);
@@ -301,7 +301,7 @@ test('raid: needs a party, scales, goes through phases with adds, pays every rai
   clock.t += 100000; advance(100); assert.equal(a.S.map, 'emberwaste', 'sent out after the victory'); assert.equal(srv.raid, null);
   // wipe: everyone dies → the raid resets and the boss heals
   a.teleport('emberwaste', gate.x, gate.y + 1.5); b.teleport('emberwaste', gate.x + 1, gate.y + 1.5); a.send('raid.enter'); const boss2 = srv.mobs.find((m) => m.map === 'raid_bastion' && m.boss); boss2.hp = 5000;
-  for (const o of [a, b]) srv.travel(o.S, 'town', 26.5, 19.5); advance(6000); assert.equal(srv.raid, null, 'an abandoned raid ends');
+  for (const o of [a, b]) srv.travel(o.S, 'town', 66.5, 49.5); advance(6000); assert.equal(srv.raid, null, 'an abandoned raid ends');
 });
 
 test('scenery is interactive: containers pay out once per cooldown, wells heal, benches regenerate, fountains bless', () => {
@@ -313,14 +313,14 @@ test('scenery is interactive: containers pay out once per cooldown, wells heal, 
   const well = spot('well'); at(well); a.S.hp = 10; a.send('interact', { id: `dec:${well.x},${well.y}` }); assert.ok(a.S.hp > a.S.rt.maxHp * 0.25, 'the well heals');
   const bench = spot('bench'); at(bench); a.send('interact', { id: `dec:${bench.x},${bench.y}` }); assert.ok(a.S.buff?.regen > 0);
   const fo = spot('fountain'); at(fo); const gg = a.P.gilt; a.send('interact', { id: `dec:${fo.x},${fo.y}` }); assert.equal(a.P.gilt, gg - 5); assert.ok(a.S.buff?.dmg > 0);
-  a.teleport('town', 40, 30); a.send('interact', { id }); assert.equal(a.P.gilt, gg - 5, 'too far away');
+  a.teleport('town', 80, 60); a.send('interact', { id }); assert.equal(a.P.gilt, gg - 5, 'too far away');
 });
 
 test('crafted gear carries its maker\'s name through the market, trades and orders; chests report what they gave', () => {
   const { srv } = world(); const smith = client(srv, 'Maker', 'blacksmith'), buyer = client(srv, 'Buyer', 'warrior'); smith.P.level = 12;
   const g = R.finishForge(smith.P, { diff: 0.2, out: 'iron_sword' }, 0.8, { pick: (a) => a[0], chance: () => false, range: () => 0.5 }, { custom: { effects: ['keen'], name: 'Duskblade' } }).gear;
   assert.equal(g.by, 'Maker'); assert.equal(R.gearName(g), 'Duskblade');
-  const merch = client(srv, 'Mercy', 'merchant'); smith.teleport('town', 20, 20); merch.teleport('town', 21, 20);
+  const merch = client(srv, 'Mercy', 'merchant'); smith.teleport('town', 60, 50); merch.teleport('town', 61, 50);
   smith.send('trade.request', { to: 'Mercy' }); merch.send('trade.accept'); smith.send('trade.offer', { items: {}, gear: [g.uid], gilt: 0 }); merch.send('trade.offer', { items: {}, gear: [], gilt: 0 }); smith.send('trade.confirm'); merch.send('trade.confirm');
   const got = merch.P.gear.find((x) => x.cname === 'Duskblade'); assert.ok(got && got.by === 'Maker' && got.fx?.[0].id === 'keen', 'the merchant sees who made it, and its effects');
   const ex = getMap('town').points.find((p) => p.kind === 'exchange'); merch.teleport('town', ex.x, ex.y + 1.5); merch.send('market.open', {}); merch.send('interact', { id: ex.id });

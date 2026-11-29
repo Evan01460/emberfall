@@ -6,7 +6,7 @@ import { Rng } from '../rng.js';
 import { ENEMIES, ZONES, ITEMS, AFFIXES, TOMES, SKILLS, NODE_TYPES, CLASSES, BASE_CLASSES, PATHS, HP_SCALE } from '../data.js';
 import { rtStats } from '../units.js';
 import { valueOf } from '../economy.js';
-import { getMap, dist } from '../world.js';
+import { getMap, dist, TW } from '../world.js';
 import { eligibleTomes } from '../loadout.js';
 import { GEAR_FX } from '../custom.js';
 import * as R from '../rules.js';
@@ -224,7 +224,7 @@ export const liveMethods = {
   tickGraid(nw) {
     const r = this.graid; if (!r) return;
     const boss = this.mobs.find((m) => m.map === 'guild_raid' && m.boss), crew = [...r.members].map((id) => this.sessions.get(id)).filter((o) => o && o.map === 'guild_raid');
-    if (r.over) { if (nw > r.endAt) { this.graid = null; for (const o of crew) this.travel(o, 'town', 27.5, 24.5); } return; }
+    if (r.over) { if (nw > r.endAt) { this.graid = null; for (const o of crew) this.travel(o, 'town', TW('town', 27.5, 24.5).x, TW('town', 27.5, 24.5).y); } return; }
     const alive = crew.filter((o) => !o.dead), g = this.guilds[r.guild];
     if (!boss || boss.deadUntil) { r.over = true; r.endAt = nw + 90000; if (g) { g.raidAt = nw; g.bank = (g.bank ?? 0) + 3000; } for (const o of crew) this.graidLoot(o, g); this.announceAll('The Obsidian Titan has fallen!', `${r.guildName} cleared the Titan's Crucible.`); return; }
     if (!crew.length || (!alive.length && nw - r.start > 5000) || nw - r.start > RAID_LIFE) { this.graid = null; boss.hp = boss.maxHp; boss.target = null; this.mobs = this.mobs.filter((m) => !(m.map === 'guild_raid' && m.temp)); return; }

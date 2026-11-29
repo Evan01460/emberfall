@@ -4,4 +4,4 @@ export const PROTOCOL = 6;
 // the client walks through places the server thinks are walls and is dragged back ("I can't go past a certain point"). So the world's fingerprint is
 // part of the version: tests/worldversion.test.js recomputes it and fails if the maps changed without this number being bumped, and a client refuses
 // to join a server (and a server refuses a client) whose PROTOCOL differs.
-export const WORLD_HASH = '8207baf6';
+export const WORLD_HASH = '78d004e';

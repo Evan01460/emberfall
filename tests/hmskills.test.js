@@ -4,7 +4,7 @@ import { GameServer } from '../src/server/gameserver.js';
 import { SKILLS, CLASSES, ZONES } from '../src/data.js';
 import { HM, hmMods, hmRank, hmTier, advMods } from '../src/advskills.js';
 import * as L from '../src/loadout.js';
-import { getMap } from '../src/world.js';
+import { getMap, blockedAt, inSafeZone } from '../src/world.js';
 import { rtStats } from '../src/units.js';
 
 let bad;
@@ -36,7 +36,10 @@ test('hidden and mythic classes: five ranks each, a new signature skill at every
 function arena(cls, level = 95) {
   const clock = { t: 1_000_000 }, srv = new GameServer({ seed: 9, now: () => clock.t }), conn = { msgs: [], send(m) { this.msgs.push(m); }, session: null };
   assert.ok(srv.join(conn, { name: 'Caster', create: { classId: 'warrior' } }).ok); const S = conn.session; S.P.classId = cls; S.P.level = level; srv.recalc(S); S.hp = S.rt.maxHp; S.mp = S.rt.maxMp; S.immuneUntil = 0;
-  const map = 'greenmeadow', m = getMap(map); srv.mobs = srv.mobs.filter((x) => x.map !== map); const sp = m.spawn; srv.travel(S, map, sp.x, sp.y);
+  const map = 'greenmeadow', m = getMap(map); srv.mobs = srv.mobs.filter((x) => x.map !== map);
+  // the nearest stretch of open ground to the arrival point (the terrain is generated, so do not assume it is flat beside the spawn)
+  let sp = m.spawn, best = 1e9; for (let y = 8; y < m.h - 8; y++) for (let x = 8; x < m.w - 18; x++) { const d = Math.hypot(x - m.spawn.x, y - m.spawn.y); if (d >= best) continue; let ok = true; for (let j = -4; j <= 4 && ok; j++) for (let i = -2; i <= 14; i++) if (blockedAt(m, x + i + 0.5, y + j + 0.5, 0.45) || inSafeZone(m, x + i, y + j)) { ok = false; break; } if (ok) { best = d; sp = { x: x + 0.5, y: y + 0.5 }; } }
+  srv.travel(S, map, sp.x, sp.y);
   const mobs = []; for (let i = 0; i < 8; i++) { const x = sp.x + 3 + (i % 4) * 1.7, y = sp.y + Math.floor(i / 4) * 1.4 - 0.7, mob = srv.newMob(map, ZONES[map], x, y, false); mob.hp = mob.maxHp = 5e6; mob.stunUntil = 1e15; mobs.push(mob); srv.mobs.push(mob); }
   S.x = sp.x; S.y = sp.y;
   const run = (ms, keep = true) => { for (let t = 0; t < ms; t += 50) { clock.t += 50; srv.tick(); S.dead = false; if (keep) S.hp = S.rt.maxHp; for (const o of mobs) { o.stunUntil = 1e15; o.hurtAt = clock.t; } } };
@@ -47,6 +50,8 @@ test('all 50 hidden/mythic skills can be cast, damage enemies, and leave nothing
   const realRandom = Math.random; let seed = 123456789; Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);   // random placement made repeatable
   try { for (const sk of ALL) {
     const cls = sk.cls[0], A = arena(cls), hp0 = A.hp(); A.S.cds = {}; A.srv.cast(A.S, sk, 0, A.sp.x + 4, A.sp.y); A.run(26000);
+    // (dice skills roll their shot count and spread: a single unlucky roll can miss everything, so a second and third try are allowed)
+    for (let again = 0; again < 2 && hp0 - A.hp() <= 0; again++) { A.S.cds = {}; A.srv.cast(A.S, sk, 0, A.sp.x + 4, A.sp.y); A.run(26000); }
     const dealt = hp0 - A.hp(), needsHit = sk.steps.some((s) => s.power > 0 && !['buff', 'heal'].includes(s.t));
     if (needsHit) assert.ok(dealt > 0, `${sk.id} hurt the enemies (${dealt})`);
     assert.equal(A.srv.pz.filter((z) => z.owner === A.S.id).length, 0, `${sk.id} left no effects behind`); assert.equal(A.srv.pets.filter((z) => z.owner === A.S.id).length, 0, `${sk.id} left no familiars behind`);

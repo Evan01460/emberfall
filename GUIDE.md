@@ -288,3 +288,4 @@ Before every attack except **All In** the Desperado rolls dice (one per projecti
 * **Power ladder:** hidden classes hit a little harder than ascended base classes; mythic classes (one per server) hit about 2.5× harder than hidden ones and have far more health.
 * **Regions** are drawn with rivers, lakes, beaches, glades and winding roads; the online server is woken as soon as you open the game, so logging in needs only one click.
 * **Regions differ in size and shape:** coastlines, valleys, highlands, lake basins, archipelagos and marshes; sizes from small side valleys to sprawling crown regions. Dungeons differ in size and have chambers of different shapes and hidden alcoves with chests.
+* **All maps are redrawn** (the town, quarry, gloomwood, shadow maps, caves, raid arenas). If you play online, the server must run the same version as your game file; otherwise the game tells you instead of letting you get stuck on walls that are not there.

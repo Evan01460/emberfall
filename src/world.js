@@ -1195,7 +1195,7 @@ function reframe(old, cfg) {
 }
 const prep = (m) => { openNewExits(m); addHiddenSpots(m); return m; };
 const REFRAME_CFG = {
-  town: { safeAll: true, spec: { seed: 7101, ground: T.GRASS, trees: 0.6, thin: 0.25, water: 0.68, rocks: 0.86, fs: 22, shape: 'meadow' },
+  town: { safeAll: true, spec: { seed: 7101, ground: T.GRASS, trees: 0.6, thin: 0.25, water: 0.68, rocks: 0.95, fs: 22, shape: 'meadow' },
     fill: { nodes: { herb: 8 }, chests: 4, chestName: 'Orchard Chest', deco: [['flowers', 90, { solid: false }], ['haystack', 22], ['stump', 12], ['barrel', 8], ['crates', 8], ['boat', 3], ['mushrooms', 14, { solid: false }]], landmarks: [{ t: 'shrine', at: [0.15, 0.12], name: 'Roadside Shrine' }, { t: 'shrine', at: [0.86, 0.86], name: 'Pilgrims\' Cairn' }] } },
   quarry: { spec: { seed: 7202, ground: T.SAND, patch: [0.62, T.GRASS], trees: 0.86, thin: 0.3, water: 0.86, rocks: 0.6, fs: 16, shape: 'valley' },
     fill: { nodes: { ore: 14, coal: 10 }, mobs: 26, chests: 3, chestName: 'Old Chest', deco: [['cart', 5], ['bones', 10, { solid: false }], ['crates', 5]], waystone: false, landmarks: [{ t: 'camp', at: [0.12, 0.8], elite: false, chest: 'Miners\' Camp' }, { t: 'ruin', at: [0.8, 0.82], elite: false, chest: 'Collapsed Shaft' }, { t: 'shrine', at: [0.6, 0.1], name: 'Miners\' Shrine' }] } },

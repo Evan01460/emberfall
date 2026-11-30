@@ -1,7 +1,7 @@
 // Bump when the client/server message protocol changes so that old and new builds never share a public world.
-export const PROTOCOL = 11;   // 11: tidier scenes (grouped stones, berry patches, apiaries, camps, signposts at the exits); 10: building details; 9: living world; 8: stones; 7: gear ids in the look
+export const PROTOCOL = 12;   // 12: windows keep clear of door lamps and signs; 11: tidier scenes (grouped stones, berry patches, apiaries, camps, signposts at the exits); 10: building details; 9: living world; 8: stones; 7: gear ids in the look
 // The map data is generated, not sent: the client and the server each build the SAME tiles from the same code. If they run different versions of that code,
 // the client walks through places the server thinks are walls and is dragged back ("I can't go past a certain point"). So the world's fingerprint is
 // part of the version: tests/worldversion.test.js recomputes it and fails if the maps changed without this number being bumped, and a client refuses
 // to join a server (and a server refuses a client) whose PROTOCOL differs.
-export const WORLD_HASH = 'edfb019b';
+export const WORLD_HASH = '97ab96c2';

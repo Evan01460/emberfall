@@ -15,7 +15,7 @@ import { MountainLayer } from './mountain.js';
 import { designOf, swingColors } from './geardesign.js';
 import { parseLook } from '../look.js';
 import { GroundLayer, isGround } from './ground.js';
-import { hash as hash2, C, q, blit, flipped, drawText, drawTag, cellAt, pdisc, pring, pline, prect, vignette, hex } from './px.js';
+import { hash as hash2, C, q, blit, flipped, drawText, drawTag, beginTags, endTags, cellAt, pdisc, pring, pline, prect, vignette, hex } from './px.js';
 import { stoneSprite, groundTile, wallSprite, doorSprite, treeSprite, rockSprite, rugTile, cliffSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
 import { uiIcon } from './icons.js';
 import { LifeView, srvTime } from './lifeview.js';
@@ -211,7 +211,7 @@ export class WorldView {
   draw() {
     const g = this.g, m = this.map; if (!m) return;
     const t = this.t, Z = this.Z, W = this.cv.width, H = this.cv.height, th = m.theme, stone = m.id === 'archive' || !!m.dungeon || !!m.raidArena;
-    this._poi = []; this._mobTags = [];                           // name tags are collected while drawing and only the most useful are shown (see tags())
+    this._poi = []; this._mobTags = []; beginTags();                           // name tags are collected while drawing and only the most useful are shown (see tags())
     g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = '#05030a'; g.fillRect(0, 0, W, H);
     const sh = this.shake > 0 ? Math.round((Math.random() - 0.5) * 6 * this.shake) : 0;
     // The camera trails the player a little, but it must move in lock-step with the player's SNAPPED draw position: otherwise the two round at
@@ -248,7 +248,7 @@ export class WorldView {
       if (d.kind === 'stone') { const spr = stoneSprite(m.rock, d.v ?? 1); list.push({ y: foot - 2, fn: () => blit(g, spr, cx, foot + 2) }); continue; }
       if (d.kind === 'doormat') { list.push({ y: foot - 40, fn: () => blit(g, lifeProp('doormat'), cx, foot - 2) }); continue; }
       if (d.kind === 'walllamp') { list.push({ y: foot + 2, fn: () => blit(g, lifeProp('walllamp', f2), cx, foot - 8) }); continue; }
-      if (d.kind === 'shopsign') { list.push({ y: foot + 2, fn: () => blit(g, lifeProp('shopsign', d.v ?? 0), cx + 2, foot - 6) }); continue; }
+      if (d.kind === 'shopsign') { list.push({ y: foot + 2, fn: () => blit(g, lifeProp('shopsign', d.v ?? 0), cx, foot - 2) }); continue; }
       if (d.kind === 'windowbox') { list.push({ y: foot + 1, fn: () => { g.drawImage(prop('window', f2), d.x * TS + 6, foot - 28, 20, 20); blit(g, lifeProp('windowbox'), cx, foot - 6); } }); continue; }
       if (d.kind === 'window') { list.push({ y: foot + 1, fn: () => g.drawImage(prop('window', f2), d.x * TS + 6, foot - 28, 20, 20) }); continue; }
       const anim = { furnace: f3, cauldron: f3, lamp: f2, fireplace: f3, fountain: f2, obelisk: f2, campfire: f3, cookfire: f3, fishspot: Math.floor(t / 520) % 3, scarecrow: f2, beehive: f2, mushroomring: Math.floor(t / 600) % 4 }[d.kind] ?? (d.kind === 'counter' ? (d.x + d.y) % 2 : 0);
@@ -271,7 +271,7 @@ export class WorldView {
     drawGround(g, mobs, G.zones, t); { const sn = (G.snapNow ?? 0) + (performance.now() - (G.snapAt ?? 0)); drawHazards(g, G.haz, sn, t); drawScriptFx(g, G.pz, sn, t); }
     for (const mb of mobs) list.push({ y: mb.ry * TS + 6, fn: () => this.drawMob(g, mb, t) });
     for (const p of G.players.values()) { const self = p.id === G.id, X = (self ? G.pos.x : (p.rx ?? p.x)) * TS, Y = (self ? G.pos.y : (p.ry ?? p.y)) * TS; list.push({ y: Y + 8, fn: () => this.drawPlayer(g, p, self, X, Y, t) }); }
-    list.sort((a, b) => a.y - b.y); for (const it of list) it.fn(); this.drawTags();
+    list.sort((a, b) => a.y - b.y); for (const it of list) it.fn(); this.drawTags(); endTags();
     drawWork(g, t); drawAir(g);
     for (const [id, b] of G.bubbles) { if (b.until < Date.now()) { G.bubbles.delete(id); continue; } const p = G.players.get(id); if (!p) continue; const self = id === G.id; drawTag(g, b.text.length > 30 ? b.text.slice(0, 29) + '.' : b.text, (self ? G.pos.x : p.rx ?? p.x) * TS, (self ? G.pos.y : p.ry ?? p.y) * TS - 54 - 28 - (p.tt ? 12 : 0), '#ffffff', { bg: '#101830', border: '#3a4a7a' }); }
     const nav = navTarget();

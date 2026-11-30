@@ -131,8 +131,17 @@ export function drawText(g, text, x, y, color = '#fff', { scale = 1, outline = '
   put(0, 0, color);
 }
 // Label with a solid plate (used for names above heads)
+// While a world frame is being drawn every tag remembers where it went, so a tag that would land on another one (a person standing next to a player, a name
+// above a title) is nudged upward instead of being painted over it. Outside of a world frame (menus, effects) tags are drawn exactly where asked.
+let tagRects = null;
+export const beginTags = () => { tagRects = []; };
+export const endTags = () => { tagRects = null; };
 export function drawTag(g, text, x, yBottom, color = '#fff', { scale = 1, bg = '#1a1424', border = '#4a3a5a', align = 'center', padX = 2, padY = 2 } = {}) {
-  const w = textWidth(text, scale) + 2 * padX * C, h = 5 * scale * C + 2 * padY * C, X = q(align === 'center' ? x - w / 2 : x), Y = q(yBottom - h);
+  const w = textWidth(text, scale) + 2 * padX * C, h = 5 * scale * C + 2 * padY * C, X = q(align === 'center' ? x - w / 2 : x); let Y = q(yBottom - h);
+  if (tagRects) {
+    for (let n = 0; n < 8; n++) { const hit = tagRects.find((r) => X - C < r.x + r.w && X + w + C > r.x && Y - C < r.y + r.h && Y + h + C > r.y); if (!hit) break; Y = hit.y - h - 2 * C; }
+    tagRects.push({ x: X - C, y: Y - C, w: w + 2 * C, h: h + 2 * C });
+  }
   if (border) { g.fillStyle = border; g.fillRect(X - C, Y - C, w + 2 * C, h + 2 * C); } g.fillStyle = bg; g.fillRect(X, Y, w, h);
   drawText(g, text, X + padX * C, Y + padY * C, color, { scale, outline: null });
 }

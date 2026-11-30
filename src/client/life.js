@@ -22,9 +22,10 @@ const signIcon = (p, v) => {                                                    
 export const LIFE_PROPS = {
   doormat: () => sprite(20, 9, (p) => { p.r(1, 1, 18, 7, '#5a2e28'); p.r(2, 2, 16, 5, '#8c4a3a'); p.r(3, 3, 14, 3, '#d8b050'); p.r(4, 4, 12, 1, '#8c4a3a'); for (let x = 1; x < 19; x += 2) { p.p(x, 0, '#c89a50'); p.p(x, 8, '#c89a50'); } }, { outline: null }),
   walllamp: (a = 0) => sprite(10, 19, (p) => { p.r(0, 3, 5, 2, IRONB[3]); p.r(4, 2, 2, 5, IRONB[3]); p.r(3, 6, 4, 1, IRONB[2]); p.ell(5, 11, 3.4, 4, '#3a3a44'); p.ell(5, 11, 2.6, 3.2, a ? '#ffb84a' : '#ffa030'); p.ell(4.5, 10.5, 1.2, 1.8, '#fff2b0'); p.r(3, 15, 4, 1, IRONB[2]); }),
-  shopsign: (v = 0) => sprite(24, 26, (p) => {
-    p.r(0, 2, 24, 2, IRONB[3]); p.r(0, 4, 24, 1, IRONB[1]); p.line(5, 4, 5, 8, '#3a3a44'); p.line(18, 4, 18, 8, '#3a3a44');
-    p.r(2, 8, 20, 16, WOOD[1]); p.r(3, 9, 18, 14, WOOD[2]); p.r(3, 9, 18, 1, WOOD[4]); p.r(2, 8, 1, 16, WOOD[3]); p.r(3, 22, 18, 1, WOOD[0]); signIcon(p, v);
+  shopsign: (v = 0) => sprite(16, 15, (p, g) => {                                                              // a small board on a bracket: one tile wide and lower than the wall band, so it never touches the lamps or the roof edge
+    p.r(1, 0, 14, 1, IRONB[3]); p.line(3, 1, 3, 2, '#3a3a44'); p.line(12, 1, 12, 2, '#3a3a44');
+    p.r(1, 2, 14, 13, WOOD[1]); p.r(2, 3, 12, 11, WOOD[2]); p.r(2, 3, 12, 1, WOOD[4]); p.r(1, 2, 1, 13, WOOD[3]);
+    g.translate(-3, -3); signIcon(p, v); g.translate(3, 3);
   }),
   windowbox: () => sprite(20, 9, (p) => { p.r(0, 3, 20, 5, WOOD[2]); p.r(0, 3, 20, 1, WOOD[4]); p.r(0, 7, 20, 1, WOOD[0]); for (let i = 0; i < 6; i++) { const x = 1 + i * 3, c = i % 3 === 0 ? '#e0344a' : i % 3 === 1 ? '#ffe36b' : '#f0a0d0'; p.r(x, 1, 2, 2, c); p.p(x, 0, c); p.p(x + 1, 2, '#3a8a40'); } for (let x = 0; x < 20; x += 2) p.p(x, 2, '#3a8a40'); }),
   planter: (a = 0) => sprite(14, 17, (p) => { p.r(3, 9, 8, 7, TERRA[2]); p.r(3, 9, 8, 1, TERRA[4]); p.r(2, 8, 10, 2, TERRA[3]); p.r(4, 15, 6, 1, TERRA[0]); p.r(3, 9, 1, 6, TERRA[3]); p.r(10, 9, 1, 6, TERRA[1]); for (const [x, y, c] of [[4, 4, '#e0344a'], [7, 2, '#ffe36b'], [10, 5, '#f0a0d0'], [6, 6, '#ffffff']]) { p.line(x, y + 2, x, 8, '#3a8a40'); ball(p, x, y, 1.8, 1.8, ramp(c)); } }),

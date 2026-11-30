@@ -70,18 +70,19 @@ export class LifeView {
   drawFolkOne(g, f, p, t, now) {
     const X = q(p.x * TS), hop = p.mood === 'cheer' ? Math.abs(Math.sin(t / 240 + f.seed)) * 6 : 0, Y = q(p.y * TS + 8), moving = p.moving, fr = moving ? Math.floor(t / (p.mood === 'afraid' ? 90 : 160)) % 4 : 0;
     let dir = p.dir; const dd = dist(G.pos.x, G.pos.y, p.x, p.y); if (!moving && dd < 4 && p.mood !== 'sing') dir = Math.abs(G.pos.x - p.x) > Math.abs(G.pos.y - p.y) ? (G.pos.x > p.x ? 'r' : 'l') : G.pos.y > p.y ? 'd' : 'u';       // turns to look at you
-    const spr = personSprite(f.cls, dir, fr, f.seed, f.color, { noGear: true, small: f.small }); this.personAt(g, spr, X, Y, hop);
+    const spr = personSprite(f.cls, dir, fr, f.seed, f.color, { noGear: true, small: f.small }); if (p.mood === 'camp') blit(g, prop('crates', 0), X + 30, Y); this.personAt(g, spr, X, Y, hop);
     const top = Y - spr.height * C - 4 - hop;
     // only the person you are closest to is labelled (and may speak); the rest just go about their day. Markers: an elder who may have work for you, a peddler with wares.
     if (dd < 3.8) this.view.poiTag(dd, () => {
-      drawTag(g, f.name, X, top - (f.special ? 12 : 0), f.special ? '#ffe9a8' : '#dcd6e8'); if (f.special) drawTag(g, f.title.toUpperCase(), X, top, '#9ad0ff', { bg: '#14222e', border: '#2a4a64' });
-      const slot = Math.floor(now / 15000 + f.seed * 0.37); if ((now % 15000) < 3400 && p.mood !== 'afraid' && !p.moving) drawTag(g, sayFor(f, slot), X, top - 24 - (f.special ? 12 : 0), '#fff', { bg: '#241a34', border: '#6a4a8a' });
+      if (f.special) drawTag(g, f.title.toUpperCase(), X, top, '#9ad0ff', { bg: '#14222e', border: '#2a4a64' });
+      drawTag(g, f.name, X, top, f.special ? '#ffe9a8' : '#dcd6e8');                                              // tags stack themselves upward (drawTag), name above title, speech above both
+      const slot = Math.floor(now / 15000 + f.seed * 0.37); if ((now % 15000) < 3400 && p.mood !== 'afraid' && !p.moving) drawTag(g, sayFor(f, slot), X, top, '#fff', { bg: '#241a34', border: '#6a4a8a' });
     });
     else if (f.kind === 'elder') drawText(g, '!', X - 3, top - 6 - (Math.floor(t / 400) % 2) * C, '#ffd84a', { scale: 2 });
     else if (f.kind === 'peddler') blit(g, uiIcon('coin'), X, top - 4 - (Math.floor(t / 400) % 2) * C);
     if (p.mood === 'afraid') drawText(g, '!', X - 3, top - 10, '#ff4a3a', { scale: 2 });
     if (p.mood === 'sing' && dd < 14) for (let i = 0; i < 2; i++) { const k = ((t / 1600 + i / 2) % 1); cellAt(g, X + 8 + Math.sin(k * 6 + i) * 4, top + 6 - k * 22, k < 0.8 ? '#ffe9a8' : '#a08a60'); }
-    if (p.mood === 'camp') blit(g, prop('crates', 0), X + 22, Y);
+    
   }
   collect(list, g, t, m, view) {
     const now = srvTime(), ctx = eventCtx(), px = G.pos.x, py = G.pos.y; this.view = view;

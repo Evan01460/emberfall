@@ -1353,7 +1353,7 @@ function dressBuildings(m) {
   }
   // windows along the front walls, some with a flower box
   for (let y = 2; y < m.h - 1; y++) for (let x = 2; x < W - 2; x++) {
-    if (!facade(x, y) || !free(x, y) || doors.some(([dx, dy]) => dy === y && Math.abs(dx - x) < 3)) continue; if (hh(x, y, sd + 6) > 0.3) continue;
+    if (!facade(x, y) || !free(x, y) || doors.some(([dx, dy]) => dy === y && Math.abs(dx - x) < 5)) continue; if (hh(x, y, sd + 6) > 0.3) continue;
     if (wins.some(([wx, wy]) => wy === y && Math.abs(wx - x) < 4)) continue; wins.push([x, y]); put(hh(x, y, sd + 7) < 0.5 ? 'windowbox' : 'window', x, y);
   }
 }

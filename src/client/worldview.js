@@ -20,8 +20,7 @@ import { stoneSprite, groundTile, wallSprite, doorSprite, treeSprite, rockSprite
 import { uiIcon } from './icons.js';
 import { LifeView, srvTime } from './lifeview.js';
 import { lifeProp } from './life.js';
-import { folkNow } from '../living.js';
-import { eventCtx } from './lifeview.js';
+import { eventCtx, folkFrame } from './lifeview.js';
 import { navTarget } from './worldmap.js';
 import { drawHazards } from './hazards.js';
 import { drawScriptFx } from './scriptfx.js';
@@ -81,9 +80,14 @@ export class WorldView {
     canvas.style.cursor = 'crosshair';
   }
   resize() {
-    this.dpr = window.devicePixelRatio || 1;
-    this.cv.width = Math.round(this.cv.clientWidth * this.dpr); this.cv.height = Math.round(this.cv.clientHeight * this.dpr);
-    this.Z = Math.max(1, Math.floor(Math.min(this.cv.width / (TS * 20), this.cv.height / (TS * 11.5))));   // INTEGER pixel scale
+    const dpr = window.devicePixelRatio || 1, cw = this.cv.clientWidth, ch = this.cv.clientHeight;
+    const Z = Math.max(1, Math.floor(Math.min(cw * dpr / (TS * 20), ch * dpr / (TS * 11.5))));                // INTEGER pixel scale
+    // Drawn 4 or more device pixels per world pixel (a retina screen), the world is drawn at HALF that and the browser scales it up (the canvas is pixelated): exactly the same picture
+    // on screen, a quarter of the pixels to fill, blend and push to the screen every frame.
+    let full = false; try { full = localStorage.getItem('emberfall-fullres') === '1'; } catch { /* storage blocked */ }          // (a way back to drawing every device pixel, if anyone ever wants it)
+    const k = Z >= 4 && Z % 2 === 0 && !full ? 2 : 1;
+    this.dpr = dpr / k; this.cv.width = Math.round(cw * this.dpr); this.cv.height = Math.round(ch * this.dpr);
+    this.Z = Z / k;
     this.zoom = this.Z / this.dpr;
   }
   get vw() { return this.cv.width / this.Z; }
@@ -161,7 +165,7 @@ export class WorldView {
     for (const p of this.map.points) { if (p.kind === 'lamp') continue; if ((p.hidden || p.secret) && !G.vis.has(p.id)) continue; out.push({ id: p.id, x: p.x, y: p.y, name: p.name ?? NODE_TYPES[p.node]?.name ?? p.kind, p }); }
     for (const c of G.cust.values()) out.push({ id: c.id, x: c.x, y: c.y, name: `${c.n} (customer)`, cust: true });
     for (const d of this.map.decor) { const nm = SEARCHABLE[d.kind]; if (!nm) continue; const cx = d.x + (d.w ?? 1) / 2, cy = d.y + (d.h ?? 1) / 2; if (Math.abs(cx - G.pos.x) > 3 || Math.abs(cy - G.pos.y) > 3) continue; out.push({ id: `dec:${d.x},${d.y}`, x: cx, y: cy, name: nm }); }
-    for (const { f, p } of folkNow(this.map.id, srvTime(), eventCtx())) { if (p.hidden) continue; if (Math.abs(p.x - G.pos.x) > 4 || Math.abs(p.y - G.pos.y) > 4) continue; out.push({ id: f.id, x: p.x, y: p.y, name: f.special ? `${f.name} (${f.title})` : `${f.name} (talk)` }); }
+    for (const { f, p } of folkFrame(this.map.id, srvTime(), eventCtx())) { if (p.hidden) continue; if (Math.abs(p.x - G.pos.x) > 4 || Math.abs(p.y - G.pos.y) > 4) continue; out.push({ id: f.id, x: p.x, y: p.y, name: f.special ? `${f.name} (${f.title})` : `${f.name} (talk)` }); }
     for (const a of G.actors ?? []) { if (Math.abs(a.x - G.pos.x) > 4 || Math.abs(a.y - G.pos.y) > 4) continue; out.push({ id: `ev:${a.id}`, x: a.x, y: a.y, name: a.k === 'lantern' ? (a.lit ? 'Lit lantern' : 'Festival lantern (light it)') : a.k === 'child' ? 'Lost child (take their hand)' : `${a.n} (talk)` }); }
     return out;
   }
@@ -193,7 +197,7 @@ export class WorldView {
     const k = 1 - Math.exp(-dt * 14);
     for (const e of [...G.players.values(), ...G.mobs.values()]) { if (e.rx === undefined) { e.rx = e.x; e.ry = e.y; } const ox = e.rx, oy = e.ry; e.rx += (e.x - e.rx) * k; e.ry += (e.y - e.ry) * k; e.vx = e.rx - ox; e.vy = e.ry - oy; if (Math.abs(e.vx) > 0.002) e.face = e.vx > 0 ? 1 : -1; }
     const tx = G.pos.x * TS - this.vw / 2, ty = G.pos.y * TS - this.vh / 2, ck = 1 - Math.exp(-dt * 9); this.cam.x += (tx - this.cam.x) * ck; this.cam.y += (ty - this.cam.y) * ck; this.clampCam();
-    this.prompt = blocked ? null : this.nearest(); this.onPrompt(this.prompt);
+    if (now - (this._promptAt ?? 0) > 66 || blocked) { this._promptAt = now; this.prompt = blocked ? null : this.nearest(); this.onPrompt(this.prompt); }
     if (this.flash > 0) this.flash -= dt; if (this.shake > 0) this.shake -= dt; if (this.hurtFlash > 0) this.hurtFlash -= dt;
   }
 
@@ -226,13 +230,14 @@ export class WorldView {
       const foot = (ty + 1) * TS, cxp = tx * TS + TS / 2;
       if (tt === T.WALL) { const capped = tAt(tx, ty - 1) !== T.WALL; list.push({ y: foot, fn: () => g.drawImage(wallSprite(th, capped, v & 1), tx * TS, foot - 40, TS, 40) }); }
       else if (tt === T.DOOR) { const open = this.doorOpenAmount(tx, ty); list.push({ y: ty * TS + 1, fn: () => g.drawImage(doorSprite(th, open), tx * TS, foot - 40, TS, 40) }); }
-      else if (tt === T.TREE) { const hv = hash2(tx, ty, 17), tv = Math.floor(hv * 9), jx = Math.round((hash2(tx, ty, 18) - 0.5) * 8), jy = Math.round((hash2(tx, ty, 19) - 0.5) * 4), flip = hash2(tx, ty, 20) < 0.5; list.push({ y: foot - 2 + jy, fn: () => { blit(g, shadowSprite(26), cxp + 3 + jx, foot + 1 + jy); const spr = treeSprite(th, tv, f2 && (tx + ty) % 2 ? 1 : 0), ppx = G.pos.x * TS, ppy = G.pos.y * TS, cover = foot + jy + 2 > ppy && Math.abs(cxp + jx - ppx) < 22 && ppy > foot + jy - 66; if (cover) g.globalAlpha = 0.5; blit(g, flip ? flipped(spr) : spr, cxp + jx, foot + 2 + jy); g.globalAlpha = 1; } }); }
+      else if (tt === T.TREE) { const hv = hash2(tx, ty, 17), tv = Math.floor(hv * 9), jx = Math.round((hash2(tx, ty, 18) - 0.5) * 8), jy = Math.round((hash2(tx, ty, 19) - 0.5) * 4), fl = hash2(tx, ty, 20) < 0.5; list.push({ y: foot - 2 + jy, fn: () => { blit(g, shadowSprite(26), cxp + 3 + jx, foot + 1 + jy); const spr = treeSprite(th, tv, f2 && (tx + ty) % 2 ? 1 : 0), ppx = G.pos.x * TS, ppy = G.pos.y * TS, cover = foot + jy + 2 > ppy && Math.abs(cxp + jx - ppx) < 22 && ppy > foot + jy - 66; if (cover) g.globalAlpha = 0.5; blit(g, fl ? flip(spr) : spr, cxp + jx, foot + 2 + jy); g.globalAlpha = 1; } }); }
       else if (tt === T.ROCK) { if (!this.mountains) list.push({ y: foot - 2, fn: () => blit(g, rockSprite(th, (tx + ty * 3) % 4), cxp, foot) }); }
       else if (tt === T.CRYSTAL) list.push({ y: foot - 2, fn: () => blit(g, crystalSprite((Math.floor(t / 500) + tx + ty) % 2), cxp, foot) });
       else if (tt === T.SHELF) list.push({ y: foot, fn: () => blit(g, shelfSprite((tx + ty) % 3), cxp, foot) });
       else if (tt === T.CHASM) { g.fillStyle = 'rgba(120,60,200,.10)'; g.fillRect(tx * TS, ty * TS, TS, TS); }
     }
-    if (this.mountains) this.mountains.draw(g, camX, camY, this.vw, this.vh, TS);        // the mountain relief goes over the ground, under the objects
+    if (this.mountains) this.mountains.draw(g, camX, camY, this.vw, this.vh, TS);
+    if (this.dt < 0.02 && !this.ground.warm(camX, camY, this.vw, this.vh, TS) && this.mountains) this.mountains.warm(camX, camY, this.vw, this.vh, TS);   // one chunk of look-ahead per frame, only while frames are cheap        // the mountain relief goes over the ground, under the objects
     // portals: dithered pulse + chevrons
     for (const p of m.portals) { const px = p.x * TS, py = p.y * TS, pw = p.w * TS, ph = p.h * TS, pulse = Math.floor(t / 300) % 2; prect(g, px, py, pw, ph, th === 'hollow' ? 'rgba(190,140,255,.45)' : 'rgba(255,220,130,.40)', pulse); for (let i = 0; i < Math.max(p.w, p.h); i++) { const o = Math.floor(t / 160 + i) % 4 * C; if (p.w > p.h) { cellAt(g, px + i * TS + 14, py + 8 + o, '#ffffff'); cellAt(g, px + i * TS + 18, py + 8 + o, '#ffffff'); } else { cellAt(g, px + 8 + o, py + i * TS + 14, '#ffffff'); cellAt(g, px + 8 + o, py + i * TS + 18, '#ffffff'); } } }
     // decor

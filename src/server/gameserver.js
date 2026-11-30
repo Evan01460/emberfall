@@ -30,11 +30,12 @@ import { livingMethods } from './living.js';
 import { eventMethods } from './events.js';
 
 export const DAY_MS = 60000;
-const SNAP_MS = 100, ME_MS = 120;
+const SNAP_MS = 100, ME_MS = 120, SNAP_REACH_X = 34, SNAP_REACH_Y = 22;   // the screen shows ~20 x 12 tiles; creatures are sent from well beyond that so nothing pops in
 const AGGRO = 5.2, CHASE_SPEED = 2.9, WANDER_SPEED = 1.0, LEASH = 14, CONTACT = 0.95;
 const ROUND_MS = 60000, TICKET_MS = 120000;
-const POINTS = {};
-for (const id of MAP_IDS) { POINTS[id] = new Map(getMap(id).points.map((p) => [p.id, p])); }
+// id -> point lookup per map, built the first time a map is used (generating all 341 maps just to fill a table cost ~26 s of start-up)
+const MAP_SET = new Set(MAP_IDS), POINT_CACHE = {};
+const POINTS = new Proxy({}, { get: (_, id) => (typeof id === 'string' && MAP_SET.has(id) ? (POINT_CACHE[id] ??= new Map(getMap(id).points.map((p) => [p.id, p]))) : undefined), has: (_, id) => MAP_SET.has(id) });
 
 const trimName = (s) => String(s ?? '').replace(/[^\w \-'.]/g, '').trim().slice(0, 16);
 
@@ -45,7 +46,7 @@ export class GameServer {
     this.players = new Map();         // id → player record (online or offline)
     this.byName = new Map();
     this.sessions = new Map();        // playerId → session (online only)
-    this.mobs = []; this.nodeCd = {}; this.mapIds = MAP_IDS; this.parties = new Map(); this.trades = new Map(); this.invites = new Map();
+    this.mobs = []; this.woken = new Set(); this.nodeCd = {}; this.mapIds = MAP_IDS; this.mapSet = MAP_SET; this.parties = new Map(); this.trades = new Map(); this.invites = new Map();
     this.nextId = state?.nextId ?? 1; this.orders = state?.orders ?? []; this.nextOrder = state?.nextOrder ?? 1;
     this.markets = { main: null, hollow: null };
     if (state) {
@@ -59,7 +60,7 @@ export class GameServer {
     this.initCombat();
     this.refillBotOrders();
     this.spawnCustomers();
-    this.spawnMobs();
+    this.wakeMap('town');
     this.lastTick = now(); this.lastSnap = 0; this.lastMe = 0; this.lastDay = now(); this.lastDread = now();
   }
 
@@ -91,6 +92,7 @@ export class GameServer {
     if (!(P.map in POINTS)) { P.map = 'town'; P.x = TOWN_HOME.x; P.y = TOWN_HOME.y; } else if (blockedAt(mp, P.x, P.y)) { P.x = mp.spawn.x; P.y = mp.spawn.y; }   // saved spot is now inside a tree (the map was redrawn): start at the map's arrival point
     else if (RAID_ARENA_IDS.includes(P.map)) { const R0 = Object.values(RAIDS).find((r) => r.wings.some((w) => w.id === P.map)), ex = getMap(R0.entry.map).raidExit ?? getMap(R0.entry.map).spawn; P.map = R0.entry.map; P.x = ex.x; P.y = ex.y; }
     const S = { conn, P, id: P.id, map: P.map, x: P.x, y: P.y, dir: 'd', moving: false, lastMoveAt: this.now(), immuneUntil: this.now() + 4000, gather: null, ticket: null, haggle: null, market: null, dirtyMe: true, visSig: '', lastChat: 0, msgCount: 0, msgWindow: 0, partyId: null, tradeId: null, listening: new Set() };
+    { let mapId = S.map; Object.defineProperty(S, 'map', { get: () => mapId, set: (v) => { mapId = v; this.wakeMap(v); }, enumerable: true, configurable: true }); this.wakeMap(mapId); }   // whatever puts a player into a region (a portal, a waystone, a test) wakes its creatures
     this.initPlayerCombat(S);
     conn.session = S;
     this.sessions.set(P.id, S);
@@ -117,7 +119,7 @@ export class GameServer {
   handle(conn, msg) {
     const S = conn.session;
     if (!S || !msg || typeof msg.t !== 'string') return;
-    const nw = this.now();
+    const nw = this.now(); this.wakeMap(S.map);
     if (nw - S.msgWindow > 1000) { S.msgWindow = nw; S.msgCount = 0; }
     if (++S.msgCount > 80) return;                       // flood control
     const h = this['on_' + msg.t.replace(/\./g, '_')];
@@ -764,6 +766,7 @@ export class GameServer {
   tick() {
     const nw = this.now(), dt = clamp((nw - this.lastTick) / 1000, 0, 0.5); this.lastTick = nw;
     if (nw - this.lastDay >= this.dayMs) { this.lastDay += this.dayMs; if (nw - this.lastDay > this.dayMs) this.lastDay = nw; this.marketDay(); }
+    for (const S of this.sessions.values()) this.wakeMap(S.map);
     this.tickCombat(dt, nw); this.tickLive(nw); this.tickLiving(nw); this.tickEvents(nw);
     for (const S of this.sessions.values()) { this.tickGather(S); if (S.ticket && nw > S.ticket.expires) { this.cancelTicket(S, false); this.toast(S, 'The batch went cold and was lost.', 'bad'); } if (S.gather && nw - S.lastHurt < 400) { S.gather = null; S.conn.send({ t: 'gather.cancel' }); } }
     for (const [k, v] of this.invites) if (nw - v.at > 60000) this.invites.delete(k);
@@ -771,20 +774,40 @@ export class GameServer {
     if (nw - this.lastMe >= ME_MS) { this.lastMe = nw; for (const S of this.sessions.values()) if (S.dirtyMe) { S.dirtyMe = false; this.recalc(S); S.conn.send({ t: 'me', me: this.meView(S) }); } }
   }
 
+  // the dynamic part of a creature's snapshot entry (see broadcastSnaps)
+  mobDyn(m, nw) {
+    return { id: m.id, bo: m.boss ? 1 : 0, x: +m.x.toFixed(2), y: +m.y.toFixed(2), h: Math.round(m.hp), sn: m.stunUntil > nw ? 1 : 0, vu: m.vulnUntil > nw ? 1 : 0, ch: m.target ? 1 : 0, fl: nw - m.flash < 120 ? 1 : 0, en: m.enraged ? 1 : 0,
+      w: m.wind ? { k: m.wind.mv.kind, p: Math.min(1, (nw - m.wind.t0) / m.wind.dur), a: +m.wind.a.toFixed(2), tx: +m.wind.tx.toFixed(2), ty: +m.wind.ty.toFixed(2), r: m.wind.mv.radius ?? 0, rg: m.wind.mv.range ?? 0, ar: m.wind.mv.arc ?? 0, at: m.wind.mv.at ?? '', ds: m.wind.mv.dist ?? 0 } : null };
+  }
+  warmMap(id) { getMap(id); this.nodeIdsOf(id); }   // build a region ahead of the first visitor
+  nodeIdsOf(mapId) { return (this.nodeIds ??= {})[mapId] ??= getMap(mapId).points.filter((p) => p.kind === 'node').map((p) => p.id); }
+
   broadcastSnaps() {
     const groups = {}, nw = this.now();
     for (const S of this.sessions.values()) (groups[S.map] ??= []).push(S);
     for (const [mapId, list] of Object.entries(groups)) {
       const players = list.map((S) => ({ id: S.id, n: S.P.name, c: S.P.classId, as: S.P.asc?.path ?? null, tt: S.P.title ?? null, l: S.P.level, x: +S.x.toFixed(2), y: +S.y.toFixed(2), d: S.dir, mv: S.moving ? 1 : 0, a: +S.aim.toFixed(2), lk: S.look ?? '', h: Math.round(S.hp), mh: S.rt.maxHp, mp: Math.round(S.mp), mm: S.rt.maxMp, dd: S.dead ? 1 : 0, gd: nw < S.guardUntil ? 1 : 0, sl: nw < S.stealthUntil ? 1 : 0, sn: nw < S.stunUntil ? 1 : 0, dl: S.duel ? 1 : 0, pv: S.pvp ? 1 : 0, sh: S.shield > 0 && nw < S.shieldUntil ? 1 : 0, g: S.gather ? 1 : 0, pt: S.partyId, gl: S.P.guild ?? null }));
-      const mobs = this.mobs.filter((m) => m.map === mapId && !m.deadUntil).map((m) => ({ id: m.id, k: m.key, l: m.level, x: +m.x.toFixed(2), y: +m.y.toFixed(2), h: Math.round(m.hp), mh: m.maxHp, nm: m.name, bo: m.boss ? 1 : 0, rd: m.radius, sn: m.stunUntil > nw ? 1 : 0, vu: m.vulnUntil > nw ? 1 : 0, ch: m.target ? 1 : 0, fl: nw - m.flash < 120 ? 1 : 0, en: m.enraged ? 1 : 0,
-        w: m.wind ? { k: m.wind.mv.kind, p: Math.min(1, (nw - m.wind.t0) / m.wind.dur), a: +m.wind.a.toFixed(2), tx: +m.wind.tx.toFixed(2), ty: +m.wind.ty.toFixed(2), r: m.wind.mv.radius ?? 0, rg: m.wind.mv.range ?? 0, ar: m.wind.mv.arc ?? 0, at: m.wind.mv.at ?? '', ds: m.wind.mv.dist ?? 0 } : null }));
+      const live = this.mobs.filter((m) => m.map === mapId && !m.deadUntil);
       const projs = this.projs.filter((p) => p.map === mapId).map((p) => ({ id: p.id, x: +p.x.toFixed(2), y: +p.y.toFixed(2), vx: +p.vx.toFixed(2), vy: +p.vy.toFixed(2), r: p.r, o: p.owner.k, ty: p.type, c: p.col ?? null, vi: p.vi ?? null, f: p.face ?? null }));
       const zones = this.zones.filter((z) => z.map === mapId).map((z) => ({ id: z.id, x: z.x, y: z.y, r: z.r, k: z.k }));
       const cust = mapId === 'town' ? this.customers.map((c) => ({ id: c.id, n: c.name, x: c.x, y: c.y, it: c.itemId })) : [];
-      const cds = []; for (const p of getMap(mapId).points) if (p.kind === 'node' && (this.nodeCd[p.id] ?? 0) > nw) cds.push(p.id);
+      const cds = []; for (const id of this.nodeIdsOf(mapId)) if ((this.nodeCd[id] ?? 0) > nw) cds.push(id);
       const ev = this.fx[mapId] ? this.fx[mapId].splice(0) : [];
-      const snap = { t: 'snap', now: nw, players, mobs, projs, zones, cust, cds, ev, ac: this.actorsView(mapId), evs: this.eventsView(mapId), hz: this.hazardsView(mapId), pz: this.pzView(mapId) };
-      for (const S of list) S.conn.send(snap);
+      const base = { t: 'snap', now: nw, players, projs, zones, cust, cds, ev, ac: this.actorsView(mapId), evs: this.eventsView(mapId), hz: this.hazardsView(mapId), pz: this.pzView(mapId) };
+      const dyn = new Map(); for (const m of live) dyn.set(m, this.mobDyn(m, nw));
+      for (const S of list) {
+        // Each player is told about the creatures near them (and every boss), not the whole region, and the things about a creature that never change (its kind, level, name,
+        // size) only when it first comes into view and now and then after that. A busy region used to cost every player ~25 KB of this ten times a second.
+        const known = (S.knownMobs ??= new Map()), seen = new Set(), mobs = [];
+        for (const m of live) {
+          if (!m.boss && (Math.abs(m.x - S.x) > SNAP_REACH_X || Math.abs(m.y - S.y) > SNAP_REACH_Y)) continue;
+          seen.add(m.id); const last = known.get(m.id), full = last === undefined || nw - last > 5000; if (full) known.set(m.id, nw);
+          mobs.push(full ? { ...dyn.get(m), k: m.key, l: m.level, nm: m.name, bo: m.boss ? 1 : 0, rd: m.radius, mh: m.maxHp } : dyn.get(m));
+        }
+        for (const id of known.keys()) if (!seen.has(id)) known.delete(id);
+        const snap = { ...base, mobs }, raw = JSON.stringify(snap);
+        if (S.conn.raw) S.conn.raw(raw); else S.conn.send(snap);
+      }
     }
     for (const k of Object.keys(this.fx)) if (!groups[k]) this.fx[k].length = 0;
   }

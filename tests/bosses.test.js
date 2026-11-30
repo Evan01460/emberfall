@@ -8,7 +8,7 @@ import { ZONES, ENEMIES } from '../src/data.js';
 function setup(zoneId = 'greenmeadow', lvl = 30) {
   const clock = { t: 1_000_000 }, srv = new GameServer({ seed: 9, now: () => clock.t }), conn = { msgs: [], send(m) { this.msgs.push(m); }, session: null };
   assert.ok(srv.join(conn, { name: 'Dodger', create: { classId: 'warrior' } }).ok); const S = conn.session; S.P.level = lvl; srv.recalc(S);
-  const m = getMap(zoneId), boss = srv.mobs.find((x) => x.map === zoneId && x.boss); assert.ok(boss, 'zone has a boss');
+  const m = getMap(zoneId), boss = (srv.wakeMap(zoneId), srv.mobs).find((x) => x.map === zoneId && x.boss); assert.ok(boss, 'zone has a boss');
   srv.travel(S, zoneId, boss.x - 5, boss.y); S.hp = S.rt.maxHp; S.immuneUntil = 0; S.iframeUntil = 0;
   const advance = (ms) => { for (let i = 0; i < ms; i += 50) { clock.t += 50; srv.tick(); S.hp = Math.max(S.hp, 1); } };
   return { srv, S, boss, conn, clock, advance, m };
@@ -58,8 +58,8 @@ test('every lair boss has a signature mechanic of its own, and the new mechanics
   for (const k of bosses) assert.ok(MECH[EN[k].mech], `${k}: unknown mechanic ${EN[k].mech}`);
   const clock = { t: 1_000_000 }, srv = new GS({ seed: 3, now: () => clock.t }), conn = { msgs: [], send() {}, session: null }; srv.join(conn, { name: 'Tester', create: { classId: 'warrior' } }); const S = conn.session;
   const zid = Object.keys(ZN).find((id) => ZN[id].boss && EN[ZN[id].boss].mech === 'brood' && !ZN[id].dungeon), z = ZN[zid]; srv.travel(S, zid, getMapSpawn(zid).x, getMapSpawn(zid).y); S.immuneUntil = 1e12;
-  function getMapSpawn(id) { return srv.mobs.find((m) => m.map === id && m.boss) ?? { x: 30, y: 30 }; }
-  srv.tick(); const boss = srv.mobs.find((m) => m.map === zid && m.boss); assert.ok(boss, 'the lair boss exists'); S.x = boss.x + 3; S.y = boss.y; boss.target = S.id;
+  function getMapSpawn(id) { return (srv.wakeMap(id), srv.mobs).find((m) => m.map === id && m.boss) ?? { x: 30, y: 30 }; }
+  srv.wakeMap(zid); srv.tick(); const boss = srv.mobs.find((m) => m.map === zid && m.boss); assert.ok(boss, 'the lair boss exists'); S.x = boss.x + 3; S.y = boss.y; boss.target = S.id;
   const plan = planFor(boss.key, boss.level); boss.bs = plan; assert.equal(plan.pats[0], 'brood');
   const before = srv.mobs.length; srv.castPattern(boss, plan, 'brood', clock.t); assert.ok(srv.mobs.length >= before, 'brood spawns (or telegraphs) without error');
   srv.castPattern(boss, plan, 'charge', clock.t); srv.castPattern(boss, plan, 'molten', clock.t); assert.ok(srv.haz.length >= 2, 'hazards were laid');

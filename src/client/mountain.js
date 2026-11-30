@@ -94,6 +94,11 @@ export class MountainLayer {
     }
     g.putImageData(img, 0, 0); this.chunks.set(key, c); return c;
   }
+  warm(camX, camY, vw, vh, TS) {
+    const mm = this.m, span = CH * TS, cx0 = Math.max(0, Math.floor(camX / span) - 1), cy0 = Math.max(0, Math.floor(camY / span) - 1), cx1 = Math.min(Math.ceil(mm.w / CH) - 1, Math.floor((camX + vw) / span) + 1), cy1 = Math.min(Math.ceil(mm.h / CH) - 1, Math.floor((camY + vh + 3 * TS) / span) + 1);
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) if (!this.chunks.has(cx * 4096 + cy)) { this.chunk(cx, cy); return true; }
+    return false;
+  }
   draw(g, camX, camY, vw, vh, TS) {
     const m = this.m, span = CH * TS, cx0 = Math.max(0, Math.floor(camX / span)), cy0 = Math.max(0, Math.floor(camY / span)), cx1 = Math.min(Math.ceil(m.w / CH) - 1, Math.floor((camX + vw) / span)), cy1 = Math.min(Math.ceil(m.h / CH) - 1, Math.floor((camY + vh + 3 * TS) / span));
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) { const c = this.chunk(cx, cy); if (c) g.drawImage(c, cx * span, cy * span, c.width * (TS / TILE), c.height * (TS / TILE)); }

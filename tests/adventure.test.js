@@ -26,7 +26,7 @@ test('adventure goals: every overland region has sensible goals and rewards that
 test('adventures: kills, gathering, discoveries and the dungeon complete goals, pay out, and mastering a region pays more', () => {
   const { srv, S, conn, advance } = world(); const region = 'greenmeadow', A = adventureGoals(region), m = getMap(region); S.P.level = 6; srv.recalc(S);
   srv.travel(S, region, m.spawn.x, m.spawn.y); const g0 = S.P.gilt;
-  const boss = srv.mobs.find((x) => x.map === region && x.boss), elite = srv.mobs.find((x) => x.map === region && x.elite), grunt = srv.mobs.find((x) => x.map === region && !x.boss && !x.elite);
+  srv.wakeMap(region); const boss = srv.mobs.find((x) => x.map === region && x.boss), elite = srv.mobs.find((x) => x.map === region && x.elite), grunt = srv.mobs.find((x) => x.map === region && !x.boss && !x.elite);
   assert.ok(boss && grunt);
   for (let i = 0; i < A.goals.find((g) => g.id === 'cull').need; i++) srv.advKill(S, grunt); assert.ok(S.P.gilt > g0, 'the first goal paid');
   srv.advKill(S, boss); assert.equal(S.P.adv.claimed[region].boss, 1); if (elite) { srv.advKill(S, elite); assert.equal(S.P.adv.claimed[region].elite, 1); }
@@ -35,7 +35,7 @@ test('adventures: kills, gathering, discoveries and the dungeon complete goals, 
   const pois = m.points.filter((p) => ['chest', 'sign', 'waystone'].includes(p.kind) && !p.hidden); assert.ok(pois.length >= A.goals.find((g) => g.id === 'discover').need);
   for (const p of pois.slice(0, A.goals.find((g) => g.id === 'discover').need + 1)) { S.x = p.x + 0.5; S.y = p.y + 0.5; S.advAt = 0; advance(500); }
   assert.ok((S.P.adv.disc[region] ?? []).length >= 5, 'places found while walking'); assert.equal(S.P.adv.claimed[region].discover, 1);
-  const before = S.P.gilt; for (const g of A.goals) if (!S.P.adv.claimed[region][g.id]) { const dm = srv.mobs.find((x) => ZONES[x.map]?.dungeon && x.boss); if (g.id === 'dungeon') srv.advKill(S, dm ?? { map: 'goblin_warrens_2', boss: true, key: 'x' }); }
+  const before = S.P.gilt; for (const g of A.goals) if (!S.P.adv.claimed[region][g.id]) { for (const dz of Object.keys(ZONES).filter((k) => ZONES[k].dungeon)) srv.wakeMap(dz); const dm = srv.mobs.find((x) => ZONES[x.map]?.dungeon && x.boss); if (g.id === 'dungeon') srv.advKill(S, dm ?? { map: 'goblin_warrens_2', boss: true, key: 'x' }); }
   assert.ok(S.P.adv.mastered[region], 'every goal done = mastered'); assert.ok(S.P.gilt >= before + A.mastery.gilt, 'mastery reward paid'); assert.ok(conn.msgs.some((m2) => m2.t === 'adv.cur'), 'the tracker was updated');
   srv.on_adv_open(S); assert.ok(conn.msgs.some((m2) => m2.t === 'adv' && m2.list.some((r) => r.id === region && r.mastered)));
   const gilt = S.P.gilt; srv.advKill(S, grunt); assert.equal(S.P.gilt, gilt, 'no double pay');

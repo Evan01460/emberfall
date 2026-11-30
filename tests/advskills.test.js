@@ -29,7 +29,7 @@ test('every advancement skill can be cast, damages what it should, and cleans up
   try { for (const sk of scripts) {
     const clock = { t: 1_000_000 }, srv = new GameServer({ seed: 5, now: () => clock.t }), conn = { msgs: [], send(m) { this.msgs.push(m); }, session: null };
     assert.ok(srv.join(conn, { name: 'Caster', create: { classId: sk.cls[0] } }).ok); const S = conn.session; S.P.level = 85; srv.recalc(S); S.hp = S.rt.maxHp; S.mp = S.rt.maxMp; S.immuneUntil = 0;
-    const map = 'greenmeadow', m = getMap(map); srv.mobs = srv.mobs.filter((x) => x.map !== map); const sp = m.spawn; srv.travel(S, map, sp.x, sp.y);
+    const map = 'greenmeadow', m = getMap(map); srv.wakeMap(map); srv.mobs = srv.mobs.filter((x) => x.map !== map); const sp = m.spawn; srv.travel(S, map, sp.x, sp.y);
     const mobs = []; for (let i = 0; i < 6; i++) { const x = sp.x + 3 + (i % 3) * 1.8, y = sp.y + Math.floor(i / 3) * 0.9 - 0.2, mob = srv.newMob(map, ZONES[map], x, y, false); mob.hp = mob.maxHp = 5e6; mob.stunUntil = 1e15; mobs.push(mob); srv.mobs.push(mob); }
     S.x = sp.x; S.y = sp.y; const hp0 = mobs.reduce((a, b) => a + b.hp, 0);
     srv.cast(S, sk, 0, sp.x + 4, sp.y); for (let t = 0; t < 20000; t += 50) { clock.t += 50; srv.tick(); S.dead = false; S.hp = S.rt.maxHp; if (t < 1500) { S.x = sp.x; S.y = sp.y; } for (const o of mobs) { o.stunUntil = 1e15; o.hurtAt = clock.t; } }

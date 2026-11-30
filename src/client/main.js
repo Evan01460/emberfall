@@ -6,6 +6,7 @@ import { answered } from './ask.js';
 import { startTutorial } from './tutorial.js';
 import { playCinematic, afterCinematic } from './cinematic.js';
 import { HP_SCALE } from '../data.js';
+import { prefetch, neighboursOf, START_MAPS } from './prefetch.js';
 import { connectWs, connectLocal, soloCharacters, wipeSolo, warmUp, warmSecs } from './net.js';
 import { WorldView } from './worldview.js';
 import { buildHud, updateHud, updateHotbar, showDeath, hideDeath, setPrompt, minimapCanvas, addChat, showAnnounce, showBossMsg, showInvite, setPvp, setWar, playerMenu, showWho, openTrade, updateTrade, endTrade, dismissMenu } from './ui.js';
@@ -74,12 +75,13 @@ function showLogin(notice = '') {
     lsSet(LS_NAME, n); lsSet('emberfall.mode', mode); btns.forEach((b) => (b.disabled = true)); const onStatus = (t) => { status.textContent = t; };
     try {
       let r;
+      lastWs = null;
       if (mode === 'solo') r = await connectLocal({ name: n, create: create ? { classId: cls } : null });
       else if (mode === 'public') {
         const login = { name: n, pass: pass.value, create: create ? { classId: cls } : null }, ded = await dedicatedServer();
-        r = ded ? await connectWs(ded, login, { onStatus }) : await connectPublic(login);
+        r = ded ? await connectWs(ded, login, { onStatus }) : await connectPublic(login); lastWs = ded ? { url: ded, name: n, pass: pass.value } : null;
       }
-      else { lsSet(LS_URL, url.value.trim()); r = await connectWs(url.value.trim(), { name: n, pass: pass.value, create: create ? { classId: cls } : null }, { onStatus }); }
+      else { lsSet(LS_URL, url.value.trim()); r = await connectWs(url.value.trim(), { name: n, pass: pass.value, create: create ? { classId: cls } : null }, { onStatus }); lastWs = { url: url.value.trim(), name: n, pass: pass.value }; }
       enter(r);
     } catch (e) { err.textContent = e.message; btns.forEach((b) => (b.disabled = false)); warmCurrent(); }
   };
@@ -97,13 +99,14 @@ function showLogin(notice = '') {
 function confirm_(msg) { return window.confirm ? window.confirm(msg) || false : false; }
 
 // ── game ─────────────────────────────────────────────────────────────────────
+let lastWs = null, reconnecting = false;                    // the server and login of this session (kept in memory only) so a dropped connection can be restored by itself
 function enter({ net, welcome }) {
   document.getElementById('title-scene')?.remove();
   Object.assign(G, { cd: {}, cdMax: {}, zones: [], dead: false, net, mode: net.mode, id: welcome.id, me: welcome.me, map: welcome.map, pos: { x: welcome.x, y: welcome.y }, dir: 'd', moving: false, vis: new Set(welcome.vis), cds: new Set(), dayMs: welcome.dayMs, party: null, inBattle: false, uiBlock: 0, chatFocus: false, gather: null });
   G.players.clear(); G.mobs.clear(); G.cust.clear(); G.bubbles.clear();
   const canvas = h('canvas', { id: 'world' });
   app.replaceChildren(canvas); document.body.classList.add('ingame');
-  view = new WorldView(canvas); view.setMap(G.map);
+  view = new WorldView(canvas); view.setMap(G.map); setTimeout(() => prefetch(neighboursOf(G.map)), 600);
   view.onPrompt = setPrompt; view.onClickPlayer = (p, e) => playerMenu(p, e);
   buildHud(app, { character: () => openCharacter(), journal: () => openCharacter('journal'), help: openHelp, worldmap: () => openWorldMap(), adventure: () => openAdventure(), recall: () => G.net.send({ t: 'recall' }), leave: leave, escape: () => { const t = topWindow(); if (t) closeWindow(t); }, touchKey: (k, d) => { view.keys[k] = d; }, interact: () => view.interact(), touchAttack: (d) => { view.touchAtk = d; }, touchSkill: (i) => view.useSkill(i), touchDodge: () => view.dodge() });
   G.refresh = refreshWindow; G.openAscend = () => openCharacter('ascend'); G.openTrading = () => openCharacter('trading'); G.reqs = []; G.crafters = []; G.buffs = {}; G.guild = null; G.guildLoaded = false;
@@ -156,7 +159,7 @@ function wire(net) {
   net.on('correct', (m) => { G.pos.x = m.x; G.pos.y = m.y; });
   net.on('map', (m) => {
     closeAll(); G.map = m.id; G.pos = { x: m.x, y: m.y }; G.vis = new Set(m.vis); G.players.clear(); G.mobs.clear(); G.cust.clear(); G.actors = []; G.evs = []; G.gather = null;
-    G.haz = []; G.pz = []; view.setMap(m.id); fadeIn(); const z = getMap(m.id); zoneBanner(z, ZONES[m.id]); toast(`${z.name}${ZONES[m.id]?.lvl ? ` — recommended Lv ${ZONES[m.id].lvl}+` : ''}`, z.theme === 'hollow' ? 'secret' : '');
+    G.haz = []; G.pz = []; view.setMap(m.id); setTimeout(() => prefetch(neighboursOf(m.id)), 400); fadeIn(); const z = getMap(m.id); zoneBanner(z, ZONES[m.id]); toast(`${z.name}${ZONES[m.id]?.lvl ? ` — recommended Lv ${ZONES[m.id].lvl}+` : ''}`, z.theme === 'hollow' ? 'secret' : '');
   });
   net.on('vis', (m) => { G.vis = new Set(m.vis); });
   net.on('toast', (m) => { toast(m.msg, m.kind); if (m.kind === 'secret') sfx('secret', 400); else if (m.kind === 'good') sfx('pickup', 200); });
@@ -228,10 +231,22 @@ function wire(net) {
   net.on('ascended', () => { view.flash = 0.6; });
   net.on('duel', (m) => { if (m.on) toast(`Duel with ${m.foe} - first to fall loses!`, 'secret'); else toast(m.won ? 'You won the duel!' : 'The duel is over.', m.won ? 'good' : ''); });
   net.on('kicked', (m) => { leaveWith(m.msg); });
-  net.on('disconnected', (m) => { running = false; modal([h('h2', {}, 'Connection lost'), h('p', { class: 'dim' }, m.msg ?? 'The server closed the connection. Your character is saved on the server.'), h('button', { class: 'btn gold', onclick: () => location.reload() }, 'Reconnect')], { closable: false }); });
+  net.on('disconnected', (m) => { running = false; if (lastWs && !reconnecting) return autoReconnect(m.msg); modal([h('h2', {}, 'Connection lost'), h('p', { class: 'dim' }, m.msg ?? 'The server closed the connection. Your character is saved on the server.'), h('button', { class: 'btn gold', onclick: () => location.reload() }, 'Reconnect')], { closable: false }); });
+}
+// A dropped connection (a phone changing network, the free host restarting, a hiccup) is not the end of the session: keep trying to get back in, quietly, and land
+// in the same place. The character lives on the server, so logging in again with the same name resumes it (and replaces the dead session).
+async function autoReconnect(why) {
+  reconnecting = true; const say = h('p', { class: 'dim' }, why ?? 'The connection dropped.'), box = modal([h('h2', {}, 'Reconnecting…'), say, h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'btn ghost', onclick: () => { giveUp = true; location.reload(); } }, 'Give up'))], { closable: false });
+  let giveUp = false; const t0 = Date.now();
+  for (let i = 1; !giveUp && Date.now() - t0 < 5 * 60000; i++) {
+    say.textContent = `Connection lost — trying to get back in (attempt ${i})…`;
+    try { const r = await connectWs(lastWs.url, { name: lastWs.name, pass: lastWs.pass, create: null }, { onStatus: (t) => { say.textContent = t; } }); reconnecting = false; box.close(); stopGame(); enter(r); toast('Reconnected.', 'good'); return; }
+    catch (e) { if (/Wrong passphrase|No such character|older version|newer version/.test(e.message)) { say.textContent = e.message; reconnecting = false; lastWs = null; setTimeout(() => { box.close(); leaveWith(e.message); }, 2500); return; } await new Promise((r2) => setTimeout(r2, Math.min(4000, 700 * i))); }
+  }
+  reconnecting = false; box.close(); leaveWith('Could not get back in. Log in again to continue.');
 }
 function leaveWith(msg) { stopGame(); showLogin(msg); }
 
-showLogin();
+showLogin(); setTimeout(() => prefetch(START_MAPS), 250);
 window.__W = { getMap, blockedAt, inSafeZone };
 window.__hl = { G, get view() { return view; }, leave };

@@ -54,7 +54,7 @@ export const liveMethods = {
   raidMembers() { return this.raid ? [...this.raid.members].map((id) => this.sessions.get(id)).filter((s) => s && s.map === RAID_MAP) : []; },
   raidStatus(S) {
     const r = this.raid, pt = this.parties.get(S.partyId), solo = this.sessions.size === 1;
-    return { busy: !!r && !r.over, by: r?.byName ?? null, minLevel: RAID_MIN_LVL, partySize: pt ? pt.members.length : 1, solo, need: solo ? 1 : 2, phase: r?.phase ?? 0, boss: this.mobs.find((m) => m.map === RAID_MAP && m.boss)?.hp ?? null };
+    return { busy: !!r && !r.over, by: r?.byName ?? null, minLevel: RAID_MIN_LVL, partySize: pt ? pt.members.length : 1, solo, need: solo ? 1 : 2, phase: r?.phase ?? 0, boss: (this.wakeMap(RAID_MAP), this.mobs).find((m) => m.map === RAID_MAP && m.boss)?.hp ?? null };
   },
   on_raid_enter(S) {
     const wd = getMap(S.map).points.find((p) => p.role === 'raid'); if (S.dead || !wd || dist(S.x, S.y, wd.x, wd.y) > 5) return this.toast(S, 'Find the Cinderhold Gatekeeper.', 'bad');
@@ -63,7 +63,7 @@ export const liveMethods = {
     const pt = this.parties.get(S.partyId), solo = this.sessions.size === 1;
     const crew = (pt ? pt.members.map((id) => this.sessions.get(id)).filter((o) => o && o.map === S.map && !o.dead && dist(o.x, o.y, S.x, S.y) < 12 && o.P.level >= RAID_MIN_LVL) : [S]);
     if (!solo && crew.length < 2) return this.toast(S, 'A raid needs at least 2 players in a party, standing close together.', 'bad');
-    const boss = this.mobs.find((m) => m.map === RAID_MAP && m.boss); if (!boss) return;
+    const boss = (this.wakeMap(RAID_MAP), this.mobs).find((m) => m.map === RAID_MAP && m.boss); if (!boss) return;
     this.rollMob(boss, ZONES[RAID_MAP]); const k = Math.min(3.5, 1 + 0.5 * (crew.length - 1)); boss.maxHp = boss.hp = Math.round(boss.maxHp * k); boss.fresh = true;
     this.mobs = this.mobs.filter((m) => !(m.map === RAID_MAP && m.temp));
     this.raid = { byName: S.P.name, members: new Set(crew.map((o) => o.id)), start: this.now(), phase: 1, lastAdd: 0, over: false, adds: 0 };
@@ -71,7 +71,7 @@ export const liveMethods = {
   },
   tickRaid(nw) {
     const r = this.raid; if (!r) return;
-    const boss = this.mobs.find((m) => m.map === RAID_MAP && m.boss), crew = this.raidMembers();
+    const boss = (this.wakeMap(RAID_MAP), this.mobs).find((m) => m.map === RAID_MAP && m.boss), crew = this.raidMembers();
     if (r.over) { if (nw > r.endAt) { this.raid = null; for (const o of crew) { this.travel(o, 'emberwaste', ...this.raidExit()); } } return; }
     const alive = crew.filter((o) => !o.dead);
     if (!boss || boss.deadUntil) { r.over = true; r.endAt = nw + 90000; for (const o of crew) { this.raidLoot(o); } this.announceAll('The Ember Tyrant has fallen!', `${r.byName}'s raid cleared Cinderhold Bastion.`); return; }
@@ -216,14 +216,14 @@ export const liveMethods = {
     if (this.graid && !this.graid.over) return this.toast(S, `The Crucible is occupied by ${this.graid.guildName}.`, 'bad');
     const need = this.sessions.size === 1 ? 1 : 3, crew = g.members.map((id) => this.sessions.get(id)).filter((o) => o && o.map === S.map && !o.dead && dist(o.x, o.y, S.x, S.y) < 12 && o.P.level >= RAID_MIN_LVL);
     if (crew.length < need) return this.toast(S, `Guild raids need ${need} guild members (level ${RAID_MIN_LVL}+) standing together. You have ${crew.length}.`, 'bad');
-    const boss = this.mobs.find((m) => m.map === 'guild_raid' && m.boss); if (!boss) return;
+    const boss = (this.wakeMap('guild_raid'), this.mobs).find((m) => m.map === 'guild_raid' && m.boss); if (!boss) return;
     this.rollMob(boss, ZONES.guild_raid); boss.maxHp = boss.hp = Math.round(boss.maxHp * Math.min(3.5, 1 + 0.35 * (crew.length - 1))); this.mobs = this.mobs.filter((m) => !(m.map === 'guild_raid' && m.temp));
     this.graid = { guild: g.name.toLowerCase(), guildName: g.name, members: new Set(crew.map((o) => o.id)), start: this.now(), phase: 1, over: false, lastAdd: 0, lastMeteor: 0, pending: [] };
     const sp = getMap('guild_raid').spawn; for (const o of crew) { this.travel(o, 'guild_raid', sp.x + (Math.random() - 0.5) * 3, sp.y); this.toast(o, '* The Crucible seals. Only the Titan or you will leave.', 'secret'); }
   },
   tickGraid(nw) {
     const r = this.graid; if (!r) return;
-    const boss = this.mobs.find((m) => m.map === 'guild_raid' && m.boss), crew = [...r.members].map((id) => this.sessions.get(id)).filter((o) => o && o.map === 'guild_raid');
+    const boss = (this.wakeMap('guild_raid'), this.mobs).find((m) => m.map === 'guild_raid' && m.boss), crew = [...r.members].map((id) => this.sessions.get(id)).filter((o) => o && o.map === 'guild_raid');
     if (r.over) { if (nw > r.endAt) { this.graid = null; for (const o of crew) this.travel(o, 'town', TW('town', 27.5, 24.5).x, TW('town', 27.5, 24.5).y); } return; }
     const alive = crew.filter((o) => !o.dead), g = this.guilds[r.guild];
     if (!boss || boss.deadUntil) { r.over = true; r.endAt = nw + 90000; if (g) { g.raidAt = nw; g.bank = (g.bank ?? 0) + 3000; } for (const o of crew) this.graidLoot(o, g); this.announceAll('The Obsidian Titan has fallen!', `${r.guildName} cleared the Titan's Crucible.`); return; }

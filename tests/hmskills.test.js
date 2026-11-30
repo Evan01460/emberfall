@@ -36,7 +36,7 @@ test('hidden and mythic classes: five ranks each, a new signature skill at every
 function arena(cls, level = 95) {
   const clock = { t: 1_000_000 }, srv = new GameServer({ seed: 9, now: () => clock.t }), conn = { msgs: [], send(m) { this.msgs.push(m); }, session: null };
   assert.ok(srv.join(conn, { name: 'Caster', create: { classId: 'warrior' } }).ok); const S = conn.session; S.P.classId = cls; S.P.level = level; srv.recalc(S); S.hp = S.rt.maxHp; S.mp = S.rt.maxMp; S.immuneUntil = 0;
-  const map = 'greenmeadow', m = getMap(map); srv.mobs = srv.mobs.filter((x) => x.map !== map);
+  const map = 'greenmeadow', m = getMap(map); srv.wakeMap(map); srv.mobs = srv.mobs.filter((x) => x.map !== map);
   // the nearest stretch of open ground to the arrival point (the terrain is generated, so do not assume it is flat beside the spawn)
   let sp = m.spawn, best = 1e9; for (let y = 8; y < m.h - 8; y++) for (let x = 8; x < m.w - 18; x++) { const d = Math.hypot(x - m.spawn.x, y - m.spawn.y); if (d >= best) continue; let ok = true; for (let j = -4; j <= 4 && ok; j++) for (let i = -2; i <= 14; i++) if (blockedAt(m, x + i + 0.5, y + j + 0.5, 0.45) || inSafeZone(m, x + i, y + j)) { ok = false; break; } if (ok) { best = d; sp = { x: x + 0.5, y: y + 0.5 }; } }
   srv.travel(S, map, sp.x, sp.y);

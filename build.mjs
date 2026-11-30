@@ -2,7 +2,9 @@
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
-const js = await build({ entryPoints: ['src/client/main.js'], bundle: true, minify: !process.env.DEBUG_BUILD, format: 'iife', write: false, target: 'es2020', define: { __GLOBAL_WS__: JSON.stringify(process.env.EMBERFALL_GLOBAL_WS ?? '') } });
+// the map worker is bundled first and embedded as a string, so the game stays one self-contained file
+const workerJs = await build({ entryPoints: ['src/client/mapworker.js'], bundle: true, minify: !process.env.DEBUG_BUILD, format: 'iife', write: false, target: 'es2020' });
+const js = await build({ entryPoints: ['src/client/main.js'], bundle: true, minify: !process.env.DEBUG_BUILD, format: 'iife', write: false, target: 'es2020', define: { __MAP_WORKER__: JSON.stringify(workerJs.outputFiles[0].text), __GLOBAL_WS__: JSON.stringify(process.env.EMBERFALL_GLOBAL_WS ?? '') } });
 const font = readFileSync('assets/pixel.woff2').toString('base64');
 const css = readFileSync('style.css', 'utf8').replace('url(assets/pixel.woff2)', `url(data:font/woff2;base64,${font})`);
 const html = readFileSync('index.html', 'utf8')

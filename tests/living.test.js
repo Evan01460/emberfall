@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GameServer } from '../src/server/gameserver.js';
 import { getMap, blockedAt, dist, MAP_IDS } from '../src/world.js';
 import { ZONES } from '../src/data.js';
-import { folkFor, folkPos, folkNow, FOLK_KINDS } from '../src/living.js';
+import { folkFor, folkPos, folkNow, FOLK_KINDS, route } from '../src/living.js';
 import * as R from '../src/rules.js';
 
 function world() {
@@ -93,11 +93,15 @@ test('events: the lantern festival fills the plaza, and lighting every lantern b
 });
 test('events: a lost child can be found, follows you, and is reunited with the elder', () => {
   const { srv, advance } = world(), a = client(srv, 'Finder'), m = getMap('greenmeadow'), f = folkFor('greenmeadow'); a.teleport('greenmeadow', f[0].center[0], f[0].center[1]);
-  const ev = srv.startRandomEvent('lostchild', 'greenmeadow'); assert.ok(ev); const kid = ev.child; assert.ok(dist(kid.x, kid.y, f[0].center[0], f[0].center[1]) >= 20, 'far from the village');
+  a.S.immuneUntil = 1e15; const ev = srv.startRandomEvent('lostchild', 'greenmeadow'); assert.ok(ev); const kid = ev.child; assert.ok(dist(kid.x, kid.y, f[0].center[0], f[0].center[1]) >= 20, 'far from the village');
   const [nx, ny] = nearTo(m, kid.x, kid.y); a.teleport('greenmeadow', nx, ny); a.send('interact', { id: `ev:${kid.id}` }); assert.ok(ev.follow === a.S.id && ev.found, 'the child holds on');
   const elder = f.find((q) => q.kind === 'elder'), g0 = a.P.gilt;
-  for (let i = 0; i < 400 && !ev.over; i++) { const p = folkPos(elder, srv.now(), null), tx = p.hidden ? f[0].center[0] : p.x, ty = p.hidden ? f[0].center[1] : p.y, d = dist(a.S.x, a.S.y, tx, ty); if (d > 2) { const [gx, gy] = [a.S.x + (tx - a.S.x) / d * Math.min(d, 1.5), a.S.y + (ty - a.S.y) / d * Math.min(d, 1.5)]; if (!blockedAt(m, gx, gy, 0.3)) { a.S.x = gx; a.S.y = gy; } else { a.S.x = tx; a.S.y = ty; } } advance(500, 250); }
-  assert.ok(ev.over && a.P.gilt > g0, 'reunited and rewarded');
+  for (let i = 0; i < 600 && !ev.over; i++) {                                                                  // walk to the elder along the real road, at about walking pace
+    const p = folkPos(elder, srv.now(), null), tx = p.hidden ? f[0].center[0] : p.x, ty = p.hidden ? f[0].center[1] : p.y;
+    if (dist(a.S.x, a.S.y, tx, ty) > 2) { const rt = route(m, [Math.floor(a.S.x), Math.floor(a.S.y)], [Math.floor(tx), Math.floor(ty)]); const w = rt && rt.length > 1 ? rt[1] : [tx, ty], d = dist(a.S.x, a.S.y, w[0], w[1]), st = Math.min(d, 1.2); if (d > 0.01) { a.S.x += (w[0] - a.S.x) / d * st; a.S.y += (w[1] - a.S.y) / d * st; } }
+    advance(500, 250);
+  }
+  assert.ok(ev.over && a.P.gilt > g0, 'reunited and rewarded ' + JSON.stringify({ over: ev.over, gold: a.P.gilt - g0, kid: [kid.x, kid.y], me: [a.S.x, a.S.y], dead: a.S.dead, follow: ev.follow, trail: ev.trail?.length, stuck: ev.stuck }));
 });
 test('the scheduler starts events by itself while somebody is playing, never more than two at once', () => {
   const { srv, advance } = world(), a = client(srv, 'Resident'); a.teleport('greenmeadow', 60, 50); srv.nextEventAt = srv.now() + 1000; advance(2000); assert.ok(srv.events.length >= 1 || srv.nextEventAt > srv.now(), 'an event was attempted');

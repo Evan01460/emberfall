@@ -127,7 +127,7 @@ test('mythic statuses actually do something', () => {
 
 test('fighting above your level hurts: damage dealt shrinks and damage taken grows with the level gap', () => {
   const { srv } = world(); const a = client(srv, 'Low', 'archer'); a.teleport('quarry', 44.5, 42.5);
-  const mob = srv.mobs.find((m) => m.map === 'quarry' && !m.boss);
+  const mob = (srv.wakeMap('quarry'), srv.mobs).find((m) => m.map === 'quarry' && !m.boss);
   const dmgAt = (lvl) => { mob.level = lvl; mob.hp = mob.maxHp = 100000; mob.def = 5; mob.vulnUntil = 0; const h = mob.hp; for (let i = 0; i < 30; i++) srv.hit(a.S, mob, 20, 'pierce', { kind: 'proj' }, 0); return (h - mob.hp) / 30; };
   const even = dmgAt(1), above = dmgAt(6), far = dmgAt(14);
   assert.ok(above < even * 0.55, `+5 levels deals far less (${above.toFixed(1)} vs ${even.toFixed(1)})`);
@@ -137,7 +137,7 @@ test('fighting above your level hurts: damage dealt shrinks and damage taken gro
 
 test('kiting: an enemy shot from range breaks into a sprint and closes the gap', () => {
   const { srv, clock, advance } = world(); const a = client(srv, 'Kiter', 'archer'); a.P.level = 6; srv.recalc(a.S);
-  const mob = srv.mobs.find((m) => m.map === 'quarry' && !m.boss && !(ENEMY_KITE(m)));
+  const mob = (srv.wakeMap('quarry'), srv.mobs).find((m) => m.map === 'quarry' && !m.boss && !(ENEMY_KITE(m)));
   a.teleport('quarry', mob.x - 7, mob.y); mob.target = a.S.id; mob.threat[a.S.id] = clock.t; mob.hp = mob.maxHp = 5000; mob.stunUntil = 0; mob.wind = null;
   let sprinted = false; for (let t = 0; t < 5000; t += 50) { a.S.x = mob.x - 6; a.S.y = mob.y; mob.threat[a.S.id] = clock.t; advance(50); if (mob.sprintUntil > clock.t) sprinted = true; }
   assert.ok(sprinted, 'the mob sprinted after being plinked for a while');
@@ -290,17 +290,17 @@ test('raid: needs a party, scales, goes through phases with adds, pays every rai
   a.send('raid.enter'); assert.equal(a.S.map, 'emberwaste', 'two players online but no party: refused');
   a.send('party.invite', { to: 'R2' }); b.send('party.accept'); b.P.level = 10; a.send('raid.enter'); assert.equal(a.S.map, 'emberwaste', 'everyone must be level 20+ (R2 is not)'); b.P.level = 22;
   a.send('raid.enter'); assert.equal(a.S.map, 'raid_bastion'); assert.equal(b.S.map, 'raid_bastion', 'the party is taken in together');
-  const boss = srv.mobs.find((m) => m.map === 'raid_bastion' && m.boss); assert.equal(boss.key, 'ember_tyrant'); const hp = boss.maxHp;
+  const boss = (srv.wakeMap('raid_bastion'), srv.mobs).find((m) => m.map === 'raid_bastion' && m.boss); assert.equal(boss.key, 'ember_tyrant'); const hp = boss.maxHp;
   const c = client(srv, 'R3', 'archer'); c.P.level = 22; c.teleport('emberwaste', gate.x, gate.y + 1.5); c.send('raid.enter'); assert.equal(c.S.map, 'emberwaste', 'one raid at a time');
   for (const o of [a, b]) { o.S.iframeUntil = clock.t + 1e9; o.S.hp = o.S.rt.maxHp = 99999; }
-  boss.hp = boss.maxHp * 0.6; advance(100); assert.equal(srv.raid.phase, 2); assert.ok(srv.mobs.some((m) => m.map === 'raid_bastion' && m.temp), 'phase 2 summons adds');
+  boss.hp = boss.maxHp * 0.6; advance(100); assert.equal(srv.raid.phase, 2); assert.ok((srv.wakeMap('raid_bastion'), srv.mobs).some((m) => m.map === 'raid_bastion' && m.temp), 'phase 2 summons adds');
   boss.hp = boss.maxHp * 0.3; advance(100); assert.equal(srv.raid.phase, 3); assert.ok(boss.enraged, 'phase 3 enrages the boss');
   boss.threat[a.S.id] = clock.t; boss.threat[b.S.id] = clock.t; const g0 = a.P.gilt; srv.killMob(boss); advance(200);
   assert.ok(a.P.gilt >= g0 + 800 && a.P.stats.raids === 1 && b.P.stats.raids === 1, 'every raider is paid'); assert.ok(a.P.gear.some((g) => g.cname?.startsWith("Tyrant's") && g.fx?.length), 'raid gear carries a tier-3 effect');
   assert.ok(a.P.titles.includes('Tyrant-Slayer'));
   clock.t += 100000; advance(100); assert.equal(a.S.map, 'emberwaste', 'sent out after the victory'); assert.equal(srv.raid, null);
   // wipe: everyone dies → the raid resets and the boss heals
-  a.teleport('emberwaste', gate.x, gate.y + 1.5); b.teleport('emberwaste', gate.x + 1, gate.y + 1.5); a.send('raid.enter'); const boss2 = srv.mobs.find((m) => m.map === 'raid_bastion' && m.boss); boss2.hp = 5000;
+  a.teleport('emberwaste', gate.x, gate.y + 1.5); b.teleport('emberwaste', gate.x + 1, gate.y + 1.5); a.send('raid.enter'); const boss2 = (srv.wakeMap('raid_bastion'), srv.mobs).find((m) => m.map === 'raid_bastion' && m.boss); boss2.hp = 5000;
   for (const o of [a, b]) srv.travel(o.S, 'town', 66.5, 49.5); advance(6000); assert.equal(srv.raid, null, 'an abandoned raid ends');
 });
 
@@ -341,7 +341,7 @@ test('dungeons: four two-floor dungeons you can walk through, with a daily first
   }
   const gm = getMap('greenmeadow'), mouth = gm.portals.find((p) => p.to.map === 'goblin_warrens_1'); assert.ok(mouth, 'the cave mouth is in Greenmeadow');
   a.teleport('greenmeadow', mouth.x + 1.5, mouth.y + 0.5); a.send('move', { x: mouth.x + 1.5, y: mouth.y + 0.4, d: 'u', mv: 1 }); assert.equal(a.S.map, 'goblin_warrens_1', 'walking into the mouth enters the dungeon');
-  const boss = srv.mobs.find((m) => m.map === 'goblin_warrens_2' && m.boss); a.teleport('goblin_warrens_2', boss.x - 2, boss.y); boss.threat[a.S.id] = clock.t; const g0 = a.P.gilt; srv.killMob(boss);
+  const boss = (srv.wakeMap('goblin_warrens_2'), srv.mobs).find((m) => m.map === 'goblin_warrens_2' && m.boss); a.teleport('goblin_warrens_2', boss.x - 2, boss.y); boss.threat[a.S.id] = clock.t; const g0 = a.P.gilt; srv.killMob(boss);
   assert.ok(a.P.gilt >= g0 + Math.round(5 * 150 * 0.3 * 1.5), 'first clear bonus paid'); const g1 = a.P.gilt; boss.deadUntil = 0; boss.hp = 5; boss.threat[a.S.id] = clock.t; srv.killMob(boss); assert.ok(a.P.gilt - g1 < Math.round(5 * 150 * 0.3 * 1.5), 'only once a day');
 });
 import { portalDest, blockedAt } from '../src/world.js';
@@ -355,7 +355,7 @@ test('guild progression and the guild raid: XP levels, bank, perks; a guild-only
   a.send('guild.deposit', { gilt: 500 }); assert.equal(srv.guildOf(a.P).bank, 500); b.send('guild.withdraw', { gilt: 100 }); assert.equal(srv.guildOf(a.P).bank, 500, 'only the leader withdraws'); a.send('guild.withdraw', { gilt: 200 }); assert.equal(srv.guildOf(a.P).bank, 300);
   a.teleport('town', gm.x, gm.y + 1.5); b.teleport('town', gm.x + 1, gm.y + 1.5); c.teleport('town', gm.x - 1, gm.y + 1.5); const lone = client(srv, 'Lone', 'warrior');
   b.S.map = 'quarry'; a.send('graid.enter'); assert.equal(a.S.map, 'town', 'needs 3 guild members together'); b.teleport('town', gm.x + 1, gm.y + 1.5);
-  a.send('graid.enter'); assert.equal(a.S.map, 'guild_raid'); assert.equal(c.S.map, 'guild_raid'); const boss = srv.mobs.find((m) => m.map === 'guild_raid' && m.boss); assert.equal(boss.key, 'obsidian_titan');
+  a.send('graid.enter'); assert.equal(a.S.map, 'guild_raid'); assert.equal(c.S.map, 'guild_raid'); const boss = (srv.wakeMap('guild_raid'), srv.mobs).find((m) => m.map === 'guild_raid' && m.boss); assert.equal(boss.key, 'obsidian_titan');
   for (const o of [a, b, c]) { o.S.iframeUntil = 0; o.S.rt.maxHp = o.S.hp = 99999; } boss.hp = boss.maxHp * 0.6; advance(100); assert.equal(srv.graid.phase, 2); boss.hp = boss.maxHp * 0.4; advance(100); assert.equal(srv.graid.phase, 3);
   const hp = a.S.hp; advance(6000); assert.ok([a, b, c].some((o) => o.S.hp < 99999) || srv.graid.pending.length >= 0, 'meteors fall in phase 3');
   boss.hp = boss.maxHp * 0.1; advance(100); assert.equal(srv.graid.phase, 4); for (const o of [a, b, c]) boss.threat[o.S.id] = clock.t;

@@ -362,14 +362,17 @@ export const combatMethods = {
   },
 
   // ── mobs ──────────────────────────────────────────────────────────────────
-  spawnMobs() {
-    for (const id of this.mapIds) {
-      const map = getMap(id), zone = ZONES[id];
+  // a map's creatures are created the first time somebody is in it (a map nobody has visited needs none, and there are hundreds)
+  wakeMap(id) {
+    if (this.woken.has(id) || !this.mapSet.has(id)) return; this.woken.add(id);
+    {
+      const map = getMap(id), zone = ZONES[id]; if (!zone) return;
       for (const s of map.mobSpawns) this.mobs.push(this.newMob(id, zone, s.x + 0.5, s.y + 0.5, false));
       if (map.bossSpawn && zone.boss) this.mobs.push(this.newMob(id, zone, map.bossSpawn.x + 0.5, map.bossSpawn.y + 0.5, true));
       for (const e of map.eliteSpawns ?? []) if (zone.elite) this.mobs.push(this.newMob(id, zone, e.x + 0.5, e.y + 0.5, false, true));
     }
   },
+  spawnMobs() { for (const id of this.mapIds) this.wakeMap(id); },
   newMob(mapId, zone, x, y, boss, elite = false, force = null) {
     const m = { id: this.nextEnt++, map: mapId, x, y, hx: x, hy: y, boss, elite, deadUntil: 0, ...(force ?? {}) };
     this.rollMob(m, zone); return m;

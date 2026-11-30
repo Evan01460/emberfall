@@ -80,19 +80,22 @@ if (!existsSync(PAGE)) {
 }
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, players: game.sessions.size, online: game.sessions.size, characters: game.players.size, day: game.markets.main.day })); }
+  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, players: game.sessions.size, online: game.sessions.size, dropped: droppedSnaps, characters: game.players.size, day: game.markets.main.day })); }
   if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/emberfall.html') { res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-cache' }); return createReadStream(PAGE).pipe(res); }
   res.writeHead(404); res.end('not found');
 });
 
 // ── WebSocket ────────────────────────────────────────────────────────────────
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 });   // a login may carry the player's signed character copy
-const perIp = new Map();
+const perIp = new Map(); let droppedSnaps = 0;
 wss.on('connection', (ws, req) => {
   const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '?').toString().split(',')[0].trim();
   if ((perIp.get(ip) ?? 0) >= 8) { ws.close(1013, 'too many connections'); return; }
   perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
-  const conn = { session: null, send(o) { if (ws.readyState === 1) ws.send(JSON.stringify(o)); } };
+  // Everything goes out through one door. A snapshot (the world, ten times a second) is dropped rather than queued if this player's connection is backed up, so a slow
+  // phone falls a little behind instead of making the server hold ever more data for it; one that is hopelessly behind is cut loose and can reconnect.
+  const out = (str, droppable) => { if (ws.readyState !== 1) return; const q = ws.bufferedAmount; if (q > 6 * 1024 * 1024) { try { ws.terminate(); } catch {} return; } if (droppable && q > 256 * 1024) { droppedSnaps++; return; } try { ws.send(str, () => {}); } catch {} };
+  const conn = { session: null, send(o) { out(JSON.stringify(o), false); }, raw(str) { out(str, true); } };
   ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; });
   let loginTries = 0;
   ws.on('message', (raw) => {
@@ -104,10 +107,11 @@ wss.on('connection', (ws, req) => {
       const name = String(msg.name ?? '').replace(/[^\w \-'.]/g, '').trim().slice(0, 16), pass = String(msg.pass ?? '');
       if (pass.length < 4) return conn.send({ t: 'login.error', error: 'Passphrase needs at least 4 characters.' });
       if (name.length < 2) return conn.send({ t: 'login.error', error: 'Names need at least 2 letters.' });
-      if (!msg.create && msg.restore && !accounts[name.toLowerCase()] && !game.byName.has(name.toLowerCase())) { if (restoreFromVault(name, pass, msg.restore)) console.log('Restored', name, 'from its signed vault copy'); }
+      if (!msg.create && msg.restore && !game.byName.has(name.toLowerCase())) { if (restoreFromVault(name, pass, msg.restore)) console.log('Restored', name, 'from its signed vault copy'); }
       const err = checkAccount(name, pass, !!msg.create);
       if (err) return conn.send({ t: 'login.error', error: err });
       const r = game.join(conn, { name, create: msg.create ? { classId: msg.create.classId } : null });
+      if (r.ok) { if (msg.create) save(); const S0 = conn.session; if (S0) conn.send({ t: 'vault', ...vaultFor(S0) }); }   // a brand-new character is on disk at once, and the player's own signed copy goes out straight away (not 20 s later)
       if (!r.ok) { if (msg.create) { delete accounts[name.toLowerCase()]; writeJson(ACC_FILE, accounts); } conn.send({ t: 'login.error', error: r.error }); }
       return;
     }
@@ -121,7 +125,15 @@ wss.on('connection', (ws, req) => {
 setInterval(() => { for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; try { ws.ping(); } catch {} } }, 30000);
 
 // ── loops & persistence ──────────────────────────────────────────────────────
-setInterval(() => { try { game.tick(); } catch (e) { console.error('tick error', e); } }, 50);
+// The world's heartbeat: every 50 ms, but never stacked up behind itself (a slow tick pushes the next one back instead of queueing another), and one bad tick can not stop the world.
+let slowTicks = 0;
+(function loop() {
+  const t0 = Date.now(); try { game.tick(); } catch (e) { console.error('tick error', e); }
+  const took = Date.now() - t0; if (took > 200 && ++slowTicks <= 20) console.warn(`slow tick: ${took} ms`);
+  setTimeout(loop, Math.max(1, 50 - took));
+})();
+process.on('uncaughtException', (e) => console.error('uncaught exception (the world carries on):', e));
+process.on('unhandledRejection', (e) => console.error('unhandled rejection (the world carries on):', e));
 const save = () => { try { writeJson(WORLD_FILE, game.exportState()); } catch (e) { console.error('save failed', e.message); } };
 setInterval(save, 30000);
 let lastBackup = '';
@@ -135,4 +147,9 @@ if (GIST_ID && GIST_TOKEN) { console.log('Gist backup is ON'); setInterval(() =>
 setInterval(() => { for (const S of game.sessions.values()) { try { S.conn.send({ t: 'vault', ...vaultFor(S) }); } catch {} } }, 20000);
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { console.log(`\n${sig}: saving world…`); save(); try { await Promise.race([backupToGist(), new Promise((r) => setTimeout(r, 8000))]); } catch (e) { console.error('final gist backup failed:', e.message); } process.exit(0); });
 
-server.listen(PORT, () => console.log(`Emberfall online → http://localhost:${PORT}   (ws path /ws, data in ${DATA})`));
+server.listen(PORT, () => {
+  console.log(`Emberfall online → http://localhost:${PORT}   (ws path /ws, data in ${DATA})`);
+  // The server is up and answering already; now build the regions people start in, one at a time with a breath in between so logins are never held up for long.
+  const warm = ['town', 'quarry', 'greenmeadow', 'gloomwood', 'ironhold', 'mistfen', 'saltmere', 'sunscorch', 'frostpeak', 'archive'], t0 = Date.now();
+  (function next() { const id = warm.shift(); if (!id) { console.log(`Starting regions ready in ${Date.now() - t0} ms`); return; } try { game.warmMap(id); } catch (e) { console.error('warm-up failed for', id, e.message); } setTimeout(next, 25); })();
+});

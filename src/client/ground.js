@@ -95,6 +95,12 @@ export class GroundLayer {
     }
     g.putImageData(img, 0, 0); this.chunks.set(key, c); return c;
   }
+  // Build (at most) one chunk that is about to scroll into view, including the other two frames of the water, so walking never has to stop and paint a patch of ground.
+  warm(camX, camY, vw, vh, TS) {
+    const m = this.m, span = CH * TS, cx0 = Math.max(0, Math.floor(camX / span) - 1), cy0 = Math.max(0, Math.floor(camY / span) - 1), cx1 = Math.min(Math.ceil(m.w / CH) - 1, Math.floor((camX + vw) / span) + 1), cy1 = Math.min(Math.ceil(m.h / CH) - 1, Math.floor((camY + vh + 3 * TS) / span) + 1);
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) for (let f = 0; f < 3; f++) { const key = (cx * 4096 + cy) * 4 + f; if (this.chunks.has(key)) continue; this.chunk(cx, cy, f); if (this.chunks.has(key)) return true; break; }
+    return false;
+  }
   draw(g, camX, camY, vw, vh, TS, frame) {
     const m = this.m, span = CH * TS, cx0 = Math.max(0, Math.floor(camX / span)), cy0 = Math.max(0, Math.floor(camY / span)), cx1 = Math.min(Math.ceil(m.w / CH) - 1, Math.floor((camX + vw) / span)), cy1 = Math.min(Math.ceil(m.h / CH) - 1, Math.floor((camY + vh + 3 * TS) / span));
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) { const c = this.chunk(cx, cy, frame); if (c) g.drawImage(c, cx * span, cy * span, c.width * (TS / TILE), c.height * (TS / TILE)); }

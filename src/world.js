@@ -127,14 +127,16 @@ function lifeProps(m, rng, K, theme, avoid) {
 }
 const portal = (m, x, y, w, h, to, label, extra = {}) => { m.portals.push({ x, y, w, h, to, label, ...extra }); };
 
-function reach(m, sx, sy) {
-  const seen = new Uint8Array(m.w * m.h), q = [[sx, sy]]; seen[sy * m.w + sx] = 1;
-  while (q.length) {
-    const [x, y] = q.pop();
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + dx, ny = y + dy;
-      if (inb(m, nx, ny) && !seen[ny * m.w + nx] && !isBlockedTile(m, nx, ny)) { seen[ny * m.w + nx] = 1; q.push([nx, ny]); }
-    }
+const BLOCK_LUT = (() => { const l = new Uint8Array(64); for (const t of BLOCK) l[t] = 1; return l; })();
+function reach(m, sx, sy) {                                                           // flood fill over walkable tiles (typed arrays: this runs hundreds of times per map built)
+  const w = m.w, h = m.h, tiles = m.tiles, solid = m.solid, seen = new Uint8Array(w * h), q = new Int32Array(w * h); let head = 0, tail = 0;
+  const s0 = sy * w + sx; seen[s0] = 1; q[tail++] = s0;
+  while (head < tail) {
+    const i = q[head++], x = i % w, y = (i - x) / w;
+    if (x + 1 < w) { const j = i + 1; if (!seen[j] && !BLOCK_LUT[tiles[j]] && solid[j] !== 1) { seen[j] = 1; q[tail++] = j; } }
+    if (x > 0) { const j = i - 1; if (!seen[j] && !BLOCK_LUT[tiles[j]] && solid[j] !== 1) { seen[j] = 1; q[tail++] = j; } }
+    if (y + 1 < h) { const j = i + w; if (!seen[j] && !BLOCK_LUT[tiles[j]] && solid[j] !== 1) { seen[j] = 1; q[tail++] = j; } }
+    if (y > 0) { const j = i - w; if (!seen[j] && !BLOCK_LUT[tiles[j]] && solid[j] !== 1) { seen[j] = 1; q[tail++] = j; } }
   }
   return seen;
 }
@@ -1324,6 +1326,9 @@ function dressBuildings(m) {
     if (wins.some(([wx, wy]) => wy === y && Math.abs(wx - x) < 4)) continue; wins.push([x, y]); put(hh(x, y, sd + 7) < 0.5 ? 'windowbox' : 'window', x, y);
   }
 }
+// maps built elsewhere (the client builds the ones you are about to walk into on a background thread) are handed in finished; same code, same result
+export const hasMap = (id) => !!cache[id];
+export function injectMap(id, m) { if (!cache[id] && BUILDERS[id] && m && m.tiles) { m.dressed = true; cache[id] = m; return true; } return false; }
 export function getMap(id) { if (!cache[id]) { cache[id] = BUILDERS[id](); if (!cache[id].reframe) { openNewExits(cache[id]); addHiddenSpots(cache[id]); } dressBuildings(cache[id]); } return cache[id]; }
 export { FAR_POS };
 export const MAP_IDS = Object.keys(BUILDERS);

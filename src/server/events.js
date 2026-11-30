@@ -153,7 +153,14 @@ export const eventMethods = {
     const S = this.sessions.get(ev.follow); if (!S || S.map !== ev.map || S.dead) { ev.follow = null; this.actorSay(a, 'Where did you go?'); return; }
     const d = dist(a.x, a.y, S.x, S.y), m = getMap(ev.map);
     if (d > 28) { ev.follow = null; return; }
-    if (d > 1.6) { const sp = Math.min(d - 1.4, 3.2 * dt), nx = a.x + (S.x - a.x) / d * sp, ny = a.y + (S.y - a.y) / d * sp; if (!blockedAt(m, nx, ny, 0.3)) { a.x = nx; a.y = ny; } else if (!blockedAt(m, nx, a.y, 0.3)) a.x = nx; else if (!blockedAt(m, a.x, ny, 0.3)) a.y = ny; a.d = dirOf(S.x - a.x, S.y - a.y); a.mv = 1; } else a.mv = 0;
+    // the child follows in your footsteps (a trail of the places you have stood), not in a straight line to you, so it gets round whatever you got round
+    const trail = (ev.trail ??= []), lastC = trail.at(-1); if (!lastC || dist(lastC[0], lastC[1], S.x, S.y) > 0.9) trail.push([S.x, S.y]); if (trail.length > 80) trail.shift();
+    while (trail.length && dist(a.x, a.y, trail[0][0], trail[0][1]) < 0.7) trail.shift();
+    if (d > 1.7) {
+      const tg = trail.length ? trail[0] : [S.x, S.y], dd = dist(a.x, a.y, tg[0], tg[1]), sp = Math.min(dd, 3.2 * dt), nx = a.x + (tg[0] - a.x) / (dd || 1) * sp, ny = a.y + (tg[1] - a.y) / (dd || 1) * sp;
+      if (!blockedAt(m, nx, ny, 0.3)) { a.x = nx; a.y = ny; ev.stuck = 0; } else if (!blockedAt(m, nx, a.y, 0.3)) a.x = nx; else if (!blockedAt(m, a.x, ny, 0.3)) a.y = ny; else if ((ev.stuck = (ev.stuck ?? 0) + dt) > 2.5 && trail.length) { a.x = trail[0][0]; a.y = trail[0][1]; ev.stuck = 0; }   // wedged: hurries along to the next footstep
+      a.d = dirOf(tg[0] - a.x, tg[1] - a.y); a.mv = 1;
+    } else a.mv = 0;
     ev.px = a.x; ev.py = a.y; const el = folkNow(ev.map, nw, null).find((q) => q.f.kind === 'elder'), tgt = el && !el.p.hidden ? [el.p.x, el.p.y] : ev.home;
     if (dist(a.x, a.y, tgt[0], tgt[1]) < 3.5) { this.actorSay(a, 'Grandma! I missed you!', 6000); this.endEvent(ev, true); }
   },

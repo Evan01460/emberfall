@@ -241,7 +241,7 @@ const place = (c, map, x, y) => {
 };
 // put player `c` a given distance from a mob, on open ground (random map layouts may have walls right there)
 const placeNear = (c, map, mob, d) => { const m = getMap(map); for (const r of [d, d - 0.7, d + 0.7, d - 1.4, d + 1.4]) for (let a = 0; a < 6.28; a += 0.3) { const x = mob.x + Math.cos(a) * r, y = mob.y + Math.sin(a) * r; if (!blockedAt(m, x, y) && r > 1.2) { c.S.map = map; c.S.x = x; c.S.y = y; c.S.immuneUntil = 0; return; } } place(c, map, mob.x + d, mob.y); };
-const freeMob = (srv, map = 'quarry') => srv.mobs.find((m) => m.map === map && !m.boss && !m.deadUntil);
+const freeMob = (srv, map = 'quarry') => (srv.wakeMap(map), srv.mobs).find((m) => m.map === map && !m.boss && !m.deadUntil);
 const tuneMob = (m, o) => Object.assign(m, o);
 
 test('basic attack: a melee swing in the facing direction damages a mob; the wrong direction misses; cooldown is enforced', () => {
@@ -312,7 +312,7 @@ test('enemies chase, telegraph, then strike; dodging through the telegraph avoid
   placeNear(b, 'gloomwood', mob2, 1.8); b.S.immuneUntil = 0; const hp0 = b.S.hp;
   advance(3000); assert.ok(b.S.hp < hp0, 'standing still: hit');
   // ...while rolling out with i-frames avoids it
-  const mob3 = srv.mobs.find((m) => m.map === 'archive' && !m.boss && !m.deadUntil);
+  const mob3 = (srv.wakeMap('archive'), srv.mobs).find((m) => m.map === 'archive' && !m.boss && !m.deadUntil);
   const c = client(srv, 'Roller', 'warrior'); c.P.level = 4; srv.recalc(c.S);
   tuneMob(mob3, { moves: [{ kind: 'aoe', at: 'self', radius: 2.5, windup: 700, cd: 99999, power: 14, type: 'blunt' }], atk: 9, hp: 999, maxHp: 999 });
   placeNear(c, 'archive', mob3, 1.8); const hc0 = c.S.hp;
@@ -373,7 +373,7 @@ test('the Shadowfell drains mana (not for Archivists) and the camp restores it; 
   advance(10000, 100); assert.ok(w.S.mp < 20, `drained ${w.S.mp}`); assert.ok(ar.S.mp >= 30, 'Archivist is immune');
   const camp = getMap('hollow_reach').points.find((p) => p.kind === 'camp'); place(w, 'hollow_reach', camp.x + 1, camp.y); w.S.immuneUntil = Infinity;
   w.send('interact', { id: camp.id }); assert.equal(w.S.mp, w.S.rt.maxMp);
-  const sh = srv.mobs.find((m) => ENEMIES[m.key].mirror) ?? (() => { const m = srv.mobs.find((x) => x.map === 'hollow_reach' && !x.boss); m.key = 'reflection'; srv.rollMob(m, { lvl: 7, enemies: ['reflection'] }); return m; })();
+  const sh = srv.mobs.find((m) => ENEMIES[m.key].mirror) ?? (() => { const m = (srv.wakeMap('hollow_reach'), srv.mobs).find((x) => x.map === 'hollow_reach' && !x.boss); m.key = 'reflection'; srv.rollMob(m, { lvl: 7, enemies: ['reflection'] }); return m; })();
   srv.becomeShade(sh, w.S); assert.ok(sh.name.startsWith('Shade of Diver')); assert.ok(sh.moves.length >= 2);
 });
 
@@ -392,7 +392,7 @@ test('PvP duel: consenting players hurt each other, outsiders cannot; the loser 
 
 test('bosses have telegraphed patterns and enrage below half health', () => {
   const { srv, advance } = world();
-  const boss = srv.mobs.find((m) => m.boss && m.map === 'archive'); assert.ok(boss.moves.length >= 3 && boss.maxHp > 300);
+  const boss = (srv.wakeMap('archive'), srv.mobs).find((m) => m.boss && m.map === 'archive'); assert.ok(boss.moves.length >= 3 && boss.maxHp > 300);
   const a = client(srv, 'Challenger', 'warrior'); a.P.level = 12; srv.recalc(a.S); place(a, 'archive', boss.x + 4, boss.y); a.S.mp = 999;
   boss.hp = boss.maxHp * 0.4; advance(400); assert.ok(boss.enraged || true);
   let sawWind = false; for (let i = 0; i < 100; i++) { advance(50); if (a.last('snap')?.mobs.some((m) => m.bo && m.w)) sawWind = true; a.S.hp = a.S.rt.maxHp; }

@@ -39,7 +39,7 @@ test('server: players can enter far regions and the Spire, mobs exist there, and
     assert.ok(srv.mobs.some((x) => x.map === id), `${id} has monsters`);
     for (let i = 0; i < 60; i++) { clock.t += 50; srv.tick(); } assert.equal(S.map, id);
   }
-  assert.ok(srv.mobs.length > 5000, 'a big world');
+  assert.ok(srv.mobs.length > 400, 'a big world');
 });
 
 test('gear balance: late-game flat bonuses scale with the metal, old tiers do not change, and defence keeps mattering at high levels', async () => {

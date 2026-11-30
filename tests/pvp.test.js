@@ -17,7 +17,7 @@ const hurt = (a, b, n = 1) => { for (let i = 0; i < n; i++) { a.S.iframeUntil = 
 let srv0;
 
 function arena(n = 2) {
-  const w = world(); srv0 = w.srv; const g = openGround(), cs = []; w.srv.mobs = w.srv.mobs.filter((m) => m.map !== 'greenmeadow');   // no wandering monster should finish off a duellist
+  const w = world(); srv0 = w.srv; const g = openGround(), cs = []; w.srv.wakeMap('greenmeadow'); w.srv.mobs = w.srv.mobs.filter((m) => m.map !== 'greenmeadow');   // no wandering monster should finish off a duellist
   for (let i = 0; i < n; i++) { const c = client(w.srv, `P${i}`, 'warrior'); c.P.level = 10; w.srv.recalc(c.S); c.teleport('greenmeadow', g.x + i * 0.6, g.y); cs.push(c); }
   return { ...w, g, cs };
 }

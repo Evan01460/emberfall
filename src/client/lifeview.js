@@ -9,6 +9,8 @@ import { critterSprite, lifeProp } from './life.js';
 import { uiIcon } from './icons.js';
 
 const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+let fcKey = -1, fcMap = '', fcList = [];                      // the folk of a map are worked out once per frame, not once for drawing and again for every interaction check
+export function folkFrame(mapId, now, ctx) { const k = Math.floor(now / 33); if (k !== fcKey || mapId !== fcMap) { fcKey = k; fcMap = mapId; fcList = folkNow(mapId, now, ctx); } return fcList; }
 export const srvTime = () => (G.snapNow != null ? G.snapNow + (performance.now() - (G.snapAt ?? 0)) : Date.now());
 export const eventCtx = () => { let c = null; for (const e of G.evs ?? []) { if (e.map !== G.map) continue; if (e.k === 'raid') (c ??= {}).raid = { t0: e.t0 }; if (e.k === 'festival') (c ??= {}).festival = { t0: e.t0 }; } return c; };
 
@@ -71,7 +73,7 @@ export class LifeView {
   collect(list, g, t, m) {
     const now = srvTime(), ctx = eventCtx(), px = G.pos.x, py = G.pos.y;
     // decor/critters need no list entry order beyond y
-    for (const { f, p } of folkNow(m.id, now, ctx)) { if (p.hidden || Math.abs(p.x - px) > 28 || Math.abs(p.y - py) > 18) continue; list.push({ y: p.y * TS + 8, fn: () => this.drawFolkOne(g, f, p, t, now) }); }
+    for (const { f, p } of folkFrame(m.id, now, ctx)) { if (p.hidden || Math.abs(p.x - px) > 28 || Math.abs(p.y - py) > 18) continue; list.push({ y: p.y * TS + 8, fn: () => this.drawFolkOne(g, f, p, t, now) }); }
     for (const a of G.actors ?? []) {
       if (a.k === 'lantern') { list.push({ y: a.y * TS + 6, fn: () => { const X = q(a.x * TS), Y = q(a.y * TS + 6); if (a.lit) { g.fillStyle = 'rgba(255,170,60,.16)'; g.fillRect(X - 22, Y - 40, 44, 44); g.fillStyle = 'rgba(255,200,90,.2)'; g.fillRect(X - 12, Y - 30, 24, 24); } blit(g, shadowSprite(8), X, Y); blit(g, lifeProp('lantern', a.lit ? 1 : 0), X, Y - 12 - Math.sin(t / 500 + a.x) * 2); if (dist(px, py, a.x, a.y) < 3.6) drawTag(g, a.lit ? 'Lit lantern' : 'Festival Lantern', X, Y - 40, a.lit ? '#ffd890' : '#ffffff'); } }); continue; }
       if (a.k === 'wagon') { list.push({ y: a.y * TS + 10, fn: () => { const X = q(a.x * TS), Y = q(a.y * TS + 10), spr = lifeProp('wagon', a.mv ? Math.floor(t / 160) % 4 : 0); blit(g, shadowSprite(26), X, Y); if (a.d === 'l') { g.save(); g.translate(X, 0); g.scale(-1, 1); blit(g, spr, 0, Y - 2); g.restore(); } else blit(g, spr, X, Y - 2); if (dist(px, py, a.x, a.y) < 5) drawTag(g, a.n, X, Y - 54, '#ffe9a8'); } }); continue; }

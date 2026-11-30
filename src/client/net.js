@@ -68,8 +68,9 @@ function connectWsOnce(url, login) {
     if (login.create && restore) { clearTimeout(timer); try { ws.close(); } catch {} return reject(new Error(`A character named ${login.name} is saved in this browser from this server. Creating a new one would overwrite it — use "Log in as existing" (it restores that character), or pick another name.`)); }
     if (login.create) restore = null;
     ws.onopen = () => ws.send(JSON.stringify({ t: 'login', ver: PROTOCOL, ...login, ...(restore ? { restore } : {}) }));
+    let lastIn = Date.now();
     ws.onmessage = (ev) => {
-      let m; try { m = JSON.parse(ev.data); } catch { return; }
+      lastIn = Date.now(); let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.t === 'vault') { try { localStorage.setItem(VK, JSON.stringify({ rec: m.rec, sig: m.sig })); } catch { /* quota */ } return; }
       if (!welcomed) {
         if (m.t === 'login.error') { clearTimeout(timer); ws.close(); return reject(new Error(m.error)); }
@@ -82,8 +83,8 @@ function connectWsOnce(url, login) {
     };
     ws.onerror = () => { if (!welcomed) { clearTimeout(timer); reject(new Error('Could not reach the server. Check the address and that it is running.'), true); } };
     ws.onclose = () => { if (welcomed && !net.closed) net.emit({ t: 'disconnected' }); else if (!welcomed) reject(new Error('Connection closed.'), true); };
-    // latency probe
-    const pinger = setInterval(() => { if (ws.readyState === 1) net.send({ t: 'ping', c: performance.now() }); else clearInterval(pinger); }, 4000);
+    // latency probe, and a watchdog: the server talks to a connected player ten times a second, so 15 s of silence means the link is dead even if the socket has not noticed
+    const pinger = setInterval(() => { if (ws.readyState !== 1) { clearInterval(pinger); return; } net.send({ t: 'ping', c: performance.now() }); if (welcomed && Date.now() - lastIn > 15000) { clearInterval(pinger); net.closed = true; try { ws.close(); } catch {} net.emit({ t: 'disconnected', msg: 'The connection went quiet.' }); } }, 4000);
     net.on('pong', (m) => { net.ping = Math.round(performance.now() - m.c); });
   });
 }

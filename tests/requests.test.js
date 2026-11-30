@@ -76,7 +76,7 @@ test('chests never hold gear any more', () => {
 
 test('enemies keep chasing until you are very far away, wait 10 s after the last hit, then heal slowly', () => {
   const { srv, clock, advance } = world(); const p = client(srv, 'Runner', 'warrior'); p.P.level = 30; srv.recalc(p.S); p.S.hp = p.S.rt.maxHp;
-  const mob = srv.mobs.find((m) => m.map === 'quarry' && !m.boss); const map = getMap('quarry'); p.S.map = 'quarry'; p.S.x = mob.hx + 1; p.S.y = mob.hy; p.S.immuneUntil = 0; p.S.iframeUntil = 1e12;
+  const mob = (srv.wakeMap('quarry'), srv.mobs).find((m) => m.map === 'quarry' && !m.boss); const map = getMap('quarry'); p.S.map = 'quarry'; p.S.x = mob.hx + 1; p.S.y = mob.hy; p.S.immuneUntil = 0; p.S.iframeUntil = 1e12;
   assert.equal(srv.mobTarget(mob, clock.t)?.id, p.S.id, 'it notices you'); mob.target = p.S.id;
   p.S.x = mob.x + 25; p.S.y = mob.y; assert.equal(srv.mobTarget(mob, clock.t)?.id, p.S.id, 'still following 25 tiles away, far from its spawn');
   p.S.x = mob.x + 40; assert.equal(srv.mobTarget(mob, clock.t), null, 'gives up only when you are very far');

@@ -1,12 +1,43 @@
 // LIFE ART. The props you can interact with out in the wild (berry bush, fairy ring, fishing spot, beehive, scarecrow, signpost, cooking fire), the actors of the
 // world events (caravan wagon, festival lantern) and the little animals that move about on their own. Same lit-volume style as the other props (art.js).
 import { sprite, hash } from './px.js';
-import { ball, cyl, slab, hcyl, ramp, WOOD, STRAW, LEAF, STONE, IRON, CLOTH } from './art.js';
+import { ball, cyl, slab, hcyl, ramp, WOOD, STRAW, LEAF, STONE, IRON, CLOTH, GOLD } from './art.js';
 
 const memo = new Map(); const once = (k, f) => { let v = memo.get(k); if (!v) { v = f(); memo.set(k, v); } return v; };
 const BERRY = ramp('#c8283c'), BLUE = ramp('#4a5ac8'), SHROOM = ramp('#d8503a'), HIVE = ramp('#d8a84a');
 
+const IRONB = ramp('#5a5a66'), TERRA = ramp('#c0643e'), SOIL = ramp('#6a4a30'), LOG = ramp('#9a6a3a');
+const signIcon = (p, v) => {                                                                                // what a hanging shop sign shows
+  switch (v) {
+    case 0: p.r(7, 8, 8, 2, IRON[3]); p.r(9, 10, 4, 3, IRON[2]); p.r(6, 13, 10, 2, IRON[1]); p.r(5, 7, 2, 2, IRON[3]); break;                                                  // anvil
+    case 1: ball(p, 11, 12, 3.6, 3.2, ramp('#7ad0c8')); p.r(10, 6, 2, 4, '#e8f4f8'); p.p(10, 5, '#a87a48'); p.p(11, 5, '#a87a48'); break;                                          // flask
+    case 2: p.r(8, 8, 6, 7, '#e8d8a8'); p.r(8, 8, 6, 2, '#fffbe8'); p.r(14, 9, 2, 4, '#b8a070'); p.r(8, 14, 6, 1, '#8a7040'); break;                                               // mug
+    case 3: ball(p, 11, 11, 3.8, 3.8, GOLD); p.p(11, 11, '#8a6a10'); p.p(10, 10, '#fff6c0'); break;                                                                                // coin
+    case 4: p.r(10, 6, 2, 8, IRON[3]); p.r(6, 8, 10, 1, IRON[3]); p.r(5, 9, 3, 3, GOLD[2]); p.r(14, 9, 3, 3, GOLD[2]); p.r(8, 14, 6, 1, IRON[2]); break;                           // scales
+    case 5: p.r(6, 8, 10, 7, '#8a3a40'); p.r(7, 9, 8, 5, '#e8e0c8'); p.r(11, 8, 1, 7, '#8a3a40'); break;                                                                          // book
+    case 6: ball(p, 11, 11, 4.6, 3, ramp('#d8a44a')); p.p(9, 10, '#fff0b0'); p.p(11, 9, '#fff0b0'); p.p(13, 10, '#fff0b0'); break;                                                // loaf
+    default: p.r(10, 6, 2, 9, IRON[4]); p.r(7, 11, 8, 2, GOLD[3]); p.r(10, 15, 2, 2, '#6a3a1c'); break;                                                                           // sword
+  }
+};
 export const LIFE_PROPS = {
+  doormat: () => sprite(20, 9, (p) => { p.r(1, 1, 18, 7, '#5a2e28'); p.r(2, 2, 16, 5, '#8c4a3a'); p.r(3, 3, 14, 3, '#d8b050'); p.r(4, 4, 12, 1, '#8c4a3a'); for (let x = 1; x < 19; x += 2) { p.p(x, 0, '#c89a50'); p.p(x, 8, '#c89a50'); } }, { outline: null }),
+  walllamp: (a = 0) => sprite(10, 19, (p) => { p.r(0, 3, 5, 2, IRONB[3]); p.r(4, 2, 2, 5, IRONB[3]); p.r(3, 6, 4, 1, IRONB[2]); p.ell(5, 11, 3.4, 4, '#3a3a44'); p.ell(5, 11, 2.6, 3.2, a ? '#ffb84a' : '#ffa030'); p.ell(4.5, 10.5, 1.2, 1.8, '#fff2b0'); p.r(3, 15, 4, 1, IRONB[2]); }),
+  shopsign: (v = 0) => sprite(24, 26, (p) => {
+    p.r(0, 2, 24, 2, IRONB[3]); p.r(0, 4, 24, 1, IRONB[1]); p.line(5, 4, 5, 8, '#3a3a44'); p.line(18, 4, 18, 8, '#3a3a44');
+    p.r(2, 8, 20, 16, WOOD[1]); p.r(3, 9, 18, 14, WOOD[2]); p.r(3, 9, 18, 1, WOOD[4]); p.r(2, 8, 1, 16, WOOD[3]); p.r(3, 22, 18, 1, WOOD[0]); signIcon(p, v);
+  }),
+  windowbox: () => sprite(20, 9, (p) => { p.r(0, 3, 20, 5, WOOD[2]); p.r(0, 3, 20, 1, WOOD[4]); p.r(0, 7, 20, 1, WOOD[0]); for (let i = 0; i < 6; i++) { const x = 1 + i * 3, c = i % 3 === 0 ? '#e0344a' : i % 3 === 1 ? '#ffe36b' : '#f0a0d0'; p.r(x, 1, 2, 2, c); p.p(x, 0, c); p.p(x + 1, 2, '#3a8a40'); } for (let x = 0; x < 20; x += 2) p.p(x, 2, '#3a8a40'); }),
+  planter: (a = 0) => sprite(14, 17, (p) => { p.r(3, 9, 8, 7, TERRA[2]); p.r(3, 9, 8, 1, TERRA[4]); p.r(2, 8, 10, 2, TERRA[3]); p.r(4, 15, 6, 1, TERRA[0]); p.r(3, 9, 1, 6, TERRA[3]); p.r(10, 9, 1, 6, TERRA[1]); for (const [x, y, c] of [[4, 4, '#e0344a'], [7, 2, '#ffe36b'], [10, 5, '#f0a0d0'], [6, 6, '#ffffff']]) { p.line(x, y + 2, x, 8, '#3a8a40'); ball(p, x, y, 1.8, 1.8, ramp(c)); } }),
+  woodpile: () => sprite(24, 19, (p) => {
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - (r === 2 ? 1 : 0); i++) { const x = 2 + i * 4 + (r === 1 ? 2 : r === 2 ? 4 : 0), y = 13 - r * 4; ball(p, x + 2, y, 2.2, 2.2, LOG); p.ell(x + 2, y, 1.1, 1.1, '#d8b070'); }
+    p.r(2, 14, 20, 2, LOG[0]); cyl(p, 18, 5, 5, 6, WOOD, true); p.line(20, 1, 20, 6, '#6a4a2a'); p.r(18, 0, 4, 2, IRONB[3]);
+  }),
+  garden: () => sprite(48, 36, (p) => {
+    p.r(2, 6, 44, 26, SOIL[1]); p.r(2, 6, 44, 26, SOIL[1]);
+    for (let row = 0; row < 3; row++) { const y = 10 + row * 8; p.r(4, y + 3, 40, 2, SOIL[0]); for (let i = 0; i < 9; i++) { const x = 6 + i * 4.4 | 0; if (row === 0) { ball(p, x, y, 2.4, 2.2, LEAF); p.p(x - 1, y - 1, '#a8e098'); } else if (row === 1) { p.line(x, y + 2, x, y - 2, '#3a8a40'); p.p(x - 1, y - 2, '#4faa4a'); p.p(x + 1, y - 2, '#4faa4a'); p.p(x, y + 3, '#e08a3a'); } else { p.line(x, y + 3, x, y - 4, STRAW[2]); p.p(x - 1, y - 3, STRAW[3]); p.p(x + 1, y - 2, STRAW[3]); } } }
+    for (let x = 0; x < 48; x += 4) { p.r(x, 2, 2, 6, WOOD[3]); p.p(x, 2, WOOD[4]); p.p(x + 1, 3, WOOD[1]); p.r(x, 32, 2, 4, WOOD[3]); }
+    p.r(0, 4, 48, 1, WOOD[2]); p.r(0, 34, 48, 1, WOOD[2]); for (const y of [8, 14, 20, 26]) { p.r(0, y, 2, 2, WOOD[3]); p.r(46, y, 2, 2, WOOD[3]); }
+  }),
   berrybush: (a = 0) => sprite(20, 17, (p) => {
     ball(p, 10, 10, 8, 6, LEAF); ball(p, 5.5, 11, 4.5, 3.8, ramp('#3f8a3c')); ball(p, 14.5, 11.5, 4.5, 3.6, ramp('#52a04a'));
     for (const [x, y, c] of [[6, 8, BERRY], [11, 6, BERRY], [14, 10, BERRY], [8, 12, BLUE], [12, 12, BERRY], [4, 11, BERRY]]) { ball(p, x, y, 1.6, 1.6, c); p.p(x - 1, y - 1, '#ffe8ee'); }

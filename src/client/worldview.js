@@ -19,6 +19,7 @@ import { hash as hash2, C, q, blit, flipped, drawText, drawTag, cellAt, pdisc, p
 import { stoneSprite, groundTile, wallSprite, doorSprite, treeSprite, rockSprite, rugTile, cliffSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
 import { uiIcon } from './icons.js';
 import { LifeView, srvTime } from './lifeview.js';
+import { lifeProp } from './life.js';
 import { folkNow } from '../living.js';
 import { eventCtx } from './lifeview.js';
 import { navTarget } from './worldmap.js';
@@ -91,7 +92,7 @@ export class WorldView {
     this.mapId = id; this.map = getMap(id); this.doors.clear(); this.life.setMap(id);
     this.ground = new GroundLayer(this.map);
     this.mountains = !this.map.cave && this.map.theme !== 'cave' && this.map.theme !== 'hollow' ? new MountainLayer(this.map) : null;   // outdoor rock is mountain relief
-    { const L = [], R = { lamp: 100, campfire: 84, cookfire: 80, furnace: 64, fireplace: 64, window: 46, fountain: 40, obelisk: 50 }; for (const d of this.map.decor) if (R[d.kind]) L.push({ x: (d.x + (d.w ?? 1) / 2) * TS, y: (d.y + 0.5) * TS, r: R[d.kind], w: d.kind === 'window' }); for (const p of this.map.points) if (['camp', 'waystone', 'forge', 'cauldron', 'exchange', 'board'].includes(p.kind)) L.push({ x: p.x * TS, y: p.y * TS, r: p.kind === 'waystone' ? 80 : 60 }); this.lights = L; }
+    { const L = [], R = { lamp: 100, campfire: 84, cookfire: 80, walllamp: 62, furnace: 64, fireplace: 64, window: 46, fountain: 40, obelisk: 50 }; for (const d of this.map.decor) if (R[d.kind]) L.push({ x: (d.x + (d.w ?? 1) / 2) * TS, y: (d.y + 0.5) * TS, r: R[d.kind], w: d.kind === 'window' }); for (const p of this.map.points) if (['camp', 'waystone', 'forge', 'cauldron', 'exchange', 'board'].includes(p.kind)) L.push({ x: p.x * TS, y: p.y * TS, r: p.kind === 'waystone' ? 80 : 60 }); this.lights = L; }
     const m = this.map, c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
     const g = c.getContext('2d'), P = PAL[m.theme], H = (a) => hex(a[0]);
     const col = { [T.GRASS]: H(P.grass), [T.PATH]: H(P.path), [T.WATER]: H(P.water), [T.TREE]: [30, 70, 40], [T.ROCK]: H(P.rock), [T.WALL]: [150, 140, 130], [T.FLOOR]: H(P.floor), [T.SAND]: H(P.sand), [T.HOLLOW]: H(P.hollow), [T.CRYSTAL]: [150, 120, 230], [T.DOOR]: [200, 160, 90], [T.COBBLE]: H(P.cobble), [T.BRIDGE]: H(P.floor), [T.SHELF]: [90, 60, 40], [T.RUG]: H(P.rug), [T.VOID]: H(P.void), [T.CHASM]: [5, 5, 10] };
@@ -239,6 +240,10 @@ export class WorldView {
       if (d.x * TS > camX + this.vw + 64 || (d.x + d.w) * TS < camX - 64 || d.y * TS > camY + this.vh + 64 || (d.y + d.h) * TS < camY - 64) continue;
       const cx = (d.x + d.w / 2) * TS, foot = (d.y + d.h) * TS;
       if (d.kind === 'stone') { const spr = stoneSprite(m.rock, d.v ?? 1); list.push({ y: foot - 2, fn: () => blit(g, spr, cx, foot + 2) }); continue; }
+      if (d.kind === 'doormat') { list.push({ y: foot - 40, fn: () => blit(g, lifeProp('doormat'), cx, foot - 2) }); continue; }
+      if (d.kind === 'walllamp') { list.push({ y: foot + 2, fn: () => blit(g, lifeProp('walllamp', f2), cx, foot - 8) }); continue; }
+      if (d.kind === 'shopsign') { list.push({ y: foot + 2, fn: () => blit(g, lifeProp('shopsign', d.v ?? 0), cx + 2, foot - 6) }); continue; }
+      if (d.kind === 'windowbox') { list.push({ y: foot + 1, fn: () => { g.drawImage(prop('window', f2), d.x * TS + 6, foot - 28, 20, 20); blit(g, lifeProp('windowbox'), cx, foot - 6); } }); continue; }
       if (d.kind === 'window') { list.push({ y: foot + 1, fn: () => g.drawImage(prop('window', f2), d.x * TS + 6, foot - 28, 20, 20) }); continue; }
       const anim = { furnace: f3, cauldron: f3, lamp: f2, fireplace: f3, fountain: f2, obelisk: f2, campfire: f3, cookfire: f3, fishspot: Math.floor(t / 520) % 3, scarecrow: f2, beehive: f2, mushroomring: Math.floor(t / 600) % 4 }[d.kind] ?? (d.kind === 'counter' ? (d.x + d.y) % 2 : 0);
       const spr = prop(d.kind, anim);

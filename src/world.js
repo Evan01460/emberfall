@@ -1290,7 +1290,41 @@ const framed = (id, legacy) => () => reframe(prep(legacy()), REFRAME_CFG[id]);
 const RAID_BUILDERS = Object.fromEntries(Object.values(RAIDS).flatMap((R) => R.wings.map((W) => [W.id, () => genRaidArena(R, W)])));
 const BUILDERS = { town: framed('town', buildTown), quarry: framed('quarry', buildQuarry), gloomwood: framed('gloomwood', buildGloomwood), archive: buildArchive, hollow_reach: framed('hollow_reach', buildShadowReach), hollow_depths: framed('hollow_depths', buildShadowDepths), ...Object.fromEntries(Object.entries(DUN).map(([id, S]) => [id, () => genDungeon(S)])), raid_bastion: buildRaid, guild_raid: buildGuildRaid, ...RAID_BUILDERS, root_cellar: buildRootCellar, world_tree: buildWorldTree, sunken_vault: buildSunkenVault, void_rift: buildVoidRift, ...Object.fromEntries(Object.entries(Z).map(([id, S]) => [id, () => (S.kind === 'cave' ? genCave(S) : genOutdoor(S))])) };
 const cache = {};
-export function getMap(id) { if (!cache[id]) { cache[id] = BUILDERS[id](); if (!cache[id].reframe) { openNewExits(cache[id]); addHiddenSpots(cache[id]); } } return cache[id]; }
+// BUILDING DETAIL. A door in a bare wall looks wrong, so every door gets what it should have: a doormat, a lantern either side, flower pots, and - if it is a shop, a smithy,
+// an inn - the hanging sign of its trade; the walls get windows (some with flower boxes); a house gets a woodpile and often a fenced vegetable garden. All placed from a hash of the
+// position (never from the generator's random stream), so it is the same on the server and every client and nothing else in the world moves.
+const TRADE_SIGN = { forge: 0, cauldron: 1, tavern: 2, vendor: 3, exchange: 4, bazaar: 4, board: 5, lectern: 5, shelf: 5 };
+function dressBuildings(m) {
+  if (m.dressed) return; m.dressed = true; if (m.dungeon || m.cave || m.raidArena || m.theme === 'hollow' || m.theme === 'cave' || m.id === 'archive') return;
+  let sd = 3; for (const ch of m.id) sd = (sd * 31 + ch.charCodeAt(0)) | 0; sd = Math.abs(sd) % 9973;
+  const W = m.w, t = (x, y) => tileAt(m, x, y), open = new Set(); for (const d of m.decor) for (let j = 0; j < (d.h ?? 1); j++) for (let i = 0; i < (d.w ?? 1); i++) open.add((d.y + j) * W + d.x + i);
+  const free = (x, y) => !open.has(y * W + x), ground = (x, y) => t(x, y) === T.GRASS || t(x, y) === T.SAND || t(x, y) === T.PATH || t(x, y) === T.COBBLE, soft = (x, y) => t(x, y) === T.GRASS || t(x, y) === T.SAND;
+  const facade = (x, y) => t(x, y) === T.WALL && ground(x, y + 1) && (t(x, y - 1) === T.FLOOR || t(x, y - 1) === T.WALL || t(x, y - 1) === T.RUG || t(x, y - 1) === T.SHELF);
+  const put = (kind, x, y, o = {}) => { deco(m, kind, x, y, { solid: false, ...o }); if (o.v != null) m.decor[m.decor.length - 1].v = o.v; open.add(y * W + x); };
+  const doors = []; for (let y = 2; y < m.h - 1; y++) for (let x = 1; x < W - 1; x++) if (t(x, y) === T.DOOR && ground(x, y + 1)) doors.push([x, y]);
+  const wins = [...m.decor.filter((d) => d.kind === 'window').map((d) => [d.x, d.y])];
+  for (const [x, y] of doors) {
+    // which trade is inside? the nearest station or shopkeeper behind this door
+    let best = null, bd = 99; for (const p of m.points) { const k = p.kind === 'npc' ? p.role : p.kind; if (TRADE_SIGN[k] == null) continue; if (p.y > y || p.y < y - 12 || Math.abs(p.x - x) > 9) continue; const d = Math.abs(p.x - x) + (y - p.y); if (d < bd) { bd = d; best = TRADE_SIGN[k]; } }
+    if (soft(x, y + 1) || t(x, y + 1) === T.PATH || t(x, y + 1) === T.COBBLE) { if (free(x, y + 1) && !m.points.some((p) => Math.floor(p.x) === x && Math.floor(p.y) === y + 1)) put('doormat', x, y + 1); }
+    for (const dx of [-2, 2]) if (facade(x + dx, y) && free(x + dx, y)) put('walllamp', x + dx, y);
+    if (best != null && facade(x + 1, y) && free(x + 1, y)) put('shopsign', x + 1, y, { v: best });
+    else if (best != null && facade(x - 1, y) && free(x - 1, y)) put('shopsign', x - 1, y, { v: best });
+    for (const dx of [-1, 1]) if (soft(x + dx, y + 1) && free(x + dx, y + 1) && hh(x + dx, y, sd + 1) < 0.6 && !m.points.some((p) => Math.floor(p.x) === x + dx && Math.floor(p.y) === y + 1)) put('planter', x + dx, y + 1);
+    if (best == null) {                                                                                                                        // a private house: woodpile and a vegetable garden
+      const wx = x + (hh(x, y, sd + 2) < 0.5 ? 3 : -3);
+      if (soft(wx, y + 1) && free(wx, y + 1) && hh(x, y, sd + 3) < 0.55 && !m.points.some((p) => Math.floor(p.x) === wx && Math.floor(p.y) === y + 1)) { deco(m, 'woodpile', wx, y + 1, { solid: true }); open.add((y + 1) * W + wx); if (!everythingReachable(m)) { m.decor.pop(); m.solid[(y + 1) * W + wx] = 0; open.delete((y + 1) * W + wx); } }
+      const gx = x + (hh(x, y, sd + 4) < 0.5 ? 5 : -7), gy = y + 2; let ok = hh(x, y, sd + 5) < 0.5 && m.shape; for (let j = 0; j < 3 && ok; j++) for (let i = 0; i < 3; i++) if (!soft(gx + i, gy + j) || !free(gx + i, gy + j) || m.points.some((p) => Math.abs(p.x - gx - i) < 1.5 && Math.abs(p.y - gy - j) < 1.5)) { ok = false; break; }
+      if (ok) { deco(m, 'garden', gx, gy, { solid: true, w: 3, h: 3 }); for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) open.add((gy + j) * W + gx + i); if (!everythingReachable(m)) { m.decor.pop(); for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) m.solid[(gy + j) * W + gx + i] = 0; } }
+    }
+  }
+  // windows along the front walls, some with a flower box
+  for (let y = 2; y < m.h - 1; y++) for (let x = 2; x < W - 2; x++) {
+    if (!facade(x, y) || !free(x, y) || doors.some(([dx, dy]) => dy === y && Math.abs(dx - x) < 3)) continue; if (hh(x, y, sd + 6) > 0.3) continue;
+    if (wins.some(([wx, wy]) => wy === y && Math.abs(wx - x) < 4)) continue; wins.push([x, y]); put(hh(x, y, sd + 7) < 0.5 ? 'windowbox' : 'window', x, y);
+  }
+}
+export function getMap(id) { if (!cache[id]) { cache[id] = BUILDERS[id](); if (!cache[id].reframe) { openNewExits(cache[id]); addHiddenSpots(cache[id]); } dressBuildings(cache[id]); } return cache[id]; }
 export { FAR_POS };
 export const MAP_IDS = Object.keys(BUILDERS);
 export const realmOf = (mapId) => (getMap(mapId).theme === 'hollow' ? 'hollow' : 'main');

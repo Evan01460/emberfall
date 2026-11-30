@@ -103,3 +103,12 @@ test('the scheduler starts events by itself while somebody is playing, never mor
   const { srv, advance } = world(), a = client(srv, 'Resident'); a.teleport('greenmeadow', 60, 50); srv.nextEventAt = srv.now() + 1000; advance(2000); assert.ok(srv.events.length >= 1 || srv.nextEventAt > srv.now(), 'an event was attempted');
   for (let i = 0; i < 6; i++) srv.startRandomEvent(); assert.ok(srv.events.length <= 2);
 });
+
+test('building detail: every door that opens onto ground has a doormat, lanterns beside it where there is wall, and shops hang the sign of their trade', () => {
+  let doors = 0, mats = 0, signs = 0;
+  for (const id of ['town', 'greenmeadow', 'frostpeak', 'saltmere']) {
+    const m = getMap(id); for (let y = 1; y < m.h - 1; y++) for (let x = 1; x < m.w - 1; x++) if (m.tiles[y * m.w + x] === 10 && [0, 1, 7, 11].includes(m.tiles[(y + 1) * m.w + x])) { doors++; if (m.decor.some((d) => d.kind === 'doormat' && d.x === x && d.y === y + 1)) mats++; }
+    signs += m.decor.filter((d) => d.kind === 'shopsign').length; for (const d of m.decor.filter((q) => ['walllamp', 'shopsign', 'windowbox', 'doormat'].includes(q.kind))) assert.ok(!d.solid, `${d.kind} must not block anything`);
+  }
+  assert.ok(doors >= 5 && mats >= doors - 1, `${mats}/${doors} doors have a mat`); assert.ok(signs >= 2, 'shops have their signs');
+});

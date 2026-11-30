@@ -143,7 +143,7 @@ Eight more raids, one for every band of levels, each with its own bosses, its ow
 |---|---|---|---|
 | **The Barrow of the Hollow King** | Gloomwood | 8+ | Oakheart (thorn warden) · the twin hags Mossveil & Rotmaw · Aldous, the Hollow King |
 | **The Tidegrave Reliquary** | Saltmere Coast | 16+ | Brineclaw the gate crab · the twin sirens · Admiral Vess and his drowned crew · Ulmaroth, the Black Tide |
-| **Rimefang's Aerie** | Frostpeak | 24+ | Grukk the yeti chieftain · Isolde the frost-witch & her wolf Skoll · Boreas the storm · Rimefang the frost wyrm |
+| **Rimefang's Aerie** | Frostpeak | 24+ | Grukk the yeti chieftain · Isolde the frost-witch & her stag Skoll · Boreas the storm · Rimefang the frost wyrm |
 | **The Tomb of the Sun-King** | Sunscorch Dunes | 32+ | Matriarch Ankhet · Embalmer Nebet-Ka · the twin djinn · Amun-Khet, the Sun-King |
 | **The Mycelial Heart** | Sporewilds | 56+ | Capmother Vessa · the twin weavers Isk & Osk · Elder Blightoak · Ur-Mycelium |
 | **The Grand Orrery** | Clockwork Dominion | 68+ | Piston-Warden Brassgrim · the twin Reflections (Dawn & Dusk) · the Calibrator · Grandmaster Horologe |

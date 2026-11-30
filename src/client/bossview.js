@@ -61,6 +61,10 @@ export function drawBoss(g, mb, d, t, shake, pushFx) {
     if (mb.en) { g.globalAlpha = 0.18 + 0.12 * Math.sin(t / 70); g.fillStyle = '#ff2a1a'; g.drawImage(tintOf(base, '#ff2a1a'), px, py, dw, dh); g.globalAlpha = 1; }
   }
   const top = py;
+  // adornments that set a boss apart from the others of its shape: a crown for the kings, a halo for the angelic
+  if (d.adorn && !entering) { const hx = X + ox, hy = py + 2 * S, wv = Math.round(W0 * 0.26 / C) * C;
+    if (d.adorn === 'crown') { const gold = d.color === '#ffffff' ? '#ffffff' : '#ffd84a'; g.fillStyle = shade(gold, 0.6); g.fillRect(q(hx - wv / 2), q(hy - 3 * C * S / 2), wv, 3 * C * S / 2); g.fillStyle = gold; g.fillRect(q(hx - wv / 2), q(hy - 3 * C * S / 2), wv, C); for (let i = 0; i < 5; i++) { const sx2 = hx - wv / 2 + (i / 4) * (wv - C * 2), hh = (i % 2 ? 4 : 7) * S; g.fillStyle = gold; g.fillRect(q(sx2), q(hy - 3 * C * S / 2 - hh), C * 2, hh); cellAt(g, sx2, hy - 3 * C * S / 2 - hh - C, '#ffffff'); } g.globalAlpha = 0.25 + 0.15 * Math.sin(t / 200); pdisc(g, hx, hy - 8 * S, Math.round(wv * 0.9 / C) * C, gold, 1); g.globalAlpha = 1; }
+    else if (d.adorn === 'halo') { const r = Math.round(W0 * 0.2 / C) * C, hy2 = hy - 10 * S + Math.sin(t / 500) * 3; g.globalAlpha = 0.35; pring(g, hx, hy2, r + C * 2, C * 3, '#fff0a0'); g.globalAlpha = 1; pring(g, hx, hy2, r, C * 2, '#fff8c8'); for (let i = 0; i < 6; i++) { const a = t / 700 + (i / 6) * 6.283; cellAt(g, hx + Math.cos(a) * (r + C), hy2 + Math.sin(a) * (r + C) * 0.45, '#ffffff', 1); } } }
   // ── front effects: element particles ──
   const cx = X + ox, cy = Y - dh * 0.5 - lift, N = 12 + 3 * S;
   for (let i = 0; i < N; i++) {

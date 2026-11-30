@@ -28,6 +28,7 @@ import { WARES, renownTier } from '../wares.js';
 import { DRAUGHT_FX } from '../custom.js';
 import { livingMethods } from './living.js';
 import { helpMethods } from './help.js';
+import { gimmickMethods } from './gimmicks.js';
 
 export const DAY_MS = 60000;
 const SNAP_MS = 100, ME_MS = 120, SNAP_REACH_X = 34, SNAP_REACH_Y = 22;   // the screen shows ~20 x 12 tiles; creatures are sent from well beyond that so nothing pops in
@@ -158,6 +159,7 @@ export class GameServer {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     if (S.dead) { S.conn.send({ t: 'correct', x: S.x, y: S.y }); return; }
     if (nw < S.dashLock) return;                       // mid-dash: the server already moved you
+    if (S.rootUntil > nw) { S.conn.send({ t: 'correct', x: S.x, y: S.y }); return; }   // held fast by a boss's gimmick
     if (Number.isFinite(+m.a)) S.aim = +m.a;
     const dt = clamp((nw - S.lastMoveAt) / 1000, 0.02, 1.2); S.lastMoveAt = nw;
     const maxD = PLAYER_SPEED * dt * 1.6 + 0.4;
@@ -776,7 +778,7 @@ export class GameServer {
 
   // the dynamic part of a creature's snapshot entry (see broadcastSnaps)
   mobDyn(m, nw) {
-    return { id: m.id, bo: m.boss ? 1 : 0, x: +m.x.toFixed(2), y: +m.y.toFixed(2), h: Math.round(m.hp), sn: m.stunUntil > nw ? 1 : 0, vu: m.vulnUntil > nw ? 1 : 0, ch: m.target ? 1 : 0, fl: nw - m.flash < 120 ? 1 : 0, en: m.enraged ? 1 : 0,
+    return { id: m.id, bo: m.boss ? 1 : 0, x: +m.x.toFixed(2), y: +m.y.toFixed(2), h: Math.round(m.hp), sn: m.stunUntil > nw ? 1 : 0, vu: m.vulnUntil > nw ? 1 : 0, im: m.immune ? 1 : 0, rf: m.reflectUntil > nw ? 1 : 0, ca: m.castUntil > nw ? 1 : 0, ch: m.target ? 1 : 0, fl: nw - m.flash < 120 ? 1 : 0, en: m.enraged ? 1 : 0,
       w: m.wind ? { k: m.wind.mv.kind, p: Math.min(1, (nw - m.wind.t0) / m.wind.dur), a: +m.wind.a.toFixed(2), tx: +m.wind.tx.toFixed(2), ty: +m.wind.ty.toFixed(2), r: m.wind.mv.radius ?? 0, rg: m.wind.mv.range ?? 0, ar: m.wind.mv.arc ?? 0, at: m.wind.mv.at ?? '', ds: m.wind.mv.dist ?? 0 } : null };
   }
   warmMap(id) { getMap(id); this.nodeIdsOf(id); }   // build a region ahead of the first visitor
@@ -817,4 +819,4 @@ export class GameServer {
   on_who(S) { S.conn.send({ t: 'who', players: [...this.sessions.values()].map((o) => ({ n: o.P.name, c: o.P.classId, l: o.P.level, map: getMap(o.map).name })) }); }
 }
 
-Object.assign(GameServer.prototype, combatMethods, progressMethods, liveMethods, raidMethods, bossMethods, upgradeMethods, adventureMethods, scriptMethods, pvpMethods, requestMethods, livingMethods, helpMethods);
+Object.assign(GameServer.prototype, gimmickMethods, combatMethods, progressMethods, liveMethods, raidMethods, bossMethods, upgradeMethods, adventureMethods, scriptMethods, pvpMethods, requestMethods, livingMethods, helpMethods);

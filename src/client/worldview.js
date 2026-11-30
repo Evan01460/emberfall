@@ -24,7 +24,8 @@ import { eventCtx, folkFrame } from './lifeview.js';
 import { navTarget } from './worldmap.js';
 import { drawHazards } from './hazards.js';
 import { drawScriptFx } from './scriptfx.js';
-import { casts, drawGround, drawAir, drawNumbers, drawWork, drawSwing, hooks, ingest } from './fx.js';
+import { casts, drawGround, drawAir, drawNumbers, drawWork, drawSwing, hooks, ingest, pushFx } from './fx.js';
+import { drawBoss } from './bossview.js';
 
 const NPC_COLORS = { vendor: '#8a5a2b', lore: '#3d5a8a', tavern: '#8a3d3d', hidden: '#6a3d8a' };
 const NPC_CLS = (id) => (id.includes('vendor') ? 'merchant' : id.includes('warden') ? 'warrior' : id.includes('innkeeper') ? 'blacksmith' : id.includes('keeper') ? 'archivist' : id.includes('broker') ? 'broker' : id.includes('brew') ? 'alchemist' : id.includes('stranger') ? 'desperado' : 'warrior');
@@ -196,7 +197,10 @@ export class WorldView {
     if (!blocked && !this.dash && (moving && now - this.lastSent > 80 || st !== this.lastSentState)) { this.lastSent = now; this.lastSentState = st; G.net.send({ t: 'move', x: +G.pos.x.toFixed(3), y: +G.pos.y.toFixed(3), d: G.dir, mv: moving ? 1 : 0, a: +this.aim.toFixed(2) }); }
     const k = 1 - Math.exp(-dt * 14);
     for (const e of [...G.players.values(), ...G.mobs.values()]) { if (e.rx === undefined) { e.rx = e.x; e.ry = e.y; } const ox = e.rx, oy = e.ry; e.rx += (e.x - e.rx) * k; e.ry += (e.y - e.ry) * k; e.vx = e.rx - ox; e.vy = e.ry - oy; if (Math.abs(e.vx) > 0.002) e.face = e.vx > 0 ? 1 : -1; }
-    const tx = G.pos.x * TS - this.vw / 2, ty = G.pos.y * TS - this.vh / 2, ck = 1 - Math.exp(-dt * 9); this.cam.x += (tx - this.cam.x) * ck; this.cam.y += (ty - this.cam.y) * ck; this.clampCam();
+    // in a raid the camera leans towards the boss so the whole of it is in view (a massive boss would otherwise be cut off by the top of the screen)
+    let lx = 0, ly = 0; for (const mb of G.mobs.values()) { const bd = ENEMIES[mb.k]; if (bd?.big > 1 && mb.bo) { const dx = (mb.rx ?? mb.x) - G.pos.x, dy = (mb.ry ?? mb.y) - G.pos.y, d = Math.hypot(dx, dy); if (d < 22) { const k = Math.min(1, (22 - d) / 8) * (0.2 + 0.07 * bd.big); lx = dx * TS * k; ly = (dy * TS - 40 * bd.big) * k; break; } } }
+    this.lean = this.lean ?? { x: 0, y: 0 }; this.lean.x += (lx - this.lean.x) * (1 - Math.exp(-dt * 3)); this.lean.y += (ly - this.lean.y) * (1 - Math.exp(-dt * 3));
+    const tx = G.pos.x * TS - this.vw / 2 + this.lean.x, ty = G.pos.y * TS - this.vh / 2 + this.lean.y, ck = 1 - Math.exp(-dt * 9); this.cam.x += (tx - this.cam.x) * ck; this.cam.y += (ty - this.cam.y) * ck; this.clampCam();
     if (now - (this._promptAt ?? 0) > 66 || blocked) { this._promptAt = now; this.prompt = blocked ? null : this.nearest(); this.onPrompt(this.prompt); }
     if (this.flash > 0) this.flash -= dt; if (this.shake > 0) this.shake -= dt; if (this.hurtFlash > 0) this.hurtFlash -= dt;
   }
@@ -326,11 +330,12 @@ export class WorldView {
   }
   drawMob(g, mb, t) {
     const d = ENEMIES[mb.k]; if (!d) return; const X = q(mb.rx * TS), Y = q(mb.ry * TS), boss = mb.bo, moving = Math.abs(mb.vx ?? 0) + Math.abs(mb.vy ?? 0) > 0.004, fr = Math.floor(t / (moving ? 150 : 400)) % 2;
-    let spr, hgt;
+    let spr, hgt, bossTop = null;
     if (mb.k === 'reflection') { spr = personSprite('warrior', 'd', moving ? Math.floor(t / 120) % 4 : 0, mb.id, '#aab4ff'); hgt = 46; blit(g, shadowSprite(12), X, Y + 8); blit(g, spr, X, Y + 8); if (mb.fl) { g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(q(X - 12), q(Y - 40), 24, 46); } }
+    else if (d.big > 1) { hgt = 0; bossTop = drawBoss(g, mb, d, t, hooks.shake, pushFx); }
     else { spr = monsterSprite(d.shape, d.color, fr, !!mb.fl); if ((mb.face ?? 1) < 0) spr = flip(spr); hgt = spr.height * C; blit(g, shadowSprite(Math.round(spr.width * 0.7)), X, Y + 8); blit(g, spr, X, Y + 8 - (d.shape === 'wisp' ? 6 + fr * 2 : 0)); }
-    const top = Y + 8 - hgt - 6;
-    if (mb.h < mb.mh || boss) { const w = boss ? 56 : 30; g.fillStyle = '#0c0814'; g.fillRect(q(X - w / 2) - C, q(top) - C, w + 2 * C, 6 + 2 * C); g.fillStyle = mb.vu ? '#ff9ad5' : '#d9503f'; g.fillRect(q(X - w / 2), q(top), Math.round((w * Math.max(0, mb.h / mb.mh)) / C) * C, 6); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(q(X - w / 2), q(top), Math.round((w * Math.max(0, mb.h / mb.mh)) / C) * C, 2); }
+    const top = bossTop ?? (Y + 8 - hgt - 6);
+    if ((mb.h < mb.mh || boss) && !(d.big > 1)) { const w = boss ? 56 : 30; g.fillStyle = '#0c0814'; g.fillRect(q(X - w / 2) - C, q(top) - C, w + 2 * C, 6 + 2 * C); g.fillStyle = mb.vu ? '#ff9ad5' : '#d9503f'; g.fillRect(q(X - w / 2), q(top), Math.round((w * Math.max(0, mb.h / mb.mh)) / C) * C, 6); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(q(X - w / 2), q(top), Math.round((w * Math.max(0, mb.h / mb.mh)) / C) * C, 2); }
     { const dd = dist(G.pos.x, G.pos.y, mb.x, mb.y), tagFn = () => drawTag(g, `${mb.nm ?? d.name} LV${mb.l}`, X, top - 6, mb.ch ? '#ff9a8f' : '#e8e0d0'); if (boss) tagFn(); else if (dd < 7 || mb.ch) this.mobTag(dd, tagFn); }
     if (mb.ch && !mb.w) drawText(g, '!', X + 12, top + 6, '#ff3b2e', { scale: 2 });
     if (mb.sn) for (let i = 0; i < 3; i++) { const a = t / 200 + i * 2.1; cellAt(g, X + Math.cos(a) * 10, top + 8 + Math.sin(a) * 3, '#ffe36b'); }
@@ -379,6 +384,7 @@ export class WorldView {
     for (const l of this.lights ?? []) light(l.x, l.y, l.r * (0.94 + 0.06 * Math.sin(t / 220 + l.x)), l.w ? 0.8 : 1);
     light(G.pos.x * TS, G.pos.y * TS - 10, 70);
     for (const o of G.players.values()) if (o.id !== G.id) light((o.rx ?? o.x) * TS, (o.ry ?? o.y) * TS - 10, 44);
+    for (const m of G.mobs.values()) { const bd = ENEMIES[m.k]; if (bd?.big > 1) light((m.rx ?? m.x) * TS, (m.ry ?? m.y) * TS - 30 * bd.big, 90 + 55 * bd.big); }   // a raid boss lights the room it stands in
     g.imageSmoothingEnabled = false; g.drawImage(this.lightCv, 0, 0, lw * sc, lh * sc);
   }
   drawWeather(g, W, H, t, kind) {

@@ -102,7 +102,7 @@ export const combatMethods = {
     this.cast(S, sk, +m.a || 0, +m.tx, +m.ty);
   },
   on_dodge(S, m) {
-    if (!this.canAct(S)) return;
+    if (!this.canAct(S) || S.rootUntil > this.now()) return;
     const now = this.now(); if ((S.cds.dodge ?? 0) > now) return;
     S.cds.dodge = now + 1100;
     this.dash(S, +m.a || 0, 2.9, 340, 380);
@@ -294,6 +294,7 @@ export const combatMethods = {
       dmg = (mag < 1 ? calcDamage(power * (1 - mag), S.rt.atk, t.def, res(type), mult) : 0) + calcDamage(power * mag, S.rt.atk, t.def * 0.5, res('arcane'), mult);
     } else dmg = calcDamage(power, S.rt.atk, t.def, res(type), mult);
     if (t.immune) dmg = Math.max(1, Math.round(dmg * 0.1));
+    if (t.reflectUntil > now) { dmg = Math.max(1, Math.round(dmg * 0.25)); if (now >= (S.rfAt ?? 0)) { S.rfAt = now + 700; this.hurtPlayer(S, Math.round(S.rt.maxHp * (t.reflectPct ?? 0.04)), { hpUnits: true }); this.emit(t.map, { t: 'aura', x: S.x, y: S.y, r: 1.3, c: 'rage' }); } }   // a boss's reflect gimmick
     t.hp -= dmg; t.threat[S.id] = now; if (!t.target) t.target = S.id;
     t.flash = now;
     if (!t.boss || sk?.fx?.knock) { const k = (sk?.fx?.knock ?? 0.12) * (t.boss ? 0.15 : 1); const m = getMap(t.map); const nx = t.x + Math.cos(dir) * k, ny = t.y + Math.sin(dir) * k; if (!blockedAt(m, nx, ny, 0.3)) { t.x = nx; t.y = ny; } }
@@ -391,7 +392,7 @@ export const combatMethods = {
     if (mob.deadUntil) return;
     this.clearHazards(mob.id); mob.bs = null;
     const now = this.now(); mob.hp = 0; mob.deadUntil = now + (mob.boss ? 300000 : mob.elite ? 180000 : 22000 + this.rng.int(0, 15000)); mob.wind = null; mob.dash = null; mob.target = null;
-    this.emit(mob.map, { t: 'mobdeath', x: mob.x, y: mob.y, k: mob.key, boss: mob.boss ? 1 : 0 });
+    this.emit(mob.map, { t: 'mobdeath', x: mob.x, y: mob.y, k: mob.key, boss: mob.boss ? 1 : 0, big: mob.big ?? 1 });
     // contributors + nearby party members
     const who = new Set();
     for (const [id, t] of Object.entries(mob.threat)) { const S = this.sessions.get(id); if (S && S.map === mob.map && now - t < 30000) who.add(S); }

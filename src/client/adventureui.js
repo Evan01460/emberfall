@@ -32,7 +32,7 @@ export function onAdvCur(m) { G.advCur = m.cur; paintTracker(); if (isOpen('adve
 
 let el = null;
 export function paintTracker() {
-  const hud = document.getElementById('hud'); if (!hud) return; if (!el) { el = h('div', { class: 'adv-tracker' }); hud.append(el); }
+  const hud = document.querySelector('#hud .col-left') ?? document.getElementById('hud'); if (!hud) return; if (!el || el.parentNode !== hud) { el = h('div', { class: 'adv-tracker' }); hud.append(el); }
   const c = G.advCur; if (!c) { el.style.display = 'none'; return; } el.style.display = '';
   const open = c.goals.filter((g) => !g.done), doneN = c.goals.length - open.length;
   el.replaceChildren(h('div', { class: 'adv-h', onclick: () => { collapsed = !collapsed; try { localStorage.setItem('emberfall.advtrack', collapsed ? '0' : '1'); } catch { /* private mode */ } paintTracker(); } }, h('b', {}, c.mastered ? `${c.name} — mastered` : c.name), h('span', { class: 'dim' }, `${doneN}/${c.goals.length} ${collapsed ? '+' : '–'}`)),

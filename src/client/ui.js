@@ -41,7 +41,7 @@ export function buildHud(root, handlers) {
     b.addEventListener('mousedown', (e) => on(e, true)); b.addEventListener('mouseup', (e) => on(e, false)); b.addEventListener('mouseleave', (e) => on(e, false)); return b; }),
     h('button', { class: 'dp dp-e', onclick: () => handlers.interact?.() }, 'E'),
     h('div', { class: 'tpad' }, (() => { const atk = h('button', { class: 'dp dp-atk' }, I.ui('swords', 28)); atk.addEventListener('touchstart', (e) => { e.preventDefault(); handlers.touchAttack?.(true); }, { passive: false }); atk.addEventListener('touchend', (e) => { e.preventDefault(); handlers.touchAttack?.(false); }, { passive: false }); return atk; })(), ...[0, 1, 2, 3].map((i) => h('button', { class: 'dp dp-s', ontouchstart: (e) => { e.preventDefault(); handlers.touchSkill?.(i); } }, String(i + 1))), h('button', { class: 'dp dp-s', ontouchstart: (e) => { e.preventDefault(); handlers.touchDodge?.(); } }, I.skill('footnote', 28)))) : null;
-  hud = h('div', { id: 'hud' }, card, side, chat, els.hotbar, els.bossBar, els.prompt, els.invites, pad);
+  hud = h('div', { id: 'hud' }, h('div', { class: 'col-left' }, card), side, h('div', { class: 'lane-top' }, els.bossBar, els.invites), chat, els.hotbar, els.prompt, pad);
   root.append(hud);
   listen(window, 'keydown', (e) => {
     if (G.chatFocus || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName ?? '')) return;
@@ -215,13 +215,14 @@ function buildTrade() {
 }
 
 // A short call-out under the boss bar: which mechanic just started and what to do about it.
+export const topLane = () => document.querySelector('#hud .lane-top') ?? document.body;
 export function showBossMsg(e) {
   document.querySelectorAll('.bossmsg').forEach((x) => x.remove());
   const col = { fire: '#ff9a5a', ice: '#9adfff', void: '#c89aff', storm: '#ffe96a', earth: '#d8b880', poison: '#9aff8a', holy: '#fff4b0' }[e.el] ?? '#fff';
   const el = h('div', { class: `bossmsg ${e.big ? 'big' : ''}`, style: { borderColor: col, color: col } }, h('div', { class: 'bossmsg-t' }, e.text), e.hint ? h('div', { class: 'bossmsg-h' }, e.hint) : null);
-  document.getElementById('hud')?.append(el) ?? document.body.append(el); setTimeout(() => el.classList.add('out'), e.big ? 3200 : 2300); setTimeout(() => el.remove(), e.big ? 3900 : 2900);
+  topLane().append(el); setTimeout(() => el.classList.add('out'), e.big ? 3200 : 2300); setTimeout(() => el.remove(), e.big ? 3900 : 2900);
 }
 export function showAnnounce({ title, text }) {
   const el = h('div', { class: 'announce' }, h('div', { class: 'announce-t' }, title), h('div', {}, text));
-  document.body.append(el); setTimeout(() => el.classList.add('out'), 7000); setTimeout(() => el.remove(), 8000);
+  document.querySelectorAll('.announce').forEach((x) => x.remove()); topLane().append(el); setTimeout(() => el.classList.add('out'), 6000); setTimeout(() => el.remove(), 7000);
 }

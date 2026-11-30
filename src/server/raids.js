@@ -53,11 +53,11 @@ export const raidMethods = {
     const n = W.bosses.length, bs = getMap(arena).bossSpawn;
     W.bosses.forEach((b, i) => {
       const x = bs.x + (i - (n - 1) / 2) * 9, y = bs.y, mob = this.newMob(arena, ZONES[arena], x, y, true, false, { forceKey: b.key, forceLevel: W.lvl, temp: true, raidBoss: true });
-      mob.maxHp = mob.hp = Math.round(mob.maxHp * run.k * (b.hpMult ?? 1)); mob.fresh = true; this.mobs.push(mob); run.bossIds.push(mob.id);
+      mob.maxHp = mob.hp = Math.round(mob.maxHp * run.k * (b.hpMult ?? 1)); mob.fresh = true; mob.big = ENEMIES[b.key]?.big ?? 1; mob.radius = (mob.radius ?? 0.5) * (1 + (mob.big - 1) * 0.35); this.mobs.push(mob); run.bossIds.push(mob.id);
     });
     const sp = getMap(arena).spawn;
     for (const o of crew) { this.travel(o, arena, sp.x + (Math.random() - 0.5) * 4, sp.y); o.hp = o.rt.maxHp; o.mp = o.rt.maxMp; o.shield = 0; this.touch(o); }
-    this.raidSay(crew, W.intro[0], W.intro[1]);
+    this.raidSay(crew, W.intro[0], W.intro[1]); for (const id of run.bossIds) { const bm = this.mobs.find((x) => x.id === id); if (bm) this.emit(arena, { t: 'bossfx', k: 'intro', x: bm.x, y: bm.y, id: bm.id }); }
   },
 
   tickRaids2(nw) { for (const id of Object.keys(this.raids)) { const run = this.raids[id]; if (run) this.tickRaid2(run, nw); } },
@@ -85,12 +85,14 @@ export const raidMethods = {
     if (W.link === 'twin' && bosses.length > 1 && live.length === 1 && !run.twinEnraged) { run.twinEnraged = true; const b = live[0]; b.speed *= 1.35; b.atk = Math.round(b.atk * 1.25); b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.25); this.emit(arena, { t: 'aura', x: b.x, y: b.y, r: 4, c: 'rage' }); this.raidSay(alive, 'THE SURVIVOR AVENGES ITS KIN', 'It heals and fights twice as hard. End it quickly!'); }
     // a soft enrage so a fight cannot be stalled forever
     if (!run.softEnraged && nw - run.wingStart > 8 * 60000) { run.softEnraged = true; for (const b of live) { b.speed *= 1.3; b.atk = Math.round(b.atk * 1.3); } this.raidSay(alive, 'ENRAGE', 'The bosses have lost patience.'); }
+    this.tickGimmicks(run, W, live, alive, nw, arena);
     // phases
     for (const b of live) {
       const ratio = b.hp / b.maxHp;
       W.phases.forEach((p, pi) => {
         const key = `${b.id}:${pi}`; if (run.triggered.has(key) || ratio > p.at) return; run.triggered.add(key);
         if (p.say) this.raidSay(alive, p.say[0], p.say[1]);
+        this.emit(arena, { t: 'bossfx', k: 'phase', x: b.x, y: b.y, id: b.id, c: null });
         if (p.enrage) { b.speed *= p.enrage.speed ?? 1; b.atk = Math.round(b.atk * (p.enrage.atk ?? 1)); this.emit(arena, { t: 'aura', x: b.x, y: b.y, r: 4, c: 'rage' }); }
         if (p.heal) b.hp = Math.min(b.maxHp, b.hp + b.maxHp * p.heal);
         if (p.adds) run.spawners.push({ ...p.adds, next: nw + 1500, boss: b.id });
@@ -116,7 +118,7 @@ export const raidMethods = {
     for (const sk of run.soakSpecs) if (nw >= sk.next && alive.length) { sk.next = nw + sk.every; const t = alive[Math.floor(Math.random() * alive.length)]; run.pending.push({ at: nw + 2200, x: t.x, y: t.y, r: sk.r, pct: sk.pct, soak: true }); this.emit(arena, { t: 'aura', x: t.x, y: t.y, r: sk.r, c: 'rage' }); this.raidSay(alive, 'STACK', 'A ring lands under a raider - stand in it together.'); }
     // interrupt: a long cast - stunning the boss stops it, otherwise the whole raid pays
     if (run.cast) { const c = run.cast, bb = this.mobs.find((x) => x.id === c.boss);
-      if (!bb || bb.deadUntil || bb.hp <= 0) run.cast = null; else if (bb.stunUntil > nw) { this.raidSay(alive, 'INTERRUPTED', `${c.name} is broken.`); run.cast = null; }
+      if (!bb || bb.deadUntil || bb.hp <= 0) run.cast = null; else if (bb.stunUntil > nw) { this.raidSay(alive, 'INTERRUPTED', `${c.name} is broken. It is EXPOSED!`); bb.vulnUntil = nw + 6000; this.emit(arena, { t: 'bossfx', k: 'exposed', x: bb.x, y: bb.y, c: '#ff9ad5', id: bb.id }); run.cast = null; }
       else if (nw >= c.until) { this.raidSay(alive, c.name.toUpperCase(), 'It lands.'); this.emit(arena, { t: 'boom', x: bb.x, y: bb.y, r: 14, ty: 'blunt', who: 'm0', g: 'flame' }); for (const o of alive) if (!o.dead) this.hurtPlayer(o, Math.round(o.rt.maxHp * c.pct), { hpUnits: true }); run.cast = null; } }
     else for (const cs of run.castSpecs) if (nw >= cs.next) { const bb = this.mobs.find((x) => x.id === cs.boss && !x.deadUntil && x.hp > 0); cs.next = nw + cs.every; if (!bb) continue; run.cast = { name: cs.name, until: nw + cs.ms, pct: cs.pct, boss: bb.id }; this.raidSay(alive, `CASTING: ${cs.name.toUpperCase()}`, 'STUN THE BOSS before the cast ends!'); this.emit(arena, { t: 'aura', x: bb.x, y: bb.y, r: 3, c: 'rage' }); break; }
     // pulse: the whole raid takes a little at every beat; the healers earn their keep

@@ -6,12 +6,14 @@ import { sfx } from './sfx.js';
 import { TS } from '../world.js';
 import { C, q, cellAt, pdisc, pring, psector, parc, pline, prect, drawText, shade } from './px.js';
 import { PROJ2, VFX } from './skillfx.js';
+import { drawBossEffect, bossFxHooks } from './bossview.js';
 
 const TYPE_COL = { slash: '#f0f4ff', pierce: '#ffe9a8', blunt: '#ffb870', arcane: '#b58cff', heal: '#7dffa0', ward: '#7fb8ff', taunt: '#ffcf6a', mark: '#ff9ad5', rage: '#ff3b3b' };
 export const hooks = { shake: null, bossmsg: null };            // set by the world view
 export const casts = new Map();                // who → { t, a, kind } (swing animation)
 const ZCOL = { acid: ['rgba(60,200,100,.28)', 'rgba(120,255,140,.28)', 'rgba(150,255,170,.9)', '#c8ffc0'], poison: ['rgba(110,200,60,.3)', 'rgba(170,230,90,.3)', 'rgba(190,240,110,.9)', '#e0ff9a'], fire: ['rgba(240,90,30,.3)', 'rgba(255,170,50,.3)', 'rgba(255,200,90,.9)', '#ffe36b'], arrows: ['rgba(220,200,150,.22)', 'rgba(255,240,200,.22)', 'rgba(255,240,200,.8)', '#ffffff'], holy: ['rgba(255,240,140,.22)', 'rgba(255,255,200,.28)', 'rgba(255,245,170,.9)', '#ffffff'], storm: ['rgba(100,150,255,.28)', 'rgba(170,200,255,.28)', 'rgba(190,220,255,.9)', '#ffffff'] };
 const list = [];                               // transient effects
+export const pushFx = (e) => { list.push(e); };
 export const projs = new Map();                // id → projectile (extrapolated between snapshots)
 export const work = new Map();                 // "x,y" → { k, until } stations currently being worked
 
@@ -34,6 +36,7 @@ export function ingest(events) {
         list.push({ k: 'star', t0: now, dur: 180, x: e.x, y: e.y, ty: e.ty, big: (e.n ?? 4) > 6 }); break;
       case 'vfx': { const d = VFX[e.id]; if (!d) break; list.push({ ...e, k: 'vfx', vid: e.id, t0: now, dur: d.dur }); if (['slap', 'jackpot', 'epilogue', 'hammer_smash', 'coldstar', 'grand', 'buyout', 'liquidation', 'allin_fire', 'wrath', 'roots', 'oblivion', 'titan_slam', 'forge_nova', 'event_horizon', 'titan_grip'].includes(e.id)) sfx('boom', 120); else if (['dice_pop', 'chain_end'].includes(e.id)) sfx('hit', 40); break; }
       case 'shake': if (e.who === G.id) hooks.shake?.(e.m ?? 1); break;
+      case 'bossfx': case 'beam': case 'veil': case 'bind': bossFxHooks.ingest(e, now, list, hooks.shake); break;
       case 'bossmsg': hooks.bossmsg?.(e); break;
       case 'chainfx': case 'blinkfx': case 'pullfx': case 'markfx': scriptEvent(e); break;
       case 'boom': list.push({ k: 'boom', t0: now, dur: 640, ...e }); sfx('boom', 120);
@@ -41,7 +44,7 @@ export function ingest(events) {
         break;
       case 'aura': list.push({ k: 'aura', t0: now, dur: 760, ...e, follow: false }); break;
       case 'dmg': sfx(e.k === 'crit' ? 'crit' : e.k === 'player' ? 'hurt' : e.k === 'mob' ? 'hit' : 'pickup', 45); list.push({ ...e, kd: e.k, k: 'dmg', t0: now, dur: e.k === 'crit' ? 1100 : 850, jx: Math.round((rnd() - 0.5) * 12) }); break;
-      case 'mobdeath': { if (e.boss) sfx('roar', 300); const n = e.boss ? 44 : 18; for (let i = 0; i < n; i++) { const a = rnd() * 6.28, s = 0.8 + rnd() * 2.2; list.push({ k: 'bit', t0: now, dur: 600 + rnd() * 300, x: e.x, y: e.y - 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.2, col: e.boss ? '#ffd36a' : ['#e8e0d0', '#b8a890', '#ffffff'][i % 3] }); } list.push({ k: 'ring', t0: now, dur: 520, x: e.x, y: e.y, r: e.boss ? 3 : 1.2 }); break; }
+      case 'mobdeath': { if (e.big > 1) bossFxHooks.ingest(e, now, list, hooks.shake); if (e.boss) sfx('roar', 300); const n = e.boss ? 44 : 18; for (let i = 0; i < n; i++) { const a = rnd() * 6.28, s = 0.8 + rnd() * 2.2; list.push({ k: 'bit', t0: now, dur: 600 + rnd() * 300, x: e.x, y: e.y - 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.2, col: e.boss ? '#ffd36a' : ['#e8e0d0', '#b8a890', '#ffffff'][i % 3] }); } list.push({ k: 'ring', t0: now, dur: 520, x: e.x, y: e.y, r: e.boss ? 3 : 1.2 }); break; }
       case 'dashfx': sfx('dash', 100); { const p = posOf(e.who); list.push({ k: 'dash', t0: now, dur: 360, x: e.x, y: e.y, who: e.who, sx: p ? p.x : e.x, sy: p ? p.y : e.y }); } break;
       case 'down': list.push({ k: 'ring', t0: now, dur: 900, x: e.x, y: e.y, r: 1.8 }); break;
       case 'chest': sfx('open', 100); for (let i = 0; i < 18; i++) list.push({ k: 'bit', t0: now, dur: 800, x: e.x, y: e.y - 0.4, vx: (rnd() - 0.5) * 3, vy: -1.5 - rnd() * 2, col: ['#ffe36b', '#e0b24a', '#ffffff'][i % 3] }); list.push({ k: 'star', t0: now, dur: 300, x: e.x, y: e.y - 0.5, ty: 'pierce', big: true }); break;
@@ -138,6 +141,7 @@ export function drawAir(g) {
     else if (e.k === 'charge') { const p = posOf(e.who); if (!p) continue; const x = p.x * TS, y = p.y * TS + 8, R = 8 + 18 * Math.min(1, k * 1.2), col = e.ty === 'arcane' ? '#b58cff' : e.ty === 'blunt' ? '#ffb870' : '#fff0a0'; pring(g, x, y, R, C, `${col}`); for (let j = 0; j < 8; j++) { const a2 = wall / 260 + (j * Math.PI) / 4; cellAt(g, x + Math.cos(a2) * R, y + Math.sin(a2) * R * 0.6, '#ffffff'); } pdisc(g, x, y, R * 0.6 * k, 'rgba(255,255,255,.12)', 1); }
     else if (e.k === 'boom') drawBoom(g, e, k, wall);
     else if (e.k === 'aura' || e.k === 'ring') drawAura(g, e, k, wall);
+    else if (e.k === 'bfx' || e.k === 'beam' || e.k === 'veil' || e.k === 'bind' || e.k === 'bdeath') drawBossEffect(g, e, k, wall);
     else if (e.k === 'dash') { const p = posOf(e.who), x1 = (p?.x ?? e.x) * TS, y1 = (p?.y ?? e.y) * TS; for (let j = 0; j < 7; j++) { const f = j / 7, x = e.sx * TS + (e.x - e.sx) * TS * f, y = e.sy * TS + (e.y - e.sy) * TS * f; g.globalAlpha = (1 - k) * (1 - f) * 0.5; pdisc(g, x, y + 2, C * 4, '#ffffff', 1); } g.globalAlpha = 1; for (let j = 0; j < 5; j++) pline(g, e.sx * TS + (j - 2) * 3, e.sy * TS - 14 + j * 5, x1 + (j - 2) * 3, y1 - 14 + j * 5, `rgba(255,255,255,${0.5 * (1 - k)})`); }
     else if (e.k === 'star') { const x = e.x * TS, y = e.y * TS, r = (e.big ? 16 : 10) * (k < 0.5 ? k * 2 : 1 - (k - 0.5)), col = TYPE_COL[e.ty] ?? '#fff'; for (let j = 0; j < 4; j++) { const a2 = (j * Math.PI) / 2 + (e.big ? 0.4 : 0); pline(g, x, y, x + Math.cos(a2) * r, y + Math.sin(a2) * r, '#ffffff'); } if (e.big) for (let j = 0; j < 4; j++) { const a2 = (j * Math.PI) / 2 + Math.PI / 4; pline(g, x, y, x + Math.cos(a2) * r * 0.6, y + Math.sin(a2) * r * 0.6, col.length === 7 ? col : '#ffe9a8'); } pdisc(g, x, y, C * (k < 0.4 ? 2 : 1), '#ffffff'); }
     else if (e.k === 'bit') { const dt = (wall - e.t0) / 1000; cellAt(g, (e.x + e.vx * dt) * TS, (e.y + e.vy * dt + (e.g ?? 2.2) * dt * dt) * TS, e.col); }

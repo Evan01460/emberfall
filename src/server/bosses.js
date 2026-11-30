@@ -26,16 +26,8 @@ const angDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hash = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
-export const ELEMENTS = ['fire', 'ice', 'void', 'storm', 'earth', 'poison', 'holy'];
-export const ELEMENT_COLOR = { fire: '#ff7a3a', ice: '#8ad8ff', void: '#b070ff', storm: '#ffe04a', earth: '#c8a060', poison: '#7aff6a', holy: '#fff0a0' };
-// the boss's colour decides its element
-export function elementOf(color = '#888888') {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color); if (!m) return 'earth';
-  const r = parseInt(m[1], 16) / 255, g = parseInt(m[2], 16) / 255, b = parseInt(m[3], 16) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-  if (d < 0.12) return mx > 0.75 ? 'holy' : 'earth';
-  let hu = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hu = (hu * 60 + 360) % 360;
-  return hu < 20 || hu >= 340 ? 'fire' : hu < 45 ? (mx > 0.85 ? 'fire' : 'earth') : hu < 70 ? 'storm' : hu < 165 ? 'poison' : hu < 255 ? 'ice' : 'void';
-}
+import { ELEMENTS, ELEMENT_COLOR, elementOf } from '../elements.js';
+export { ELEMENTS, ELEMENT_COLOR, elementOf };
 // which patterns each element favours, in the order a boss learns them
 const FAVOUR = {
   fire: ['lanes', 'rain', 'rings', 'wheel', 'nova', 'blades'], ice: ['grid', 'walls', 'orbs', 'closing', 'rings', 'spots'], void: ['spots', 'blades', 'orbs', 'wheel', 'nova', 'closing'],
@@ -227,6 +219,7 @@ export const bossMethods = {
       aim: () => (players.length ? players[Math.floor(c.rng() * players.length)] : null), busy: (ms) => { plan.busy = Math.max(plan.busy, nw + ms); },
       teleport: (x, y) => { this.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x: mob.x, y: mob.y }); mob.x = x; mob.y = y; this.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x, y }); },
     };
+    mob.castUntil = nw + 1600;
     const [verb, hint, fixed] = NAMES[name]; this.emit(mob.map, { t: 'bossmsg', id: mob.id, text: fixed ? verb : `${verb} ${['closing'].includes(name) ? '' : EL_NAME[plan.el]}`.trim(), hint, el: plan.el });
     PATTERNS[name](c);
   },
@@ -238,7 +231,7 @@ export const bossMethods = {
     const near = [...this.sessions.values()].some((S) => S.map === mob.map && !S.dead && dist(S.x, S.y, mob.x, mob.y) < 30);
     if (!near || !mob.target) { plan.next = Math.max(plan.next, nw + 1500); return; }
     const ratio = mob.hp / mob.maxHp, ph = ratio > 0.66 ? 1 : ratio > 0.33 ? 2 : 3;
-    if (ph > plan.phase) { plan.phase = ph; plan.next = nw + 1800; this.emit(mob.map, { t: 'bossmsg', id: mob.id, text: ph === 2 ? 'The boss grows desperate' : 'The boss is enraged', hint: 'New patterns - they will overlap now', el: plan.el, big: 1 }); this.emit(mob.map, { t: 'aura', x: mob.x, y: mob.y, r: 4, c: 'rage' }); }
+    if (ph > plan.phase) { plan.phase = ph; plan.next = nw + 1800; this.emit(mob.map, { t: 'bossfx', k: 'phase', x: mob.x, y: mob.y, id: mob.id, c: null }); this.emit(mob.map, { t: 'bossmsg', id: mob.id, text: ph === 2 ? 'The boss grows desperate' : 'The boss is enraged', hint: 'New patterns - they will overlap now', el: plan.el, big: 1 }); this.emit(mob.map, { t: 'aura', x: mob.x, y: mob.y, r: 4, c: 'rage' }); }
     if (mob.wind || mob.dash || nw < plan.busy || nw < plan.next) return;
     const avail = plan.pats.slice(0, Math.min(plan.pats.length, 1 + plan.phase + (plan.d > 0.3 ? 1 : 0))), choices = avail.filter((p) => p !== plan.last), name = choices[Math.floor(Math.random() * choices.length)] ?? avail[0];
     plan.last = name; this.castPattern(mob, plan, name, nw);

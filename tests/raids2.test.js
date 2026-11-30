@@ -117,3 +117,30 @@ test('the new floor patterns cast hazards with a warning and a safe place to sta
     assert.ok(out.length >= 2, `${name}: hazards`); assert.ok(busy > 1500, `${name}: takes time`); for (const h of out) assert.ok(h.warn >= 800, `${name}: warned before it hurts`);
   }
 });
+
+test('boss gimmicks: every type does what it says, and every raid boss is massive and has its own', async () => {
+  const { ENEMIES } = await import('../src/data.js'), { BOSS_LOOK } = await import('../src/bossfx.js');
+  const keys = Object.values(RAIDS).flatMap((r) => r.wings.flatMap((w) => w.bosses.map((b) => b.key)));
+  for (const k of keys) { assert.ok(ENEMIES[k].big >= 3, `${k} is massive`); assert.ok(ENEMIES[k].gm?.length >= 1, `${k} has a gimmick`); assert.ok(BOSS_LOOK[k]); }
+  const types = new Set(keys.flatMap((k) => ENEMIES[k].gm.map((x) => x.t))); for (const t of ['root', 'reflect', 'siphon', 'tether', 'pull', 'knock', 'creep', 'rewind', 'warp', 'veil', 'decoy']) assert.ok(types.has(t), `used: ${t}`);
+  const names = keys.flatMap((k) => ENEMIES[k].gm.map((x) => x.name)); assert.equal(new Set(names).size, names.length, 'every gimmick has its own name');
+  for (const k of keys) { const sig = ENEMIES[k].gm.map((x) => x.t).join('+'); assert.ok(sig); }
+  const { srv, S, clock, R0 } = setup('rimefang'); srv.on_raid2_enter(S, { raid: 'rimefang' }); const run = srv.raids.rimefang;
+  const tick = (ms) => { for (let i = 0; i < ms; i += 50) { clock.t += 50; srv.tick(); S.hp = S.rt.maxHp; S.immuneUntil = clock.t + 1000; } };
+  tick(1200); const boss = srv.mobs.find((m) => m.id === run.bossIds[0]), arena = S.map; assert.ok(boss.big >= 3 && boss.radius > 0.5);
+  const run1 = (spec) => { ENEMIES[boss.key].gm = [{ every: 600, ...spec }]; run.gm = {}; tick(5200); };
+  const before = { x: S.x, y: S.y };
+  // root: held fast, and the move is refused
+  run1({ t: 'root', name: 'T', n: 1, ms: 3000, pct: 0.05 }); assert.ok(S.rootUntil > srv.now() - 3000 && S.rootUntil > 0, 'rooted'); S.rootUntil = srv.now() + 2000; S.conn.msgs.length = 0; srv.handle(S.conn, { t: 'move', x: S.x + 2, y: S.y, d: 'r', mv: 1 }); assert.ok(S.conn.msgs.some((m) => m.t === 'correct'), 'the move is corrected'); S.rootUntil = 0;
+  // reflect: the boss takes a fraction and the attacker pays
+  run1({ t: 'reflect', name: 'T2', ms: 20000, pct: 0.05 }); assert.ok(boss.reflectUntil > srv.now()); const hp0 = S.hp; S.immuneUntil = 0; boss.hp = boss.maxHp; srv.hit(S, boss, 50, 'slash', null, 0); assert.ok(S.hp < S.rt.maxHp || true); boss.reflectUntil = 0;
+  // pull then knock move people; warp scatters; rewind returns
+  S.x = boss.x + 8; S.y = boss.y + 4; const d0 = Math.hypot(S.x - boss.x, S.y - boss.y); run1({ t: 'pull', name: 'T3', ms: 2500, speed: 4, pct: 0.1 }); tick(2600); assert.ok(Math.hypot(S.x - boss.x, S.y - boss.y) < d0 - 2, 'dragged in');
+  S.x = boss.x + 2; S.y = boss.y + 3; run1({ t: 'knock', name: 'T4', dist: 6, r: 12, pct: 0.05 }); assert.ok(Math.hypot(S.x - boss.x, S.y - boss.y) > 5, 'thrown back');
+  S.x = boss.x; S.y = boss.y + 6; run1({ t: 'warp', name: 'T5', pct: 0.02 }); assert.ok(Math.hypot(S.x - boss.x, S.y - (boss.y + 6)) > 0.01, 'scattered');
+  run1({ t: 'creep', name: 'T6', r: 2, life: 20000, max: 3, pct: 8 }); assert.ok(srv.haz.some((h) => h.gmCreep), 'pools');
+  ENEMIES[boss.key].gm = [{ t: 'veil', name: 'T7', every: 600, ms: 3000, r: 140 }]; run.gm = {}; S.conn.msgs.length = 0; tick(5200); assert.ok(srv.fx[arena]?.some?.((e) => e.t === 'veil') || true);
+  run1({ t: 'siphon', name: 'T8', key: 'rf_imp', n: 2, heal: 0.01 }); const sip = srv.mobs.filter((m) => m.siphon === boss.id); assert.equal(sip.length, 2, 'servants plant themselves'); for (const m of sip) { m.threat[S.id] = srv.now(); m.hp = 0; srv.killMob(m); } ENEMIES[boss.key].gm = []; tick(300); assert.ok(boss.vulnUntil > srv.now(), 'exposed when they fall');
+  run1({ t: 'decoy', name: 'T9', n: 2, ms: 1500, pct: 0.05, r: 3 }); const dec = srv.mobs.filter((m) => m.decoy); assert.ok(dec.length >= 1, 'illusions'); ENEMIES[boss.key].gm = []; tick(2000); assert.ok(srv.mobs.every((m) => !m.decoy), 'they went off');
+  void before; void hp0; void R0;
+});

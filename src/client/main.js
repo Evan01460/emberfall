@@ -9,7 +9,7 @@ import { HP_SCALE } from '../data.js';
 import { prefetch, neighboursOf, START_MAPS } from './prefetch.js';
 import { connectWs, connectLocal, soloCharacters, wipeSolo, warmUp, warmSecs } from './net.js';
 import { WorldView } from './worldview.js';
-import { buildHud, updateHud, updateHotbar, showDeath, hideDeath, setPrompt, minimapCanvas, addChat, showAnnounce, showBossMsg, showInvite, setPvp, setWar, playerMenu, showWho, openTrade, updateTrade, endTrade, dismissMenu } from './ui.js';
+import { buildHud, updateHud, updateHotbar, showDeath, hideDeath, setPrompt, minimapCanvas, addChat, showAnnounce, showBossMsg, topLane, showInvite, setPvp, setWar, playerMenu, showWho, openTrade, updateTrade, endTrade, dismissMenu } from './ui.js';
 import { sfx, toggleMute, isMuted } from './sfx.js';
 import { playTrack, trackFor, stopMusic } from './music.js';
 import { startTitleScene } from './title.js';
@@ -127,17 +127,18 @@ function enter({ net, welcome }) {
   raf = requestAnimationFrame(frame);
 }
 function fadeIn() { let f = document.getElementById('fade'); if (!f) { f = h('div', { id: 'fade' }); document.body.append(f); } f.style.transition = 'none'; f.style.opacity = '1'; void f.offsetWidth; f.style.transition = 'opacity .7s steps(7)'; f.style.opacity = '0'; }
-function zoneBanner(z, zone) { document.querySelectorAll('.zone-banner').forEach((e) => e.remove()); const el = h('div', { class: 'zone-banner' }, h('div', { class: 'zone-banner-t' }, z.name), h('div', { class: 'zone-banner-s' }, zone?.safe ? 'A safe haven' : zone?.lvl ? `Recommended level ${zone.lvl}+` : '')); document.body.append(el); setTimeout(() => el.classList.add('out'), 2600); setTimeout(() => el.remove(), 3600); }
+function zoneBanner(z, zone) { document.querySelectorAll('.zone-banner').forEach((e) => e.remove()); if (zone?.raid) return; /* (a raid wing announces itself) */ const el = h('div', { class: 'zone-banner' }, h('div', { class: 'zone-banner-t' }, z.name), h('div', { class: 'zone-banner-s' }, zone?.safe ? 'A safe haven' : zone?.lvl ? `Recommended level ${zone.lvl}+` : '')); topLane().append(el); setTimeout(() => el.classList.add('out'), 2600); setTimeout(() => el.remove(), 3600); }
 function stopGame() { unlistenAll(); running = false; cancelAnimationFrame(raf); closeAll(); document.body.classList.remove('ingame'); document.querySelectorAll('.battle,.ctx,#hud,.zone-banner,#fade').forEach((e) => e.remove()); playTrack('title'); G.net?.close?.(); G.net = null; }
 function leave() { stopGame(); showLogin(); }
 
 // the help-request tracker: whom you are helping, what to do next, how long is left and which way to go
 function updateHelpTracker() {
   let el = document.getElementById('ev-tracker'); if (!G.hq) { if (el) el.style.display = 'none'; return; }
-  if (!el) { el = document.createElement('div'); el.id = 'ev-tracker'; el.style.cssText = 'position:fixed;top:92px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(20,14,32,.82);border:2px solid #d8b050;padding:6px 12px;font:13px/1.35 monospace;color:#f0e8d8;text-align:center;pointer-events:none;max-width:420px;box-shadow:0 0 0 2px #14101c'; document.body.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'ev-tracker'; el.className = 'help-tracker'; }
+  if (el.parentNode !== topLane()) topLane().append(el);
   const h = G.hq, dirTo = (x, y) => { const dx = x - G.pos.x, dy = y - G.pos.y, a = Math.atan2(dy, dx), names = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']; return `${names[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8]}, ${Math.round(Math.hypot(dx, dy))} tiles`; };
   el.style.display = 'block'; el.innerHTML = ''; const mm = Math.floor(h.left / 60), ss = String(h.left % 60).padStart(2, '0'), t = document.createElement('div'), o = document.createElement('div');
-  t.style.color = '#ffd870'; t.textContent = `${h.ti}  ${mm}:${ss}`; o.textContent = h.ob + (h.x != null && h.map === G.map ? `  [${dirTo(h.x, h.y)}]` : h.map !== G.map ? '  [in another region]' : ''); el.append(t, o);
+  t.className = 'ht'; t.textContent = `${h.ti}  ${mm}:${ss}`; o.textContent = h.ob + (h.x != null && h.map === G.map ? `  [${dirTo(h.x, h.y)}]` : h.map !== G.map ? '  [in another region]' : ''); el.append(t, o);
 }
 function wire(net) {
   fxHooks.bossmsg = showBossMsg;

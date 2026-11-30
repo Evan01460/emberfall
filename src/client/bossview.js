@@ -1,0 +1,149 @@
+// BOSS PRESENCE — how the raid bosses look and move. A raid boss is MASSIVE (its sprite is drawn `big` times larger), stands in an aura of its element, rises out of the
+// ground when it first appears, has a different body animation for every kind of attack it winds up (rear up and slam, crouch and lunge, levitate and charge, lean back and spit),
+// a casting pose with a ring of runes, a shield bubble, a reflect glow, an enrage flicker, cracks when it is exposed, flashes and shockwaves at every phase, beams between
+// twins, a blackout veil, roots round the raiders it holds, and a death sequence of its own. Everything is pure drawing: the server decides what happens.
+import { G } from './state.js';
+import { TS } from '../world.js';
+import { ENEMIES } from '../data.js';
+import { C, q, cellAt, pdisc, pring, pline, hash, shade } from './px.js';
+import { monsterSprite } from './sprites.js';
+import { elementOf, ELEMENT_COLOR } from '../elements.js';
+
+const ease = (k) => k * k * (3 - 2 * k), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const FLOAT = new Set(['wisp', 'comet', 'stormcloud', 'seraph', 'wyvern', 'owl', 'harpy', 'jelly', 'lantern', 'bat', 'moth', 'unwritten', 'mirror', 'phoenix']);
+const SLAM = new Set(['smash', 'slam', 'stomp', 'colossus_stomp', 'world_slam', 'void_slam', 'root_lash']), LUNGE = new Set(['lunge', 'bite', 'claw', 'gore', 'flick']);
+const bossCol = (d) => ELEMENT_COLOR[elementOf(d.color)] ?? '#ffd870';
+// a filled, flat ellipse in whole art pixels (shadows, ground glows)
+function pellipse(g, cx, cy, rx, ry, col) { g.fillStyle = col; for (let y = -ry; y <= ry; y += C) { const w = Math.round((rx * Math.sqrt(Math.max(0, 1 - (y / ry) ** 2))) / C) * C; if (w > 0) g.fillRect(q(cx - w), q(cy + y), w * 2, C); } }
+const rgba = (hexc, a) => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hexc); return m ? `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})` : `rgba(255,255,255,${a})`; };
+
+// ═══ the body ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// Draws the boss `mb` (a snapshot entry) standing at its feet; returns the y of the top of its head (for the name tag). `shake(m)` shakes the screen, `pushFx(e)` adds an effect.
+export function drawBoss(g, mb, d, t, shake, pushFx) {
+  const S = d.big ?? 1, col = bossCol(d), el = elementOf(d.color), now = performance.now(), moving = Math.abs(mb.vx ?? 0) + Math.abs(mb.vy ?? 0) > 0.004;
+  const X = q(mb.rx * TS), Y = q(mb.ry * TS) + 8, fr = Math.floor(t / (moving ? 170 : 420)) % 2, seed = mb.id * 7.13;
+  mb._born ??= now; const age = now - mb._born, ent = clamp(age / 2600, 0, 1), entering = ent < 1 && mb.bo !== 0;
+  let base = monsterSprite(d.shape, d.color, fr, false); if ((mb.face ?? 1) < 0) base = flipped(base);
+  const W0 = base.width * C * S, H0 = base.height * C * S;
+  // ── pose: idle breathing, and a different move for every kind of wind-up ──
+  let sx = 1 + 0.012 * Math.sin(t / 700 + seed), sy = 1 - 0.02 * Math.sin(t / 700 + seed), lift = FLOAT.has(d.shape) ? 10 * S + Math.sin(t / 600 + seed) * 4 * S : 0, ox = 0, glow = 0, jitter = 0;
+  const w = mb.w; let antic = 0, strike = 0, kind = '';
+  if (w) { kind = w.k; const p = clamp(w.p, 0, 1); antic = ease(clamp(p / 0.72, 0, 1)); strike = p >= 0.72 ? (p - 0.72) / 0.28 : 0;
+    if (SLAM.has(kind)) { sy += 0.16 * antic - 0.34 * ease(strike); sx += -0.06 * antic + 0.14 * ease(strike); lift += antic * 9 * S * (1 - strike); }
+    else if (LUNGE.has(kind)) { sy -= 0.10 * antic; sx += 0.08 * antic; ox = Math.cos(w.a ?? 0) * 16 * S * ease(strike) * (strike < 1 ? 1 : 0); }
+    else { lift += antic * 12 * S * (1 - strike * 0.6); sy += 0.06 * antic; sx -= 0.03 * antic; }
+    glow = antic * (0.35 + 0.25 * Math.sin(t / 60)); if (strike > 0 && !mb._struck) { mb._struck = true; shake?.(0.5 + S * 0.15); if (SLAM.has(kind)) pushFx({ k: 'bfx', kind: 'slam', t0: now, dur: 900, x: mb.rx, y: mb.ry, c: col }); } if (strike === 0) mb._struck = false; }
+  else mb._struck = false;
+  if (mb.ca) { lift += 8 * S + Math.sin(t / 240) * 3 * S; glow = Math.max(glow, 0.3 + 0.2 * Math.sin(t / 90)); }
+  if (mb.en) jitter = 1.5;
+  if (mb.sn) { sx *= 0.96; ox += Math.sin(t / 50) * 2; }
+  const dw = Math.round(W0 * sx), dh = Math.round(H0 * sy), px = q(X + ox - dw / 2) + (jitter ? Math.round((Math.random() - 0.5) * 2 * jitter) * C : 0), py = q(Y - dh - lift);
+  // ── ground: shadow, aura, runes ──
+  pellipse(g, X, Y - 2, W0 * 0.42, 10 * S, 'rgba(0,0,0,.32)'); pellipse(g, X, Y - 2, W0 * 0.34, 7 * S, 'rgba(0,0,0,.25)');
+  const pulse = 0.5 + 0.5 * Math.sin(t / 500 + seed);
+  pellipse(g, X, Y - 2, W0 * (0.62 + 0.04 * pulse), 12 * S, rgba(col, 0.10 + 0.05 * pulse)); pellipse(g, X, Y - 2, W0 * 0.5, 9 * S, rgba(col, 0.10));
+  for (let i = 0; i < 3; i++) { const k = ((t / 1800 + i / 3) % 1); g.globalAlpha = (1 - k) * 0.6; pring(g, X, Y - 2, Math.round((W0 * 0.45 + k * W0 * 0.55) / C) * C, C, col); g.globalAlpha = 1; }
+  const runes = mb.ca ? 10 : 6; for (let i = 0; i < runes; i++) { const a = t / (mb.ca ? 500 : 1800) + (i / runes) * 6.283; cellAt(g, X + Math.cos(a) * W0 * 0.56, Y - 2 + Math.sin(a) * 11 * S * 0.8, i % 2 ? col : shade(col, 0.6), 2); }
+  // ── back effects ──
+  if (el === 'holy') for (let i = 0; i < 8; i++) { const a = t / 3000 + (i / 8) * 6.283; g.globalAlpha = 0.22; pline(g, X, Y - dh * 0.55 - lift, X + Math.cos(a) * W0 * 1.3, Y - dh * 0.55 - lift + Math.sin(a) * H0 * 0.8, col, 3); g.globalAlpha = 1; }
+  if (el === 'void') { for (let r = 3; r >= 1; r--) { g.globalAlpha = 0.16; pdisc(g, X, Y - dh * 0.5 - lift, Math.round(W0 * 0.28 * r / C) * C, shade(col, 0.4 + r * 0.1), 1); g.globalAlpha = 1; } }
+  // ── the body (with the rise from the ground on the way in) ──
+  if (entering) {
+    if (age < 120 && !mb._intro) { mb._intro = true; shake?.(0.9); pushFx({ k: 'bfx', kind: 'intro', t0: now, dur: 1600, x: mb.rx, y: mb.ry, c: col, s: S }); }
+    const rev = ease(ent); if (rev < 0.02) { return Y - 10; }
+    const sh = Math.max(1, Math.round(base.height * rev)), srcY = base.height - sh, drawH = Math.round(dh * rev);
+    g.drawImage(base, 0, srcY, base.width, sh, px, q(Y - drawH), dw, drawH);
+    for (let i = 0; i < 16; i++) { const k = ((age / 900 + hash(i, 3, 1)) % 1), sx2 = X + (hash(i, 9, 2) - 0.5) * W0 * 0.9, sy2 = Y - k * 70 * S * 0.4; g.globalAlpha = (1 - k) * (1 - ent); cellAt(g, sx2, sy2, i % 3 ? '#8a7a6a' : '#c8b8a0', 2); g.globalAlpha = 1; }
+  } else {
+    g.drawImage(base, px, py, dw, dh);
+    if (mb.fl) { g.globalAlpha = 0.5; g.drawImage(monsterSprite(d.shape, d.color, fr, true), px, py, dw, dh); g.globalAlpha = 1; }
+    if (glow > 0.02) { g.globalAlpha = Math.min(0.7, glow); g.drawImage(monsterSprite(d.shape, d.color, fr, true), px, py, dw, dh); g.globalAlpha = 1; }
+    if (mb.en) { g.globalAlpha = 0.18 + 0.12 * Math.sin(t / 70); g.fillStyle = '#ff2a1a'; g.drawImage(tintOf(base, '#ff2a1a'), px, py, dw, dh); g.globalAlpha = 1; }
+  }
+  const top = py;
+  // ── front effects: element particles ──
+  const cx = X + ox, cy = Y - dh * 0.5 - lift, N = 12 + 3 * S;
+  for (let i = 0; i < N; i++) {
+    const ph = ((t / (el === 'storm' ? 700 : 1500) + hash(i, 1, 5)) % 1), rx = (hash(i, 2, 5) - 0.5) * W0 * 0.95;
+    if (el === 'fire') { g.globalAlpha = 1 - ph; cellAt(g, cx + rx * (1 - ph * 0.4), Y - lift - ph * H0 * 1.05, ph < 0.4 ? '#ffe36b' : ph < 0.7 ? '#ff9a2e' : '#e0451e', i % 3 ? 2 : 3); g.globalAlpha = 1; }
+    else if (el === 'ice') { g.globalAlpha = 1 - ph * 0.6; cellAt(g, cx + rx + Math.sin(t / 400 + i) * 6, Y - lift - H0 * 1.15 + ph * H0 * 1.2, i % 2 ? '#ffffff' : '#bfe8ff', i % 3 ? 2 : 3); g.globalAlpha = 1; }
+    else if (el === 'void') { const a = t / 700 + (i / N) * 6.283 * 2, r = (1 - ph) * W0 * 0.75; g.globalAlpha = ph < 0.2 ? ph * 5 : 1 - ph * 0.5; cellAt(g, cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.7, i % 2 ? col : '#e0d0ff', 2); g.globalAlpha = 1; }
+    else if (el === 'storm') { if (i < 3) { const bt = Math.floor(t / 420) + i * 7, bx = cx + (hash(bt, i, 3) - 0.5) * W0 * 1.2, k = (t % 420) / 420; if (k < 0.5) { let lx = bx + (hash(bt, 4, 4) - 0.5) * 20, ly = Y - H0 * 1.6; for (let sgm = 0; sgm < 7; sgm++) { const nx = lx + (hash(bt, sgm, 6) - 0.5) * 18, ny = ly + (H0 * 1.6) / 7; pline(g, lx, ly, nx, ny, sgm % 2 ? '#ffffff' : col, 2); lx = nx; ly = ny; } } } }
+    else if (el === 'earth') { const a = t / 1200 + (i / N) * 6.283; cellAt(g, cx + Math.cos(a) * W0 * 0.65, Y - lift - 10 - (Math.sin(a * 2 + i) * 0.5 + 0.5) * H0 * 0.5, i % 2 ? '#8a7050' : '#c8a060', 3); }
+    else if (el === 'poison') { g.globalAlpha = 1 - ph; pring(g, cx + rx, Y - lift - ph * H0 * 1.0, 2 + Math.round(ph * 4) * C / 2, C, i % 2 ? '#7aff6a' : '#d8ff9a'); g.globalAlpha = 1; }
+    else { g.globalAlpha = 1 - ph; cellAt(g, cx + rx, Y - lift - ph * H0 * 1.1, i % 2 ? '#fff4b0' : '#ffffff', 2); g.globalAlpha = 1; }
+  }
+  // converging charge during a wind-up
+  if (w && antic > 0.05 && strike === 0) for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283 + t / 300, r = (1 - antic) * W0 * 0.8 + 6; g.globalAlpha = antic; cellAt(g, cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.8, i % 2 ? col : '#ffffff', 2); g.globalAlpha = 1; }
+  // shield bubble, reflect spikes, exposed cracks
+  if (mb.im) { for (let r = 0; r < 3; r++) { g.globalAlpha = 0.5 - r * 0.12; pring(g, cx, cy, Math.round((W0 * 0.55 + r * 6 + Math.sin(t / 300 + r) * 3) / C) * C, C, r % 2 ? '#bfe8ff' : '#7fb8ff'); } g.globalAlpha = 0.08; pdisc(g, cx, cy, Math.round(W0 * 0.55 / C) * C, '#9ad8ff', 1); g.globalAlpha = 1; for (let i = 0; i < 8; i++) { const a = t / 600 + (i / 8) * 6.283; cellAt(g, cx + Math.cos(a) * W0 * 0.57, cy + Math.sin(a) * W0 * 0.57, '#ffffff', 2); } }
+  if (mb.rf) for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.283 + t / 900, r0 = W0 * 0.5, r1 = W0 * (0.62 + 0.08 * Math.sin(t / 90 + i)); pline(g, cx + Math.cos(a) * r0, cy + Math.sin(a) * r0 * 0.9, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * 0.9, i % 2 ? '#ffb0b0' : '#ff5a5a', 2); }
+  if (mb.vu) for (let i = 0; i < 5; i++) { const a = i * 1.26 + seed, r = W0 * 0.2 * (1 + hash(i, 4, 1)), x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * 0.8, k = 0.6 + 0.4 * Math.sin(t / 110 + i); g.globalAlpha = k; for (let j = 0; j < 4; j++) pline(g, x, y, x + Math.cos(j * 1.57 + t / 500) * 9, y + Math.sin(j * 1.57 + t / 500) * 9, '#ff9ad5', 2); pdisc(g, x, y, C * 2, '#ffffff'); g.globalAlpha = 1; }
+  return top - 4;
+}
+const flips = new Map(), tints = new Map();
+function flipped(spr) { let f = flips.get(spr); if (!f) { f = document.createElement('canvas'); f.width = spr.width; f.height = spr.height; const c = f.getContext('2d'); c.imageSmoothingEnabled = false; c.translate(spr.width, 0); c.scale(-1, 1); c.drawImage(spr, 0, 0); flips.set(spr, f); } return f; }
+function tintOf(spr, color) { const key = `${color}`; let m = tints.get(spr); if (!m) tints.set(spr, (m = new Map())); let f = m.get(key); if (!f) { f = document.createElement('canvas'); f.width = spr.width; f.height = spr.height; const c = f.getContext('2d'); c.imageSmoothingEnabled = false; c.drawImage(spr, 0, 0); c.globalCompositeOperation = 'source-in'; c.fillStyle = color; c.fillRect(0, 0, f.width, f.height); m.set(key, f); } return f; }
+
+// ═══ effects (drawn above everything by fx.js) ═════════════════════════════════════════════════════════════════════════════════════════════
+const bossColor = (e) => e.c ?? (() => { const m = G.mobs.get(e.id); const d = m && ENEMIES[m.k]; return d ? bossCol(d) : '#ffd870'; })();
+export function drawBossEffect(g, e, k, wall) {
+  const x = (e.x ?? 0) * TS, y = (e.y ?? 0) * TS + 8;
+  if (e.k === 'bfx') {
+    const col = bossColor(e);
+    switch (e.kind) {
+      case 'phase': { for (let i = 0; i < 3; i++) { const kk = clamp(k * 1.25 - i * 0.14, 0, 1); if (kk <= 0 || kk >= 1) continue; g.globalAlpha = (1 - kk) * 0.9; pring(g, x, y, Math.round((kk * 14 * TS) / C) * C, C * 2, i % 2 ? '#ffffff' : col); g.globalAlpha = 1; }
+        for (let i = 0; i < 20; i++) { const a = (i / 20) * 6.283 + k, r0 = k * 3 * TS, r1 = (k * 9 + 1.5) * TS; g.globalAlpha = (1 - k) * 0.8; pline(g, x + Math.cos(a) * r0, y + Math.sin(a) * r0 * 0.8, x + Math.cos(a) * r1, y + Math.sin(a) * r1 * 0.8, i % 2 ? col : '#ffffff', 2); g.globalAlpha = 1; }
+        if (k < 0.2) { g.fillStyle = `rgba(255,255,255,${(0.2 - k) * 2.2})`; g.fillRect(G.pos.x * TS - 1400, G.pos.y * TS - 900, 2800, 1800); } break; }
+      case 'slam': case 'intro': { const R = e.kind === 'intro' ? 11 : 6; for (let i = 0; i < 2; i++) { const kk = clamp(k * 1.2 - i * 0.18, 0, 1); if (kk <= 0 || kk >= 1) continue; g.globalAlpha = (1 - kk) * 0.8; pring(g, x, y, Math.round((kk * R * TS) / C) * C, C * 2, i ? col : '#e8d8c0'); g.globalAlpha = 1; }
+        for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283, r = (0.3 + k * R * 0.8) * TS, h = Math.sin(k * 3.14) * 22; g.globalAlpha = 1 - k; cellAt(g, x + Math.cos(a) * r, y + Math.sin(a) * r * 0.8 - h, i % 2 ? '#a89880' : '#d8c8b0', 3); g.globalAlpha = 1; }
+        if (e.kind === 'intro') for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283 + hash(i, 1, 1), L = (1.5 + hash(i, 2, 2) * 3.5) * TS * Math.min(1, k * 3); g.globalAlpha = 1 - k; pline(g, x, y, x + Math.cos(a) * L, y + Math.sin(a) * L * 0.8, '#1a1018', 3); g.globalAlpha = 1; } break; }
+      case 'suck': for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283 + k * 2, r = (1 - k) * 8 * TS; g.globalAlpha = k < 0.2 ? k * 5 : 1 - k * 0.3; cellAt(g, x + Math.cos(a) * r, y + Math.sin(a) * r * 0.8, i % 2 ? col : '#ffffff', 2); g.globalAlpha = 1; } break;
+      case 'flare': { const R = (1 - Math.pow(1 - k, 2)) * 3 * TS; g.globalAlpha = 1 - k; pdisc(g, x, y - 20, Math.round(R / C) * C, '#ffffff', 1); pring(g, x, y - 20, Math.round(R * 1.4 / C) * C, C, col); for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + k * 2; pline(g, x, y - 20, x + Math.cos(a) * R * 1.8, y - 20 + Math.sin(a) * R * 1.8, col, 2); } g.globalAlpha = 1; break; }
+      case 'exposed': { g.globalAlpha = 1 - k; for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283, r = k * 5 * TS; pline(g, x + Math.cos(a) * r * 0.4, y - 30 + Math.sin(a) * r * 0.4, x + Math.cos(a) * r, y - 30 + Math.sin(a) * r, '#ff9ad5', 3); } pring(g, x, y - 30, Math.round(k * 4 * TS / C) * C, C * 2, '#ffffff'); g.globalAlpha = 1; break; }
+      case 'rewind': for (let i = 0; i < 3; i++) { g.globalAlpha = (1 - k) * 0.7; pring(g, x, y - 20, Math.round(((1 - k) * 8 - i) * TS / C) * C, C, i % 2 ? '#ffffff' : col); g.globalAlpha = 1; } for (let i = 0; i < 12; i++) { const a = -k * 12 + (i / 12) * 6.283; g.globalAlpha = 1 - k; pline(g, x, y - 20, x + Math.cos(a) * 3 * TS, y - 20 + Math.sin(a) * 3 * TS, i % 3 ? col : '#ffffff', 2); g.globalAlpha = 1; } break;
+      default: break;
+    }
+  } else if (e.k === 'beam') {
+    const x2 = e.x2 * TS, y2 = e.y2 * TS + 8, y1 = (e.y1 ?? e.y) * TS + 8, x1 = e.x1 * TS, a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1), n = Math.max(4, Math.round(L / 18)), fade = k < 0.7 ? 1 : (1 - k) / 0.3;
+    for (const [wdt, c2, al] of [[(e.w ?? 2) * 4, e.c, 0.25], [(e.w ?? 2) * 2, e.c, 0.6], [1, '#ffffff', 1]]) { g.globalAlpha = al * fade; let px = x1, py = y1; for (let i = 1; i <= n; i++) { const f = i / n, jx = i < n ? Math.sin(wall / 60 + i * 2.1) * 5 : 0, jy = i < n ? Math.cos(wall / 70 + i * 1.7) * 5 : 0, nx = x1 + (x2 - x1) * f - Math.sin(a) * jx, ny = y1 + (y2 - y1) * f + Math.cos(a) * jy; pline(g, px, py, nx, ny, c2, Math.max(1, Math.round(wdt / 2))); px = nx; py = ny; } }
+    g.globalAlpha = 1; pdisc(g, x1, y1, C * 3, '#ffffff', 1); pdisc(g, x2, y2, C * 3, '#ffffff', 1);
+  } else if (e.k === 'veil') {
+    const fadeIn = clamp((k * e.ms) / 700, 0, 1), fadeOut = clamp(((1 - k) * e.ms) / 800, 0, 1), a = Math.min(fadeIn, fadeOut);
+    if (e.flash) { g.fillStyle = `rgba(255,255,255,${(1 - k) * 0.8})`; g.fillRect(G.pos.x * TS - 1400, G.pos.y * TS - 900, 2800, 1800); return; }
+    const cx = G.pos.x * TS, cy = G.pos.y * TS - 10, r = e.r ?? 150, gr = g.createRadialGradient(cx, cy, r * 0.55, cx, cy, r * 1.5);
+    gr.addColorStop(0, 'rgba(4,2,10,0)'); gr.addColorStop(1, `rgba(4,2,10,${0.95 * a})`); g.fillStyle = gr; g.fillRect(cx - 1500, cy - 1000, 3000, 2000);
+    g.fillStyle = `rgba(4,2,10,${0.5 * a})`; g.fillRect(cx - 1500, cy - 1000, 3000, 2000);
+    g.strokeStyle = rgba(e.c ?? '#a984ff', 0.35 * a); g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, r, 0, 6.283); g.stroke();
+  } else if (e.k === 'bind') {
+    const p = e.who === G.id ? { x: G.pos.x, y: G.pos.y } : (() => { const o = G.players.get(e.who); return o ? { x: o.rx ?? o.x, y: o.ry ?? o.y } : null; })(); if (!p) return;
+    const bx = p.x * TS, by = p.y * TS + 8, grow = Math.min(1, k * e.ms / 400), fade = k > 0.9 ? (1 - k) * 10 : 1; g.globalAlpha = fade;
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.283, r = 15, h = (16 + hash(i, 5, 5) * 14) * grow; pline(g, bx + Math.cos(a) * r, by + Math.sin(a) * r * 0.5, bx + Math.cos(a) * (r - 3), by + Math.sin(a) * r * 0.5 - h, e.c, 3); cellAt(g, bx + Math.cos(a) * (r - 3), by + Math.sin(a) * r * 0.5 - h, '#ffffff', 1); }
+    pring(g, bx, by, 14, C, e.c); g.globalAlpha = 1;
+  } else if (e.k === 'bdeath') drawBossDeath(g, e, k, wall);
+}
+// the death sequence: the body shakes and flashes, explosions run through it, it rises and breaks apart in one great burst
+function drawBossDeath(g, e, k, wall) {
+  const d = ENEMIES[e.key]; if (!d) return; const S = e.big, col = bossCol(d), x = e.x * TS, y = e.y * TS + 8, spr = monsterSprite(d.shape, d.color, 0, false), flash = monsterSprite(d.shape, d.color, 0, true);
+  const W0 = spr.width * C * S, H0 = spr.height * C * S, shake = k < 0.72 ? (1 - k) * 7 : 0, rise = k > 0.72 ? (k - 0.72) / 0.28 : 0;
+  const ox = (Math.random() - 0.5) * shake * 2, oy = (Math.random() - 0.5) * shake;
+  if (k < 0.78) { const a = k < 0.72 ? 1 : 1 - (k - 0.72) / 0.06, dw = Math.round(W0 * (1 + k * 0.05)), dh = Math.round(H0 * (1 - rise * 0.2));
+    g.globalAlpha = Math.max(0, a); g.drawImage(spr, q(x + ox - dw / 2), q(y + oy - dh), dw, dh); if (Math.floor(wall / (160 - 100 * k)) % 2) { g.globalAlpha = 0.55 * a; g.drawImage(flash, q(x + ox - dw / 2), q(y + oy - dh), dw, dh); } g.globalAlpha = 1;
+    for (let i = 0; i < 5; i++) { const ek = Math.floor(k * 22) * 5 + i, ex = x + (hash(ek, 1, 1) - 0.5) * W0 * 0.8, ey = y - hash(ek, 2, 2) * H0 * 0.9, kk = (k * 22) % 1; if (i > Math.floor(k * 6) + 1) continue; g.globalAlpha = 1 - kk; pdisc(g, ex, ey, Math.round((4 + kk * 16 * S / 3) / C) * C, kk < 0.4 ? '#ffffff' : col, 1); pring(g, ex, ey, Math.round((6 + kk * 24 * S / 3) / C) * C, C, col); g.globalAlpha = 1; } }
+  if (k >= 0.72) { const bk = (k - 0.72) / 0.28; g.globalAlpha = 1 - bk; pring(g, x, y - H0 * 0.5, Math.round(bk * 16 * TS / C) * C, C * 3, '#ffffff'); pring(g, x, y - H0 * 0.5, Math.round(bk * 11 * TS / C) * C, C * 2, col); g.globalAlpha = 1;
+    for (let i = 0; i < 40; i++) { const a = hash(i, 1, 9) * 6.283, sp = (0.4 + hash(i, 2, 9)) * 9 * TS * bk, ry = y - H0 * 0.5 + Math.sin(a) * sp * 0.8 - rise * 30; g.globalAlpha = 1 - bk; cellAt(g, x + Math.cos(a) * sp, ry, i % 3 ? col : '#ffffff', i % 4 ? 2 : 3); g.globalAlpha = 1; }
+    if (bk < 0.25) { g.fillStyle = `rgba(255,255,255,${(0.25 - bk) * 3.2})`; g.fillRect(G.pos.x * TS - 1400, G.pos.y * TS - 900, 2800, 1800); } }
+}
+export const bossFxHooks = {
+  // called by fx.js for the events 'bossfx' / 'beam' / 'veil' / 'bind' / 'mobdeath' (big)
+  ingest(e, now, list, shake) {
+    switch (e.t) {
+      case 'bossfx': list.push({ ...e, k: 'bfx', kind: e.k, t0: now, dur: e.k === 'phase' ? 1500 : e.k === 'intro' ? 1700 : e.k === 'slam' ? 900 : e.k === 'rewind' ? 1000 : 800 }); if (e.k === 'phase') shake?.(1.2); else if (e.k === 'slam') shake?.(0.7); break;
+      case 'beam': list.push({ ...e, k: 'beam', t0: now, dur: e.ms ?? 420 }); break;
+      case 'veil': list.push({ ...e, k: 'veil', t0: now, dur: e.ms }); break;
+      case 'bind': list.push({ ...e, k: 'bind', t0: now, dur: e.ms }); break;
+      case 'mobdeath': list.push({ k: 'bdeath', t0: now, dur: 2900, key: e.k, x: e.x, y: e.y, big: e.big }); shake?.(1.6); break;
+      default: break;
+    }
+  },
+};

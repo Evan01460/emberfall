@@ -27,6 +27,7 @@ export const LIFE_PROPS = {
     p.r(1, 2, 14, 13, WOOD[1]); p.r(2, 3, 12, 11, WOOD[2]); p.r(2, 3, 12, 1, WOOD[4]); p.r(1, 2, 1, 13, WOOD[3]);
     g.translate(-3, -3); signIcon(p, v); g.translate(3, 3);
   }),
+  satchel: (a = 0) => sprite(16, 14, (p) => { p.r(2, 5, 12, 8, WOOD[2]); p.r(2, 5, 12, 1, WOOD[4]); p.r(2, 12, 12, 1, WOOD[0]); p.r(1, 6, 1, 6, WOOD[1]); p.r(14, 6, 1, 6, WOOD[1]); p.r(3, 2, 10, 4, WOOD[3]); p.r(3, 2, 10, 1, WOOD[4]); p.r(7, 6, 2, 3, GOLD[3]); p.p(7, 6, GOLD[4]); p.line(4, 2, 2, 0, WOOD[1]); p.line(11, 2, 13, 0, WOOD[1]); if (a) p.p(5, 7, '#fff2b0'); }),
   windowbox: () => sprite(20, 9, (p) => { p.r(0, 3, 20, 5, WOOD[2]); p.r(0, 3, 20, 1, WOOD[4]); p.r(0, 7, 20, 1, WOOD[0]); for (let i = 0; i < 6; i++) { const x = 1 + i * 3, c = i % 3 === 0 ? '#e0344a' : i % 3 === 1 ? '#ffe36b' : '#f0a0d0'; p.r(x, 1, 2, 2, c); p.p(x, 0, c); p.p(x + 1, 2, '#3a8a40'); } for (let x = 0; x < 20; x += 2) p.p(x, 2, '#3a8a40'); }),
   planter: (a = 0) => sprite(14, 17, (p) => { p.r(3, 9, 8, 7, TERRA[2]); p.r(3, 9, 8, 1, TERRA[4]); p.r(2, 8, 10, 2, TERRA[3]); p.r(4, 15, 6, 1, TERRA[0]); p.r(3, 9, 1, 6, TERRA[3]); p.r(10, 9, 1, 6, TERRA[1]); for (const [x, y, c] of [[4, 4, '#e0344a'], [7, 2, '#ffe36b'], [10, 5, '#f0a0d0'], [6, 6, '#ffffff']]) { p.line(x, y + 2, x, 8, '#3a8a40'); ball(p, x, y, 1.8, 1.8, ramp(c)); } }),
   woodpile: () => sprite(24, 19, (p) => {

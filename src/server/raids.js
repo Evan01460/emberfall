@@ -8,7 +8,8 @@
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 import { GOLD_RATE } from '../economy.js';
 import { RAIDS } from '../raids.js';
-import { ENEMIES, ZONES, ITEMS, AFFIXES, TOMES, tierOf, fitsOf } from '../data.js';
+import { ENEMIES, ZONES, ITEMS, AFFIXES, TOMES, TIERS, tierOf, fitsOf } from '../data.js';
+import { RAID_LOOT, RAID_SETS } from '../raidsets.js';
 import { eligibleTomes } from '../loadout.js';
 import { GEAR_FX } from '../custom.js';
 import { xpForLevel, xpSlow } from '../units.js';
@@ -25,7 +26,8 @@ export const raidMethods = {
   raid2Status(S, id) {
     const R0 = RAIDS[id]; if (!R0) return null; const run = this.raids[id], pt = this.parties.get(S.partyId), solo = this.sessions.size === 1;
     return { id, name: R0.name, blurb: R0.blurb, color: R0.color, minLevel: R0.minLevel, size: R0.size, solo, need: solo ? 1 : 2, partySize: pt ? pt.members.length : 1, busy: !!run && !run.over, by: run?.byName ?? null, wing: run ? run.wing + 1 : 0, title: R0.title,
-      wings: R0.wings.map((w) => ({ name: w.name, bosses: w.bosses.map((b) => ENEMIES[b.key].name), link: w.link ?? null, lvl: w.lvl })) };
+      set: RAID_SETS[R0.id] ? { name: RAID_SETS[R0.id].name, pieces: RAID_SETS[R0.id].items.length } : null, essence: RAID_LOOT[R0.id] ? ITEMS[RAID_LOOT[R0.id].essence].n : null,
+      wings: R0.wings.map((w) => ({ name: w.name, bosses: w.bosses.map((b) => ENEMIES[b.key].name), cores: w.bosses.map((b) => ITEMS[RAID_LOOT[b.key]?.core]?.n).filter(Boolean), link: w.link ?? null, lvl: w.lvl })) };
   },
   raidCrew(run) { const R0 = run.raid, arenas = new Set(R0.wings.map((w) => w.id)); return [...run.members].map((id) => this.sessions.get(id)).filter((o) => o && arenas.has(o.map)); },
   raidSay(crew, title, text) { for (const o of crew) o.conn.send({ t: 'announce', title, text }); },
@@ -47,7 +49,7 @@ export const raidMethods = {
   startWing(run, idx, crew) {
     const R0 = run.raid, W = R0.wings[idx], arena = W.id, nw = this.now();
     this.mobs = this.mobs.filter((x) => !(x.map === arena && x.temp));
-    Object.assign(run, { wing: idx, wingStart: nw, intermission: false, bossIds: [], triggered: new Set(), spawners: [], meteorSpecs: [], soakSpecs: [], castSpecs: [], cast: null, pending: [], twinEnraged: false, softEnraged: false, shieldOn: false, shielded: false });
+    Object.assign(run, { wing: idx, wingStart: nw, intermission: false, bossIds: [], triggered: new Set(), spawners: [], meteorSpecs: [], soakSpecs: [], castSpecs: [], pulseSpecs: [], bombSpecs: [], bombs: [], cast: null, pending: [], twinEnraged: false, softEnraged: false, shieldOn: false, shielded: false });
     const n = W.bosses.length, bs = getMap(arena).bossSpawn;
     W.bosses.forEach((b, i) => {
       const x = bs.x + (i - (n - 1) / 2) * 9, y = bs.y, mob = this.newMob(arena, ZONES[arena], x, y, true, false, { forceKey: b.key, forceLevel: W.lvl, temp: true, raidBoss: true });
@@ -96,6 +98,8 @@ export const raidMethods = {
         if (p.shield) run.shieldOn = true;
         if (p.soak) run.soakSpecs.push({ ...p.soak, next: nw + 2500 });
         if (p.interrupt) run.castSpecs.push({ ...p.interrupt, next: nw + 4000, boss: b.id });
+        if (p.pulse) run.pulseSpecs.push({ ...p.pulse, next: nw + p.pulse.every });
+        if (p.bomb) run.bombSpecs.push({ ...p.bomb, next: nw + 3500 });
       });
     }
     // adds
@@ -115,6 +119,20 @@ export const raidMethods = {
       if (!bb || bb.deadUntil || bb.hp <= 0) run.cast = null; else if (bb.stunUntil > nw) { this.raidSay(alive, 'INTERRUPTED', `${c.name} is broken.`); run.cast = null; }
       else if (nw >= c.until) { this.raidSay(alive, c.name.toUpperCase(), 'It lands.'); this.emit(arena, { t: 'boom', x: bb.x, y: bb.y, r: 14, ty: 'blunt', who: 'm0', g: 'flame' }); for (const o of alive) if (!o.dead) this.hurtPlayer(o, Math.round(o.rt.maxHp * c.pct), { hpUnits: true }); run.cast = null; } }
     else for (const cs of run.castSpecs) if (nw >= cs.next) { const bb = this.mobs.find((x) => x.id === cs.boss && !x.deadUntil && x.hp > 0); cs.next = nw + cs.every; if (!bb) continue; run.cast = { name: cs.name, until: nw + cs.ms, pct: cs.pct, boss: bb.id }; this.raidSay(alive, `CASTING: ${cs.name.toUpperCase()}`, 'STUN THE BOSS before the cast ends!'); this.emit(arena, { t: 'aura', x: bb.x, y: bb.y, r: 3, c: 'rage' }); break; }
+    // pulse: the whole raid takes a little at every beat; the healers earn their keep
+    for (const pu of run.pulseSpecs) if (nw >= pu.next && alive.length) { pu.next = nw + pu.every; const bb = live[0]; if (bb) this.emit(arena, { t: 'aura', x: bb.x, y: bb.y, r: 13, c: 'rage' }); for (const o of alive) if (!o.dead) this.hurtPlayer(o, Math.round(o.rt.maxHp * pu.pct), { hpUnits: true }); }
+    // bomb: one raider is marked; when it goes off everyone near them is hurt, them included. Spread out, the marked one runs away from the others.
+    for (const bs of run.bombSpecs) if (nw >= bs.next && alive.length) {
+      bs.next = nw + bs.every; const t = alive[Math.floor(Math.random() * alive.length)]; run.bombs.push({ id: t.id, at: nw + bs.ms, r: bs.r, pct: bs.pct, name: bs.name, fx: 0 });
+      this.raidSay(alive, `${bs.name.toUpperCase()}`, `${t.P.name} is marked - everyone else, GET AWAY from them! (${(bs.ms / 1000).toFixed(1)} s)`);
+    }
+    run.bombs = run.bombs.filter((bm) => {
+      const t = this.sessions.get(bm.id); if (!t || t.dead || t.map !== arena) return false;
+      if (nw < bm.at) { if (nw >= bm.fx) { bm.fx = nw + 500; this.emit(arena, { t: 'aura', x: t.x, y: t.y, r: bm.r, c: 'rage' }); } return true; }
+      this.emit(arena, { t: 'boom', x: t.x, y: t.y, r: bm.r, ty: 'blunt', who: 'm0', g: 'flame' });
+      for (const o of alive) if (!o.dead && dist(o.x, o.y, t.x, t.y) <= bm.r) this.hurtPlayer(o, Math.round(o.rt.maxHp * bm.pct), { hpUnits: true });
+      return false;
+    });
     run.pending = run.pending.filter((mt) => { if (nw < mt.at) return true; this.emit(arena, { t: 'boom', x: mt.x, y: mt.y, r: mt.r, ty: 'blunt', who: 'm0', g: 'flame' }); { const inside = alive.filter((o) => !o.dead && dist(o.x, o.y, mt.x, mt.y) < mt.r + 0.4); for (const o of inside) this.hurtPlayer(o, Math.round(o.rt.maxHp * mt.pct / (mt.soak ? inside.length : 1)), { hpUnits: true }); } return false; });
   },
 
@@ -131,7 +149,16 @@ export const raidMethods = {
         const g = R.addGear(P, { id: gearId, q: this.rng.range(final ? 0.88 : 0.8, 0.99), affix: this.rng.pick(AFFIXES).id, fx: ok.length ? [{ id: this.rng.pick(ok), k: final ? 1.25 : 1.12 }] : [], cname: `${R0.short.replace(/^the /i, '')}-forged ${ITEMS[gearId].n}` }); got.push(R.gearName(g));
       }
     }
-    for (const b of R0.wings[idx].bosses) for (const d of UNIQUE_DROPS[b.key] ?? []) if (d.rarity === 'raid' && this.rng.chance(final ? 0.7 : 0.38) && !P.gear.some((g) => g.id === d.id)) { R.addGear(P, { id: d.id, q: ITEMS[d.id].q0 ?? 0.97 }); got.push(`UNIQUE: ${ITEMS[d.id].n}`); this.toast(S, `* RAID UNIQUE: ${ITEMS[d.id].n}!`, 'secret'); }
+    for (const b of R0.wings[idx].bosses) for (const d of UNIQUE_DROPS[b.key] ?? []) if (d.rarity === 'raid' && this.rng.chance(final ? 0.55 : 0.3) && !P.gear.some((g) => g.id === d.id)) { R.addGear(P, { id: d.id, q: ITEMS[d.id].q0 ?? 0.97 }); got.push(`UNIQUE: ${ITEMS[d.id].n}`); this.toast(S, `* RAID UNIQUE: ${ITEMS[d.id].n}!`, 'secret'); }
+    // the spoils the raid's armoury is forged from (src/raidsets.js): every boss leaves a core and shards, every wing leaves essence and raid-metal
+    const nTier = TIERS.find((t) => t.id === R0.tier.at(-1)), spoils = [];
+    for (const b of R0.wings[idx].bosses) {
+      const L2 = RAID_LOOT[b.key]; if (!L2) continue; const cores = (final ? 2 : 1) + (this.rng.chance(0.3) ? 1 : 0), shards = this.rng.int(final ? 4 : 2, final ? 7 : 4);
+      R.addItem(P, L2.core, cores); R.addItem(P, L2.shard, shards); spoils.push(`${cores}x ${ITEMS[L2.core].n}`, `${shards}x ${ITEMS[L2.shard].n}`);
+    }
+    if (RAID_LOOT[R0.id]) { const e = this.rng.int(1, 2) + (final ? 2 : 0); R.addItem(P, RAID_LOOT[R0.id].essence, e); spoils.push(`${e}x ${ITEMS[RAID_LOOT[R0.id].essence].n}`); }
+    if (nTier?.ing && ITEMS[nTier.ing]) { const n = this.rng.int(2, 4) * (final ? 2 : 1); R.addItem(P, nTier.ing, n); spoils.push(`${n}x ${ITEMS[nTier.ing].n}`); }
+    got.push(...spoils);
     if (this.rng.chance(final ? 0.9 : 0.35)) { R.addItem(P, 'starmetal', 1); got.push('Starmetal Shard'); }
     const tm = eligibleTomes(P, TOMES).filter((id) => !R.count(P, `tome_${id}`)); if (tm.length && this.rng.chance(final ? 0.8 : 0.3)) { const id = this.rng.pick(tm); R.addItem(P, `tome_${id}`, 1); got.push(ITEMS[`tome_${id}`].n); }
     P.stats.raidBosses = (P.stats.raidBosses ?? 0) + 1;

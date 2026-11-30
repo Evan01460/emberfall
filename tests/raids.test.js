@@ -63,7 +63,7 @@ test('raid: logging in inside an arena puts you back at the gate; arenas are no-
 test('raid encounters: soak rings share their damage, interrupt casts hurt the raid unless the boss is stunned, and every boss has raid-forged unique gear', async () => {
   const { RAIDS } = await import('../src/raids.js'), { UNIQUE_DROPS } = await import('../src/uniques.js'), { ITEMS: IT } = await import('../src/data.js');
   let soak = 0, intr = 0; for (const R of Object.values(RAIDS)) for (const W of R.wings) { for (const p of W.phases) { if (p.soak) { soak++; assert.ok(p.soak.pct > 0.5 && p.soak.pct <= 1 && p.soak.r >= 3 && p.soak.every >= 10000); } if (p.interrupt) { intr++; assert.ok(p.interrupt.ms >= 4000 && p.interrupt.pct > 0.2 && p.interrupt.pct < 0.7, 'survivable'); } }
-    for (const b of W.bosses) { const list = (UNIQUE_DROPS[b.key] ?? []).filter((d) => d.rarity === 'raid'); assert.equal(list.length, 2, `${b.key}: a weapon and a chestplate`); for (const d of list) assert.ok(IT[d.id].atk || IT[d.id].def); } }
+    for (const b of W.bosses) { const list = (UNIQUE_DROPS[b.key] ?? []).filter((d) => d.rarity === 'raid'); assert.equal(list.length, 4, `${b.key}: a weapon, a chestplate and two more pieces`); assert.ok(list.some((d) => IT[d.id].slot === 'weapon') && list.some((d) => IT[d.id].slot === 'chest')); for (const d of list) assert.ok(IT[d.id].atk || IT[d.id].def || IT[d.id].hp || IT[d.id].mp || IT[d.id].spd || IT[d.id].crit); } }
   assert.ok(soak >= 5 && intr >= 5, `${soak} soaks, ${intr} interrupts`);
 });
 

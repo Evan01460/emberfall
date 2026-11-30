@@ -4,8 +4,10 @@ import { G, blockInput } from './state.js';
 import { ITEMS, CLASSES, SKILLS, BASICS, RECIPES, HINTS, gradeOf, AFFIXES, qualityStatMult, TYPE_ICON, fitsOf, classGear, FIT_BONUS, HP_SCALE } from '../data.js';
 import { scaledText, flatScale } from '../gearscale.js';
 import { UX, uxText } from '../uniques.js';
+import { RAID_SETS, setCount, modsText } from '../raidsets.js';
 import { imbueText } from '../imbue.js';
 import { upMult } from '../upgrade.js';
+import { equippedGear } from '../units.js';
 import { vendorBuyPrice, vendorSellPrice, TRADE_ITEMS } from '../economy.js';
 import { heatStart, heatStep, heatBand, markerPos, strikeScore, isCrafter, lockedStack, freeStack, QUENCH, REAGENTS } from '../rules.js';
 import { h, sleep, spark, fmt, toast } from '../ui-lib.js';
@@ -71,6 +73,7 @@ export function gearStatText(g) {
   const af = g.affix && AFFIXES.find((a) => a.id === g.affix); if (af) out.push(`${af.name}: ${scaledText(af.text, g.id)}`);
   out.push(...gearFxLines(g));
   if (it.ux) for (const x of it.ux) out.push(`${UX[x].name}: ${uxText(x, flatScale(g.id))}`);
+  if (it.set && RAID_SETS[it.set]) { const SD = RAID_SETS[it.set], worn = G.me ? setCount(equippedGear(G.me), ITEMS, it.set) : 0; out.push(`${SD.name} set (${worn} worn): 2 pieces ${modsText(SD.two)}; 4 pieces ${modsText(SD.four)}`); }
   if (g.imb?.length) for (const b of g.imb) out.push(`Imbued: ${imbueText(b, flatScale(g.id))}`);
   const fl = fitsOf(g.id); if (fl.length) out.push(`Made for: ${fl.map((c) => CLASSES[c]?.name ?? c).join(', ')}${G.me && fl.includes(G.me.classId) ? ` — SUITS YOUR CLASS (+${Math.round(FIT_BONUS * 100)}% stats)` : ''}`);
   return out.join(' / ');
@@ -499,7 +502,8 @@ export function openRaid2(m) {
   const st = m.status;
   openWindow('raid2', m.name, () => h('div', {}, h('p', { class: 'speech' }, st.blurb),
     h('div', { class: 'card' }, h('div', { class: 'row', style: { flexWrap: 'wrap' } }, h('span', { class: 'tag g' }, `Level ${st.minLevel}+`), h('span', { class: 'tag' }, st.solo ? 'solo world: 1 player is enough' : `a party of 2-${st.size} standing together`), h('span', { class: 'tag v' }, `${st.wings.length} wings`), h('span', { class: 'tag' }, `title: ${st.title}`)),
-      ...st.wings.map((w, i) => h('div', { class: 'row sb', style: { margin: '6px 0', alignItems: 'flex-start' } }, h('div', {}, h('b', { style: { color: st.color } }, `Wing ${i + 1} — ${w.name}`), h('div', { class: 'dim', style: { fontSize: '12px' } }, w.bosses.join(' & ') + (w.link ? ' (linked: kill them close together)' : ''))), h('span', { class: 'tag' }, `Lv ${w.lvl}`))),
+      ...st.wings.map((w, i) => h('div', { class: 'row sb', style: { margin: '6px 0', alignItems: 'flex-start' } }, h('div', {}, h('b', { style: { color: st.color } }, `Wing ${i + 1} — ${w.name}`), h('div', { class: 'dim', style: { fontSize: '12px' } }, w.bosses.join(' & ') + (w.link ? ' (linked: kill them close together)' : '')), w.cores?.length ? h('div', { class: 'dim', style: { fontSize: '11px', color: '#c8b070' } }, 'Drops: ' + w.cores.join(' · ')) : null), h('span', { class: 'tag' }, `Lv ${w.lvl}`))),
+      st.set ? h('p', { class: 'dim', style: { fontSize: '12px' } }, `Forge the ${st.set.name} set (${st.set.pieces} pieces, every class) at a Blacksmith from each boss\'s core and shards plus ${st.essence}. Wearing 2 or 4 pieces adds a set bonus.`) : null,
       h('p', { class: 'dim', style: { fontSize: '12px' } }, 'Every wing is a separate fight with phases: servants, falling stars, enrages and shields. Each cleared wing rewards gilt, XP and a chance at raid-forged gear with a powerful effect, tomes and starmetal; the last boss drops the best. If everyone falls, the raid resets.'),
       st.busy ? h('p', { class: 'red' }, `Occupied by ${st.by}'s raid (wing ${st.wing}).`) : null),
     h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '12px' } }, h('button', { class: 'btn primary', disabled: st.busy, onclick: () => { send({ t: 'raid2.enter', raid: st.id }); closeWindow('raid2'); } }, 'Enter the raid'), h('button', { class: 'btn ghost', onclick: () => closeWindow('raid2') }, 'Not yet'))), { icon: 'forge' });

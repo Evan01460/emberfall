@@ -97,13 +97,13 @@ export const livingMethods = {
   },
 
   // ── the people ────────────────────────────────────────────────────────────
-  folkCtx(mapId) { return this.eventCtx?.(mapId) ?? null; },
+  folkCtx() { return null; },
   interactFolk(S, id) {
     const f = folkById(id); if (!f || f.map !== S.map || S.dead) return;
     const p = folkPos(f, this.now(), this.folkCtx(S.map)); if (p.hidden) return this.toast(S, 'Nobody there.');
     if (dist(S.x, S.y, p.x, p.y) > 3.4) return this.toast(S, 'Move closer.');
     const P = S.P, now = this.now(), z = ZONES[S.map], m = getMap(S.map), n = (S.talks = (S.talks ?? 0) + 1), nm = `${f.name} the ${ROLE_TITLE[f.kind].replace(/^(Village|Town|Travelling|Wandering) /, '')}`;
-    this.deliverTo(S, f); if (this.folkEventTalk?.(S, f, p)) return;
+    this.deliverTo(S, f); this.deliverHelp(S, f); if (this.helpTalk(S, f)) return;
     switch (f.kind) {
       case 'peddler': S.vendor = { x: p.x, y: p.y, ware: f.ware ?? S.map }; return S.conn.send({ t: 'ui', panel: 'vendor', name: `${f.name} (Peddler)`, town: m.name, ware: this.wareView(f.ware ?? S.map, S.P) });
       case 'elder': return this.elderTalk(S, f, nm);
@@ -113,7 +113,7 @@ export const livingMethods = {
       }
       case 'guard': {
         const lines = [sayFor(f, n)]; for (const q of m.portals.slice(0, 3)) { const zt = ZONES[q.to.map]; lines.push(`${q.x <= 2 ? 'West' : q.x >= m.w - 3 ? 'East' : q.y <= 2 ? 'North' : 'South'} gate leads to ${getMap(q.to.map).name}${zt?.lvl ? `, level ${zt.lvl} and up` : ''}.`); }
-        const ev = this.eventsIn?.(S.map)[0]; if (ev) lines.push(ev.guard); return S.conn.send({ t: 'ui', panel: 'dialog', name: nm, icon: '', lines });
+        return S.conn.send({ t: 'ui', panel: 'dialog', name: nm, icon: '', lines });
       }
       default: { const lines = [sayFor(f, n + f.seed)]; if (z?.enemies?.length && mixh(f.seed, n, 9) < 0.6) lines.push(`They say ${ENEMIES[z.enemies[(f.seed + n) % z.enemies.length]]?.name}s are thick on the road this season.`); return S.conn.send({ t: 'ui', panel: 'dialog', name: nm, icon: '', lines }); }
     }
@@ -160,7 +160,7 @@ export const livingMethods = {
   // slaying errands count what you kill in the village's own region
   livingKill(S, mob) {
     const e = S.P.errands?.[S.map]; if (e && !e.done && e.kind === 'slay' && mob.map === S.map && !mob.temp) { e.prog = (e.prog ?? 0) + 1; if (e.prog <= e.n) this.toast(S, `Errand: ${Math.min(e.prog, e.n)}/${e.n} beasts.`); if (e.prog === e.n) this.toast(S, 'Errand: enough! Go back to the elder.', 'secret'); }
-    this.evKill?.(S, mob);
+    this.helpKill(S, mob);
   },
   // delivering a message: the person it was meant for hears it when you talk to them
   deliverTo(S, f) {

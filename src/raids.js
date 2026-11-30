@@ -3,12 +3,14 @@
 //
 //   Citadel of the Void Emperor (level 40+, 4 bosses)   entered from the Far Reaches
 //   Wyrmcrown Sanctum           (level 80+, 5 bosses)   entered from the Far Reaches
+//   ...and eight regional raids (Gloomwood, Saltmere, Frostpeak, Sunscorch, the Sporewilds, the Clockwork Dominion, the Archipelago, Starfall): see raids_regional.js
 //
 // Every wing is its own arena with one encounter. An encounter is a boss (or two linked bosses), phases that trigger as its health falls
 // (adds, meteors, enrage, a shield that holds while its servants live) and loot for every raider who is still standing when it dies.
 // A wipe resets the whole raid. Pure data here; the engine is src/server/raids.js.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 import { mobDef, bossDef, EXP_TIERS, FAR_GATES } from './expansion.js';
+import { buildRegionalRaids } from './raids_regional.js';
 
 const tier = (id) => EXP_TIERS.find((t) => t.id === id);
 export const RAID_ENEMIES = {};
@@ -64,6 +66,7 @@ export const RAIDS = {
     ],
   },
 };
+buildRegionalRaids({ RAIDS, add, tier, mobDef, bossDef });   // eight more raids, one for every band of levels (src/raids_regional.js)
 export const RAID_ARENA_IDS = Object.values(RAIDS).flatMap((r) => r.wings.map((w) => w.id));
 
 // ── mechanics that make the raid bosses fights of their own (engine: src/server/raids.js) ──────────────────────────────────────────────────────

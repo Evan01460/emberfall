@@ -18,6 +18,7 @@
 import { ENEMIES, ZONES } from '../data.js';
 import { dist, getMap, blockedAt } from '../world.js';
 import { mobHit } from '../units.js';
+import { RAID_MECH } from '../raids_regional.js';
 
 const MOB_DMG = 1.3, TAU = Math.PI * 2;
 const ang = (ax, ay, bx, by) => Math.atan2(by - ay, bx - ax);
@@ -44,6 +45,8 @@ const NAMES = {
   wheel: ['Wheel of', 'Keep moving - roll through a beam if you must'], rings: ['Shockwaves of', 'Roll through each ring'], nova: ['Nova of', 'Stay out of the ring - then step in'], orbs: ['Orbs of', 'Dodge the orbs when they fly'],
   lanes: ['Lanes of', 'Step out of the lines'], spots: ['Sanctuary of', 'Run into a lit circle'], rain: ['Rain of', 'Keep moving - some are aimed at you'], blades: ['Blink and cut:', 'Move out of each cut'], grid: ['Floor of', 'Stand on a safe tile'],
   closing: ['Closing', 'Stay inside the circle'], walls: ['Walls of', 'Find the gap or roll through'],
+  fan: ['Sunburst', 'Stand between the rays - then switch', 1], crossfire: ['Crossfire', 'Step between the lines - they turn', 1], tide: ['Riptide', 'Cross the gap in each wave', 1], barrage: ['Barrage', 'Run along the line, not across it', 1],
+  eclipse: ['Eclipse', 'Reach the light, then stay inside', 1], maelstrom: ['Maelstrom', 'Dodge the beams, roll the rings', 1],
   brood: ['Brood of', 'Kill the spawn before they swarm you'], charge: ['Charge of', 'Step out of the line - it runs you down'], molten: ['Pools of', 'Do not stand in the glowing pools'],
 };
 const EL_NAME = { fire: 'Fire', ice: 'Frost', void: 'the Void', storm: 'Storm', earth: 'Stone', poison: 'Blight', holy: 'Light' };
@@ -55,6 +58,7 @@ export const MECH = {
   blizzard: ['closing', 'walls', 'orbs', 'grid'], freeze: ['grid', 'spots', 'orbs', 'closing'], tides: ['walls', 'rings', 'closing', 'rain'], poison: ['molten', 'closing', 'orbs', 'spots'], orbs: ['orbs', 'wheel', 'lanes', 'rings'],
   sinkholes: ['spots', 'rain', 'grid', 'rings'], clones: ['blades', 'lanes', 'orbs', 'wheel'], lightning: ['lanes', 'grid', 'rain', 'wheel'], darkness: ['closing', 'spots', 'orbs', 'blades'], beams: ['wheel', 'lanes', 'spots', 'walls'],
 };
+for (const [k, v] of Object.entries(RAID_MECH)) MECH[k] = v;   // every raid boss has its own list (src/raids_regional.js)
 // Per-boss plan: its element, difficulty (0..1 from its level) and the patterns it knows. Deterministic from its key.
 export function planFor(key, level) {
   const info = ENEMIES[key] ?? {}, el = info.el ?? elementOf(info.color), d = clamp((level - 1) / 99, 0, 1), fav = FAVOUR[el], h = hash(key), start = h % 2;
@@ -143,6 +147,41 @@ export const PATTERNS = {
     for (let i = 0; i < n; i++) { const dir = a + (i % 2) * Math.PI, ox = c.mob.x - Math.cos(dir) * 13, oy = c.mob.y - Math.sin(dir) * 13; c.add({ k: 'wall', x: ox, y: oy, a: dir, span: 24, w: 1.0, gapAt: (c.rng() - 0.5) * 10, gapW: 4.2 - 0.6 * c.d, speed: 6.2 + 1.5 * c.d, warn: warn + i * 1800, act: 4600, pow: 22 }); }
     c.busy(warn + n * 1800 + 2000);
   },
+  // ── the raid patterns: each is a small puzzle of its own ──
+  fan(c) {                                  // rays from the boss with gaps between them; then a second volley fills the gaps
+    const n = 6 + (c.ph >= 3 ? 1 : 0), warn = warnMs(c, 1700), a0 = c.rng() * TAU, step = TAU / n, arc = step * 0.52;
+    for (let i = 0; i < n; i++) c.add({ k: 'cone', x: c.mob.x, y: c.mob.y, a: a0 + i * step, arc, len: 14, warn, act: 240, pow: 24 });
+    for (let i = 0; i < n; i++) c.add({ k: 'cone', x: c.mob.x, y: c.mob.y, a: a0 + (i + 0.5) * step, arc, len: 14, warn: warn + 1500, act: 240, pow: 24 });
+    c.busy(warn + 2200);
+  },
+  crossfire(c) {                            // four rays, then four more between them
+    const warn = warnMs(c, 1600), a0 = c.rng() * TAU;
+    for (let k = 0; k < 4; k++) c.add({ k: 'line', x: c.mob.x, y: c.mob.y, a: a0 + (k * TAU) / 4, len: 17, w: 1.9, warn, act: 260, pow: 25 });
+    for (let k = 0; k < 4; k++) c.add({ k: 'line', x: c.mob.x, y: c.mob.y, a: a0 + TAU / 8 + (k * TAU) / 4, len: 17, w: 1.9, warn: warn + 1700, act: 260, pow: 25 });
+    c.busy(warn + 2300);
+  },
+  tide(c) {                                 // a wave from each side, then one from the sides you had not looked at
+    const warn = warnMs(c, 1500), a = c.rng() * TAU, mk = (dir, w) => { const ox = c.mob.x - Math.cos(dir) * 13, oy = c.mob.y - Math.sin(dir) * 13; c.add({ k: 'wall', x: ox, y: oy, a: dir, span: 24, w: 1.2, gapAt: (c.rng() - 0.5) * 9, gapW: 4.2 - 0.6 * c.d, speed: 6.2 + 1.5 * c.d, warn: w, act: 4400, pow: 22 }); };
+    mk(a, warn); mk(a + Math.PI, warn + 250); mk(a + Math.PI / 2, warn + 2400); if (c.ph >= 2) mk(a + (3 * Math.PI) / 2, warn + 2650);
+    c.busy(warn + 4800);
+  },
+  barrage(c) {                              // a line of blasts marching across the arena through a raider
+    const tgt = c.aim() ?? c.mob, a = ang(c.mob.x, c.mob.y, tgt.x, tgt.y) + (c.rng() - 0.5) * 0.6, n = 9 + c.ph, warn = warnMs(c, 1200), sx = c.mob.x - Math.cos(a + Math.PI / 2) * 5, sy = c.mob.y - Math.sin(a + Math.PI / 2) * 5;
+    for (let r = 0; r < 2; r++) for (let i = 0; i < n; i++) c.add({ k: 'circle', x: sx + Math.cos(a) * (2 + i * 1.5) + Math.cos(a + Math.PI / 2) * r * 10, y: sy + Math.sin(a) * (2 + i * 1.5) + Math.sin(a + Math.PI / 2) * r * 10, r: 1.7, warn: warn + i * 320 + r * 160, act: 260, pow: 21 });
+    c.busy(warn + n * 320 + 600);
+  },
+  eclipse(c) {                              // everywhere hurts but the light, then the light closes in
+    const warn = warnMs(c, 2500), n = Math.max(2, c.players.length + 1), safe = [], sr = Math.max(3.0, 3.8 - 0.3 * c.ph);
+    for (let i = 0; i < n; i++) { const a = c.rng() * TAU, d = 2 + c.rng() * 6; safe.push([+(c.mob.x + Math.cos(a) * d).toFixed(2), +(c.mob.y + Math.sin(a) * d).toFixed(2), sr]); }
+    c.add({ k: 'spots', x: c.mob.x, y: c.mob.y, r: 13, safe, warn, act: 250, pow: 30 });
+    c.add({ k: 'closing', x: c.mob.x, y: c.mob.y, r: 12, r1: 5, warn: warn + 900, act: 5200, pow: 8, tick: 420 }); c.busy(warn + 6200);
+  },
+  maelstrom(c) {                            // two slow beams and a train of rings
+    const warn = warnMs(c, 1600), spin = (0.42 + 0.2 * c.d) * (c.rng() < 0.5 ? 1 : -1), a0 = c.rng() * TAU;
+    c.add({ k: 'beams', x: c.mob.x, y: c.mob.y, a: a0, n: 2, len: 16, w: 1.1, spin, warn, act: 4800, pow: 9, tick: 380 });
+    for (let i = 0; i < 3; i++) c.add({ k: 'ring', x: c.mob.x, y: c.mob.y, r: 16, speed: 5.2 + 1.4 * c.d, w: 1.1, warn: warn + 600 + i * 1700, act: 3600, pow: 21 });
+    c.busy(warn + 5600);
+  },
   // the signature mechanics (MECH): the boss calls its spawn, runs you down, or leaves hazards that stay
   brood(c) {
     const mob = c.mob, map = mob.map, base = String(mob.key).replace(/_b$/, ''), key = ENEMIES[`${base}_m0`] ? `${base}_m0` : null; if (!key) { c.add({ k: 'circle', x: mob.x, y: mob.y, r: 5, warn: 1200, act: 300, pow: 20 }); c.busy(2200); return; }
@@ -188,7 +227,7 @@ export const bossMethods = {
       aim: () => (players.length ? players[Math.floor(c.rng() * players.length)] : null), busy: (ms) => { plan.busy = Math.max(plan.busy, nw + ms); },
       teleport: (x, y) => { this.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x: mob.x, y: mob.y }); mob.x = x; mob.y = y; this.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x, y }); },
     };
-    const [verb, hint] = NAMES[name]; this.emit(mob.map, { t: 'bossmsg', id: mob.id, text: `${verb} ${['closing'].includes(name) ? '' : EL_NAME[plan.el]}`.trim(), hint, el: plan.el });
+    const [verb, hint, fixed] = NAMES[name]; this.emit(mob.map, { t: 'bossmsg', id: mob.id, text: fixed ? verb : `${verb} ${['closing'].includes(name) ? '' : EL_NAME[plan.el]}`.trim(), hint, el: plan.el });
     PATTERNS[name](c);
   },
 

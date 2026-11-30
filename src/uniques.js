@@ -80,10 +80,10 @@ const SLOT_ROLL = ['head', 'legs', 'feet', 'ring', 'charm'];
 export function buildUniques({ ITEMS, ZONES, ENEMIES, TIERS, ARCH, registerGear, RAIDS = {} }) {
   const tierFor = (L) => { let t = TIERS[0]; for (const x of TIERS) if (x.lvl <= L + 2) t = x; return t; };
   const archList = (slot) => Object.entries(ARCH).filter(([, a]) => a.slot === slot).map(([k]) => k);
-  const make = (key, rarity, zone, e, arch, noun, label) => {
+  const make = (key, rarity, zone, e, arch, noun, label, sfx) => {
     const T = tierFor(zone.lvl), A = ARCH[arch], seed = hash(`${key}/${rarity}/${arch}`), boost = rarity === 'rare' ? 1.1 : rarity === 'elite' ? 1.18 : rarity === 'raid' ? 1.55 : 1.38, q = rarity === 'rare' ? 0.75 : rarity === 'elite' ? 0.85 : rarity === 'raid' ? 0.97 : 0.95;
-    const id = `u_${key}_${rarity === 'legend' || rarity === 'raid' ? (A.slot === 'weapon' ? 'w' : 'c') : rarity[0]}`; if (ITEMS[id]) return null;
-    const it = { n: label ?? `${e.name}'s ${noun}`, k: 'gear', slot: A.slot, icon: '', unique: rarity, from: e.name, fits: A.fits, ...statBlock(T, A, boost, TIERS.indexOf(T)) };
+    const id = `u_${key}_${sfx ?? (rarity === 'legend' || rarity === 'raid' ? (A.slot === 'weapon' ? 'w' : 'c') : rarity[0])}`; if (ITEMS[id]) return null;
+    const it = { n: label ?? `${e.name.replace(/,.*$/, '')}'s ${noun}`, k: 'gear', slot: A.slot, icon: '', unique: rarity, from: e.name, fits: A.fits, ...statBlock(T, A, boost, TIERS.indexOf(T)) };
     const pool = FX_BY_SLOT[`${A.slot}/${A.fits.some((c) => CASTERS.includes(c)) && !A.fits.includes('warrior') ? 'caster' : 'physical'}`] ?? [], n = rarity === 'rare' ? 1 : rarity === 'elite' ? 2 : rarity === 'raid' ? 4 : 3; it.ux = []; for (let i = 0; it.ux.length < n && i < 24; i++) { const f = pickH(pool, seed, i + it.ux.length); if (!it.ux.includes(f)) it.ux.push(f); }
     it.v = Math.round((T.atk + T.def * 2 + T.hp / 4) * boost * (rarity === 'legend' ? 40 : rarity === 'raid' ? 60 : rarity === 'elite' ? 18 : 12) / 10) * 10;
     it.q0 = q; it.desc = `${rarity === 'raid' ? 'A raid-forged' : rarity === 'legend' ? 'A legendary' : rarity === 'elite' ? 'A rare' : 'A unique'} ${A.slot === 'weapon' ? A.name.toLowerCase() : `piece (${A.name.toLowerCase()})`} taken from ${e.name} in ${zone.name.split(' — ')[0]}. ${it.ux.map((f) => `${UX[f].name}: ${uxText(f)}`).join(' · ')}`;
@@ -108,7 +108,11 @@ export function buildUniques({ ITEMS, ZONES, ENEMIES, TIERS, ARCH, registerGear,
   // every raid boss has a table of raid-forged pieces (a weapon and a chestplate); the raid engine rolls them
   for (const R of Object.values(RAIDS)) for (const W of R.wings) for (const b of W.bosses) {
     const e = ENEMIES[b.key]; if (!e) continue; const zone = { lvl: W.lvl, name: `${R.name} - ${W.name}` }, seed = hash(b.key), g = SHAPE_GEAR[e.shape] ?? [['sword', 'Edge']], [arch, noun] = pickH(g, seed), chest = pickH(archList('chest'), seed >>> 5);
-    make(b.key, 'raid', zone, e, arch, noun); make(b.key, 'raid', zone, e, chest, ARCH[chest].name, `${e.name}'s ${ARCH[chest].name}`);
+    const nm = e.name.replace(/,.*$/, '');
+    make(b.key, 'raid', zone, e, arch, noun); make(b.key, 'raid', zone, e, chest, ARCH[chest].name, `${nm}'s ${ARCH[chest].name}`);
+    // and two more pieces of its own: a helm, leggings, boots, ring or charm (so every boss leaves four things worth fighting for)
+    const k1 = seed % SLOT_ROLL.length, k2 = (k1 + 1 + ((seed >>> 7) % (SLOT_ROLL.length - 1))) % SLOT_ROLL.length;
+    [[k1, 'x'], [k2, 'y']].forEach(([k, sf]) => { const a2 = pickH(archList(SLOT_ROLL[k]), seed >>> (3 + k)); make(b.key, 'raid', zone, e, a2, ARCH[a2].name, `${nm}'s ${ARCH[a2].name}`, sf); });
   }
   return UNIQUE_IDS.length;
 }

@@ -5,6 +5,7 @@ import { modsOf, statusOf } from './loadout.js';
 import { sumGearFx } from './custom.js';
 import { flatScale } from './gearscale.js';
 import { UX } from './uniques.js';
+import { setBonuses } from './raidsets.js';
 import { IMBUE_STATS } from './imbue.js';
 import { upMult } from './upgrade.js';
 import { SLOTS } from './gearsets.js';
@@ -41,6 +42,7 @@ export function gearBonuses(gearList, classId = null) {
     const af = g.affix && AFFIXES.find((a) => a.id === g.affix);
     if (af) { b.dmg += af.dmg ?? 0; b.mp += (af.mp ?? 0) * fk; b.power += af.power ?? 0; b.def += (af.def ?? 0) * fk; b.hp += (af.hp ?? 0) * fk; }
   }
+  for (const mods of setBonuses(gearList, ITEMS)) for (const [k, v] of Object.entries(mods)) b[k] = (b[k] ?? 0) + v;   // wearing 2 / 4 pieces of one raid set
   return b;
 }
 export const equippedGear = (P) => SLOTS.map((s) => P.gear.find((g) => g.uid === P.equip[s]) ?? null);

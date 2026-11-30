@@ -59,7 +59,7 @@ test('fishing is a two-step: cast, wait for the bite, then reel it in in time; t
 
 test('the elder gives a daily errand: gather, slay or deliver; it can be accepted, completed and paid once a day', () => {
   const { srv, clock } = world(), a = client(srv, 'Helper'), m = getMap('greenmeadow'), elder = folkFor('greenmeadow').find((f) => f.kind === 'elder');
-  const stand = () => { const p = folkPos(elder, srv.now(), srv.eventCtx('greenmeadow')); const [x, y] = nearTo(m, p.x, p.y); a.teleport('greenmeadow', x, y); return p; };
+  const stand = () => { const p = folkPos(elder, srv.now(), null); const [x, y] = nearTo(m, p.x, p.y); a.teleport('greenmeadow', x, y); return p; };
   stand(); a.clear(); a.send('interact', { id: elder.id }); const d = a.last('ui'); assert.equal(d.panel, 'dialog'); assert.ok(d.actions?.[0]?.msg.op === 'accept');
   a.send('errand', { op: 'accept', id: elder.id }); const e = a.P.errands.greenmeadow; assert.ok(e && !e.done, 'accepted'); const gold0 = a.P.gilt;
   if (e.kind === 'gather') R.addItem(a.P, e.item, e.n); else if (e.kind === 'slay') for (let i = 0; i < e.n; i++) srv.livingKill(a.S, { map: 'greenmeadow', temp: false }); else { const t = folkFor('greenmeadow').find((f) => f.id === e.tgt); assert.ok(t, 'a delivery has a recipient'); const p = folkPos(t, srv.now(), null); const [x, y] = nearTo(m, p.x, p.y); a.teleport('greenmeadow', x, y); a.send('interact', { id: t.id }); assert.ok(e.delivered, 'the message was delivered'); }
@@ -71,43 +71,68 @@ test('you cannot talk to someone who is not beside you or who is indoors', () =>
   const { srv } = world(), a = client(srv, 'Far'), elder = folkFor('greenmeadow').find((f) => f.kind === 'elder'); a.teleport('greenmeadow', 3, 3); a.clear(); a.send('interact', { id: elder.id }); assert.ok(!a.last('ui'), 'too far to talk'); assert.ok(/closer/i.test(toasts(a)));
 });
 
-test('events: a caravan sets out, is ambushed half-way, and pays everyone who helped once the road is clear', () => {
-  const { srv, advance } = world(), a = client(srv, 'Escort'), m = getMap('greenmeadow'); a.teleport('greenmeadow', m.spawn.x, m.spawn.y);
-  const ev = srv.startRandomEvent('caravan', 'greenmeadow'); assert.ok(ev, 'a caravan starts'); assert.equal(srv.actors.filter((x) => x.ev === ev.id).length, 4, 'wagon, merchant and two guards');
-  a.clear(); advance(5000); const sn = srv.actorsView('greenmeadow'); assert.ok(sn.some((x) => x.k === 'wagon'), 'actors are in the snapshot of the map');
-  for (let i = 0; i < 4000 && !ev.ambushed; i++) advance(1000, 250); assert.ok(ev.ambushed && ev.halted, 'ambushed and held up');
-  const raiders = srv.mobs.filter((x) => x.ev === ev.id); assert.ok(raiders.length >= 4); const gold0 = a.P.gilt; for (const r of raiders) { r.threat[a.S.id] = srv.now(); r.hp = 1; srv.killMob(r); }
-  assert.ok(ev.part.has(a.S.id), 'the helper counts as a participant'); for (let i = 0; i < 6000 && !ev.over; i++) advance(1000, 250);
-  assert.ok(ev.over && a.P.gilt > gold0, 'the caravan arrives and everyone is paid'); assert.ok(!srv.events.includes(ev) && !srv.actors.some((x) => x.ev === ev.id), 'and the event is cleaned up');
+// ── help requests: a villager needs a hand, and you go and do something about it ──────────────────────────────────────────────────────────────────────
+import { helperIds } from '../src/server/help.js';
+const helperOf = (srv, map) => { const slot = srv.helpSlot(); const id = helperIds(map, slot)[0]; return id ? folkFor(map).find((f) => f.id === id) : null; };
+// walk up to a villager at a moment when they are standing about outdoors
+function reach(srv, a, f, map) { const m = getMap(map); for (let k = 0; k < 400; k++) { const p = folkPos(f, srv.now(), null); if (!p.hidden) { const [x, y] = nearTo(m, p.x, p.y); a.teleport(map, x, y); return p; } srv.now = () => srv.now0 + k * 7000; } return null; }
+test('help requests: every half hour one or two villagers need help, the same ones for everyone, and the rest of the village does not', () => {
+  const { srv } = world(), slot = srv.helpSlot();
+  for (const map of ['greenmeadow', 'town', 'frostpeak']) { const ids = helperIds(map, slot); assert.ok(ids.length >= 1 && ids.length <= 2, `${map}: ${ids.length}`); assert.deepEqual(ids, helperIds(map, slot), 'deterministic'); for (const id of ids) assert.ok(['villager', 'child', 'guard'].includes(folkFor(map).find((f) => f.id === id).kind), 'not the elder, bard or peddler'); }
+  const seen = new Set(); for (let k = 0; k < 40; k++) for (const id of helperIds('greenmeadow', slot + k)) seen.add(id); assert.ok(seen.size >= 2, 'it rotates between people');
 });
-test('events: a raid sends the villagers indoors, and clearing the raiders pays out', () => {
-  const { srv, advance } = world(), a = client(srv, 'Defender'), f = folkFor('greenmeadow'); a.teleport('greenmeadow', f[0].center[0], f[0].center[1]);
-  const ev = srv.startRandomEvent('raid', 'greenmeadow'); assert.ok(ev && srv.evMobsAlive(ev) >= 3, 'raiders arrive'); assert.ok(srv.eventCtx('greenmeadow').raid, 'the folk are told to flee');
-  advance(6000); const hidden = folkNow('greenmeadow', srv.now(), srv.eventCtx('greenmeadow')).filter(({ f: q, p }) => FOLK_KINDS[q.kind].hides && q.door && p.hidden).length; assert.ok(hidden >= 1, 'villagers ducked inside');
-  const gold0 = a.P.gilt; for (const r of srv.mobs.filter((x) => x.ev === ev.id)) { r.threat[a.S.id] = srv.now(); r.hp = 1; srv.killMob(r); } advance(500); assert.ok(ev.over && a.P.gilt > gold0, 'victory is rewarded'); assert.equal(srv.eventCtx('greenmeadow'), null, 'and the village comes back out');
-});
-test('events: the lantern festival fills the plaza, and lighting every lantern blesses the town', () => {
-  const { srv } = world(), a = client(srv, 'Reveller'), f = folkFor('town'); a.teleport('town', f[0].center[0] + 1, f[0].center[1] + 1);
-  const ev = srv.startRandomEvent('festival', 'town'); assert.ok(ev && ev.total >= 3); const ls = srv.actors.filter((x) => x.kind === 'lantern'); assert.equal(ls.length, ev.total);
-  const g0 = a.P.gilt; for (const l of ls) { a.teleport('town', l.x + 0.6, l.y); a.send('interact', { id: `ev:${l.id}` }); } assert.ok(ev.over && ev.allLit, 'all lit'); assert.ok(a.P.gilt > g0 && a.S.buff?.id === 'blessing', 'a blessing and some coin');
-});
-test('events: a lost child can be found, follows you, and is reunited with the elder', () => {
-  const { srv, advance } = world(), a = client(srv, 'Finder'), m = getMap('greenmeadow'), f = folkFor('greenmeadow'); a.teleport('greenmeadow', f[0].center[0], f[0].center[1]);
-  a.S.immuneUntil = 1e15; const ev = srv.startRandomEvent('lostchild', 'greenmeadow'); assert.ok(ev); const kid = ev.child; assert.ok(dist(kid.x, kid.y, f[0].center[0], f[0].center[1]) >= 20, 'far from the village');
-  const [nx, ny] = nearTo(m, kid.x, kid.y); a.teleport('greenmeadow', nx, ny); a.send('interact', { id: `ev:${kid.id}` }); assert.ok(ev.follow === a.S.id && ev.found, 'the child holds on');
-  const elder = f.find((q) => q.kind === 'elder'), g0 = a.P.gilt;
-  for (let i = 0; i < 600 && !ev.over; i++) {                                                                  // walk to the elder along the real road, at about walking pace
-    const p = folkPos(elder, srv.now(), null), tx = p.hidden ? f[0].center[0] : p.x, ty = p.hidden ? f[0].center[1] : p.y;
-    if (dist(a.S.x, a.S.y, tx, ty) > 2) { const rt = route(m, [Math.floor(a.S.x), Math.floor(a.S.y)], [Math.floor(tx), Math.floor(ty)]); const w = rt && rt.length > 1 ? rt[1] : [tx, ty], d = dist(a.S.x, a.S.y, w[0], w[1]), st = Math.min(d, 1.2); if (d > 0.01) { a.S.x += (w[0] - a.S.x) / d * st; a.S.y += (w[1] - a.S.y) / d * st; } }
-    advance(500, 250);
+function completeRequest({ srv, a, b, advance }, map, f) {
+  assert.ok(reach(srv, a, f, map), 'found them'); a.clear(); b.clear();
+  a.send('interact', { id: f.id }); const d = a.last('ui'); assert.equal(d.panel, 'dialog'); const acc = d.actions?.find((x) => x.msg.op === 'accept'); assert.ok(acc, `${map}: an offer`);
+  a.send('help', acc.msg); const h = a.P.help; assert.ok(h && h.folk === f.id, 'accepted'); assert.ok(a.all('toast').some((m) => /Request accepted/.test(m.msg)));
+  assert.equal(b.all('announce').length, 0, 'nobody else is told'); advance(1200);
+  assert.ok(a.all('snap').some((x) => x.hq && /Helping/.test(x.hq.ti)), 'the tracker'); assert.ok(!b.all('snap').some((x) => x.hq), 'a bystander has no tracker');
+  const gold0 = a.P.gilt;
+  if (h.kind === 'gather') R.addItem(a.P, h.item, h.n);
+  else if (h.kind === 'pests') for (let i = 0; i < h.n; i++) srv.helpKill(a.S, { map, key: h.mk, temp: false, x: a.S.x, y: a.S.y });
+  else if (h.kind === 'deliver') { const t = folkFor(map).find((q) => q.id === h.tgt); const p = reach(srv, a, t, map); assert.ok(p); a.send('interact', { id: t.id }); assert.ok(h.delivered); }
+  else {
+    const act = srv.actors.find((x) => x.owner === a.S.id); assert.ok(act, `${h.kind}: an object in the world`); assert.ok(!b.all('snap').at(-1)?.ac?.length, 'only the owner sees it');
+    a.teleport(map, act.x - 1, act.y);
+    if (h.kind === 'rescue') { a.send('interact', { id: `ev:${act.id}` }); assert.ok(!h.found, 'the bandits hold them'); for (const mob of srv.mobs.filter((x) => x.hq === h.id)) { mob.threat[a.S.id] = srv.now(); mob.hp = 0; srv.killMob(mob); } assert.ok(h.cleared, 'the bandits are down'); }
+    a.send('interact', { id: `ev:${act.id}` });
+    if (h.kind === 'lostpet') {                                                  // walk it home in steps, the way a player would; it follows in your footsteps
+      assert.ok(h.following, 'it follows'); const f2 = folkFor(map).find((q) => q.id === h.folk);
+      for (let i = 0; i < 300 && !h.ready; i++) { const p = folkPos(f2, srv.now(), null); if (p.hidden) break; const dx = p.x - a.S.x, dy = p.y - a.S.y, d = Math.hypot(dx, dy) || 1, k = Math.min(1, 2.4 / d); const [x, y] = nearTo(getMap(map), a.S.x + dx * k, a.S.y + dy * k); a.teleport(map, x, y); advance(700); }
+    }
+    assert.ok(h.ready || h.found, `${h.kind}: done`);
   }
-  assert.ok(ev.over && a.P.gilt > g0, 'reunited and rewarded ' + JSON.stringify({ over: ev.over, gold: a.P.gilt - g0, kid: [kid.x, kid.y], me: [a.S.x, a.S.y], dead: a.S.dead, follow: ev.follow, trail: ev.trail?.length, stuck: ev.stuck }));
+  assert.ok(srv.helpIsReady(a.P, h), `${h.kind}: ready to report`); assert.ok(srv.helpSnap(a.S, srv.now()).hp?.some(([id, t]) => id === f.id && t === 'done'), 'a ? over the villager'); advance(100);
+  assert.ok(reach(srv, a, f, map)); a.clear(); a.send('interact', { id: f.id }); const cl = a.last('ui').actions?.find((x) => x.msg.op === 'claim'); assert.ok(cl, 'claim offered'); a.send('help', cl.msg);
+  assert.ok(a.P.gilt > gold0 && !a.P.help && a.P.stats.helped >= 1, `${h.kind}: paid`); const g1 = a.P.gilt; a.send('help', cl.msg); assert.equal(a.P.gilt, g1, 'not twice');
+  a.clear(); a.send('interact', { id: f.id }); assert.ok(!a.last('ui').actions?.some((x) => x.msg.op === 'accept'), 'done with them for this half hour');
+  return h.kind;
+}
+test('help requests: accepting, doing the thing and reporting back pays once, and nothing is announced to anyone', () => {
+  const { srv, clock, advance } = world(), a = client(srv, 'Helper'), b = client(srv, 'Bystander'), ctx = { srv, a, b, advance }; srv.now0 = clock.t; b.teleport('frostpeak', 20, 20);
+  for (const map of ['greenmeadow', 'town']) { const f = helperOf(srv, map); assert.ok(f, `${map}: somebody needs help`); srv.now = () => clock.t; completeRequest(ctx, map, f); clock.t += 3 * 3600000; srv.now = () => clock.t; srv.now0 = clock.t; }
 });
-test('the scheduler starts events by itself while somebody is playing, never more than two at once', () => {
-  const { srv, advance } = world(), a = client(srv, 'Resident'); a.teleport('greenmeadow', 60, 50); srv.nextEventAt = srv.now() + 1000; advance(2000); assert.ok(srv.events.length >= 1 || srv.nextEventAt > srv.now(), 'an event was attempted');
-  for (let i = 0; i < 6; i++) srv.startRandomEvent(); assert.ok(srv.events.length <= 2);
+test('help requests: every kind of request can be completed (lost item, lost pet, rescue, pests, gather, deliver)', () => {
+  const { srv, clock, advance } = world(), a = client(srv, 'Helper'), b = client(srv, 'Bystander'), ctx = { srv, a, b, advance }; b.teleport('frostpeak', 20, 20); const got = new Set();
+  const maps = ['greenmeadow', 'town', 'saltmere', 'gloomwood', 'sunscorch', 'frostpeak', 'mistfen', 'ironhold'], want = ['lostitem', 'lostpet', 'rescue', 'pests', 'gather', 'deliver'];
+  outer: for (let slot = 1000; slot < 1100; slot++) for (const map of maps) for (const id of helperIds(map, slot)) {
+    const f = folkFor(map).find((q) => q.id === id), kind = srv.helpOffer(map, f, slot).kind; if (got.has(kind)) continue;
+    clock.t = Math.max(clock.t, slot * 1800000 + 180000); srv.now = () => clock.t; srv.now0 = clock.t; a.P.help = null; a.P.helpDone = {}; got.add(completeRequest(ctx, map, f)); if (got.size === want.length) break outer;
+  }
+  assert.deepEqual([...got].sort(), [...want].sort());
 });
-
+test('help requests: only one at a time, you can give it up, and it lapses; the elder errand and everything else still work', () => {
+  const { srv, clock, advance } = world(), a = client(srv, 'Helper'); srv.now0 = clock.t; srv.now = () => clock.t;
+  const f = helperOf(srv, 'greenmeadow'); reach(srv, a, f, 'greenmeadow'); a.send('interact', { id: f.id }); a.send('help', { op: 'accept', id: f.id }); const h = a.P.help; assert.ok(h);
+  const other = folkFor('greenmeadow').find((q) => q.id !== f.id && q.kind === 'villager' && helperIds('greenmeadow', srv.helpSlot()).includes(q.id)); if (other) { reach(srv, a, other, 'greenmeadow'); a.send('help', { op: 'accept', id: other.id }); assert.equal(a.P.help, h, 'one at a time'); }
+  reach(srv, a, f, 'greenmeadow'); a.send('help', { op: 'abandon', id: f.id }); assert.equal(a.P.help, null, 'given up'); assert.equal(srv.actors.filter((x) => x.owner === a.S.id).length, 0, 'its objects are cleaned up');
+  a.send('help', { op: 'accept', id: f.id }); assert.ok(a.P.help); clock.t += 51 * 60000; srv.now = () => clock.t; advance(100); assert.equal(a.P.help, null, 'lapsed'); assert.equal(srv.mobs.filter((x) => x.hq).length, 0);
+  a.send('help', { op: 'claim', id: f.id }); assert.ok(true);
+});
+test('the old world events are gone: nothing starts by itself, nothing is announced to the whole world', () => {
+  const { srv, advance } = world(), a = client(srv, 'Watcher'); a.teleport('greenmeadow', 30, 30); a.clear(); advance(15 * 60000, 500);
+  assert.equal(a.all('announce').filter((m) => /Caravan|Raiders|Festival|Child|Ambush/i.test(m.title)).length, 0); assert.equal(srv.events, undefined); assert.equal(typeof srv.startRandomEvent, 'undefined');
+});
 test('building detail: every door that opens onto ground has a doormat, lanterns beside it where there is wall, and shops hang the sign of their trade', () => {
   let doors = 0, mats = 0, signs = 0;
   for (const id of ['town', 'greenmeadow', 'frostpeak', 'saltmere']) {

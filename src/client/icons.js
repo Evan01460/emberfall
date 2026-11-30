@@ -3,6 +3,7 @@ import { sprite, shade, tint } from './px.js';
 import { gearArt } from './geardesign.js';
 import { ITEMS, SKILLS, BASICS, CLASSES, tierOf, archOf, ARCH } from '../data.js';
 import { EXP_TIERS, EXP_POTIONS } from '../expansion.js';
+import { RAIDS } from '../raids.js';
 import { basicOf } from '../loadout.js';
 
 const cache = new Map();
@@ -123,10 +124,17 @@ export function gearIcon(id) {
 const tomeIcon = (p, sid) => { const c = CLASSES[SKILLS[sid].cls[0]]?.color ?? '#8a7ab0'; p.r(2, 2, 12, 12, shade(c, 0.55)); p.r(3, 3, 10, 10, c); p.r(2, 2, 12, 1, tint(c, '#ffffff', 0.5)); p.r(2, 2, 1, 12, shade(c, 0.4)); p.r(11, 3, 2, 10, '#e8dcc0'); p.r(5, 5, 4, 1, '#e0b24a'); p.r(5, 7, 4, 1, '#e0b24a'); p.r(5, 9, 3, 1, '#e0b24a'); p.p(6, 11, '#e0b24a'); };
 for (const t of EXP_TIERS) { ITEM[t.ore] = (p) => oreIcon(p, t.ore3[0], t.ore3[1], t.ore3[2]); ITEM[t.ing] = (p) => ingotIcon(p, t.metal[0], t.metal[1], t.metal[2]); }
 for (const p of EXP_POTIONS) ITEM[p.id] = (q) => bottle(q, p.color, !!p.pct && p.pct >= 0.45 || !!p.mpPct && p.mpPct >= 0.5);
+// raid spoils (src/raidsets.js), drawn in the raid's colour: a core is a faceted heart-stone, a shard a crystal splinter, essence a little pile of glowing dust
+const raidMat = (it) => (p) => {
+  const c = RAIDS[it.raid]?.color ?? '#c8a0ff', hi = tint(c, '#ffffff', 0.55), lo = shade(c, 0.5);
+  if (it.rk === 'core') { p.disc(8, 8, 6, lo); p.disc(8, 8, 4.8, c); p.disc(7, 7, 2.6, hi); p.r(6, 3, 4, 1, hi); p.r(3, 8, 1, 3, hi); p.p(7, 6, '#ffffff'); for (const [x, y] of [[2, 2], [13, 3], [14, 12], [1, 13]]) p.p(x, y, hi); }
+  else if (it.rk === 'shard') { p.line(4, 14, 9, 1, hi); p.line(5, 14, 10, 1, c); p.line(6, 14, 11, 2, c); p.line(7, 14, 12, 3, lo); p.r(5, 13, 6, 2, lo); p.p(8, 3, '#ffffff'); p.line(10, 14, 13, 8, c); p.line(11, 14, 14, 9, lo); }
+  else { p.r(3, 11, 10, 3, lo); p.r(4, 9, 8, 3, c); p.r(6, 7, 4, 3, c); p.r(7, 6, 2, 1, hi); p.r(4, 9, 3, 1, hi); for (const [x, y] of [[3, 5], [12, 4], [8, 2], [13, 9], [1, 9]]) p.p(x, y, hi); }
+};
 export function itemIcon(id) {
   if (ITEMS[id]?.k === 'gear') return memo(`i:${id}`, () => gearArt(id));   // every piece of gear has its own design (src/client/geardesign.js)
   return memo(`i:${id}`, () => {
-    const draw = (p) => { const it = ITEMS[id]; if (!it) return p.r(4, 4, 8, 8, '#888'); (ITEM[id] ?? (it.skill ? (q) => tomeIcon(q, it.skill) : it.k === 'gear' ? gearIcon(id) : (q) => bottle(q, '#888')))(p); };
+    const draw = (p) => { const it = ITEMS[id]; if (!it) return p.r(4, 4, 8, 8, '#888'); (ITEM[id] ?? (it.rk ? raidMat(it) : it.skill ? (q) => tomeIcon(q, it.skill) : it.k === 'gear' ? gearIcon(id) : (q) => bottle(q, '#888')))(p); };
     // every item sits in the middle of its square: measure what was drawn and shift it by whole art pixels so its bounding box is centred
     const raw = sprite(16, 16, draw, { outline: null }), d = raw.getContext('2d').getImageData(0, 0, 16, 16).data; let x0 = 16, x1 = -1, y0 = 16, y1 = -1;
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (d[(y * 16 + x) * 4 + 3] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }

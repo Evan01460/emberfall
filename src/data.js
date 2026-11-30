@@ -10,6 +10,7 @@ import { buildUniques } from './uniques.js';
 import { buildWares } from './wares.js';
 import { EXP_TIERS, EXP_ENEMIES, EXP_ZONES, SPIRE_ZONES, EXP_POTIONS, VILLAGES, KINGDOM_TOWNS } from './expansion.js';
 import { RAIDS, RAID_ENEMIES } from './raids.js';
+import { buildRaidSets } from './raidsets.js';
 import { NEW_ENEMIES, NEW_ZONES } from './content2.js';
 export { FIT_BONUS, ARCH, TIERS, fits, fitsOf, archOf, tierOf, classGear, ALL_CLASSES } from './gearsets.js';
 export { PATHS, MYTHICS, COMBOS };
@@ -463,7 +464,8 @@ export const NODE_TYPES = {
 };
 TIERS.push(...EXP_TIERS);   // Voidglass … Worldsteel: new ores, ingots, veins and a full set of gear each
 buildGearSets(ITEMS, RECIPES, NODE_TYPES);   // the full gear grid (every class, seven metal tiers), new ores, recipes and honest prices
-buildUniques({ ITEMS, ZONES, ENEMIES, TIERS, ARCH, registerGear, RAIDS });   // monster-exclusive legendary/rare gear (uniques.js)
+buildUniques({ ITEMS, ZONES, ENEMIES, TIERS, ARCH, registerGear, RAIDS });
+buildRaidSets({ ITEMS, RECIPES, TIERS, ARCH, RAIDS, ENEMIES, registerGear });   // raid spoils (cores, shards, essence) and the armoury forged from them (raidsets.js)   // monster-exclusive legendary/rare gear (uniques.js)
 buildWares({ ITEMS, TIERS, ARCH, registerGear, VILLAGES, extra: { ...KINGDOM_TOWNS, aurelia_apothecary: { town: 'Aurelion Court', culture: 'sky', level: 8, style: 'castle' } } });   // each town's own wares (wares.js)
 
 // Percentage potions for the high levels (see ITEM_USE in rules.js).

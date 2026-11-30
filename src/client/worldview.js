@@ -166,7 +166,7 @@ export class WorldView {
     for (const c of G.cust.values()) out.push({ id: c.id, x: c.x, y: c.y, name: `${c.n} (customer)`, cust: true });
     for (const d of this.map.decor) { const nm = SEARCHABLE[d.kind]; if (!nm) continue; const cx = d.x + (d.w ?? 1) / 2, cy = d.y + (d.h ?? 1) / 2; if (Math.abs(cx - G.pos.x) > 3 || Math.abs(cy - G.pos.y) > 3) continue; out.push({ id: `dec:${d.x},${d.y}`, x: cx, y: cy, name: nm }); }
     for (const { f, p } of folkFrame(this.map.id, srvTime(), eventCtx())) { if (p.hidden) continue; if (Math.abs(p.x - G.pos.x) > 4 || Math.abs(p.y - G.pos.y) > 4) continue; out.push({ id: f.id, x: p.x, y: p.y, name: f.special ? `${f.name} (${f.title})` : `${f.name} (talk)` }); }
-    for (const a of G.actors ?? []) { if (Math.abs(a.x - G.pos.x) > 4 || Math.abs(a.y - G.pos.y) > 4) continue; out.push({ id: `ev:${a.id}`, x: a.x, y: a.y, name: a.k === 'lantern' ? (a.lit ? 'Lit lantern' : 'Festival lantern (light it)') : a.k === 'child' ? 'Lost child (take their hand)' : `${a.n} (talk)` }); }
+    for (const a of G.actors ?? []) { if (Math.abs(a.x - G.pos.x) > 4 || Math.abs(a.y - G.pos.y) > 4) continue; out.push({ id: `ev:${a.id}`, x: a.x, y: a.y, name: a.k === 'sack' ? `${a.n} (pick up)` : a.k === 'pet' ? `${a.n} (coax it to follow)` : `${a.n} (talk)` }); }
     return out;
   }
   interact() { if (this.locked || G.dead) return; const it = this.nearest(); if (it) G.net.send({ t: 'interact', id: it.id }); else G.net.send({ t: 'search' }); }

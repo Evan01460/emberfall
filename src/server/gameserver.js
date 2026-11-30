@@ -27,7 +27,7 @@ import * as R from '../rules.js';
 import { WARES, renownTier } from '../wares.js';
 import { DRAUGHT_FX } from '../custom.js';
 import { livingMethods } from './living.js';
-import { eventMethods } from './events.js';
+import { helpMethods } from './help.js';
 
 export const DAY_MS = 60000;
 const SNAP_MS = 100, ME_MS = 120, SNAP_REACH_X = 34, SNAP_REACH_Y = 22;   // the screen shows ~20 x 12 tiles; creatures are sent from well beyond that so nothing pops in
@@ -56,7 +56,7 @@ export class GameServer {
       this.markets = { main: createMarket(this.rng, 'main'), hollow: createMarket(this.rng, 'hollow') };
     }
     this.customers = [];            // customer entities currently in town
-    this.initProgress(state); this.initLive(state); this.initRaids(); this.initBosses(); this.initUpgrades(state); this.initScripts(); this.initPvp(state); this.initRequests(state); this.initLiving(); this.initEvents();
+    this.initProgress(state); this.initLive(state); this.initRaids(); this.initBosses(); this.initUpgrades(state); this.initScripts(); this.initPvp(state); this.initRequests(state); this.initLiving(); this.initHelp();
     this.initCombat();
     this.refillBotOrders();
     this.spawnCustomers();
@@ -594,7 +594,7 @@ export class GameServer {
   }
   botPay(o, q) { return Math.max(1, Math.round(valueOf(this.markets.main, o.itemId, q) * 0.6)); }
   refillBotOrders() {
-    const outs = [...new Set(RECIPES.map((r) => r.out))], names = ['Silvertongue Imre', 'Quill & Co.', 'Madam Ocher'];
+    const outs = [...new Set(RECIPES.filter((r) => !r.raid).map((r) => r.out))], names = ['Silvertongue Imre', 'Quill & Co.', 'Madam Ocher'];
     for (const id of outs) {
       const qty = ITEMS[id].k === 'gear' ? 2 : 6, o = this.orders.find((x) => x.kind === 'bot' && x.itemId === id);
       if (o) o.left = qty; else this.orders.push({ id: this.nextOrder++, by: null, byName: this.rng.pick(names), kind: 'bot', itemId: id, minQ: ITEMS[id].k === 'gear' ? 0.3 : 0, qty, left: qty, price: 0, escrow: 0, target: null, created: this.now(), expires: Infinity });
@@ -767,7 +767,7 @@ export class GameServer {
     const nw = this.now(), dt = clamp((nw - this.lastTick) / 1000, 0, 0.5); this.lastTick = nw;
     if (nw - this.lastDay >= this.dayMs) { this.lastDay += this.dayMs; if (nw - this.lastDay > this.dayMs) this.lastDay = nw; this.marketDay(); }
     for (const S of this.sessions.values()) this.wakeMap(S.map);
-    this.tickCombat(dt, nw); this.tickLive(nw); this.tickLiving(nw); this.tickEvents(nw);
+    this.tickCombat(dt, nw); this.tickLive(nw); this.tickLiving(nw); this.tickHelp(nw);
     for (const S of this.sessions.values()) { this.tickGather(S); if (S.ticket && nw > S.ticket.expires) { this.cancelTicket(S, false); this.toast(S, 'The batch went cold and was lost.', 'bad'); } if (S.gather && nw - S.lastHurt < 400) { S.gather = null; S.conn.send({ t: 'gather.cancel' }); } }
     for (const [k, v] of this.invites) if (nw - v.at > 60000) this.invites.delete(k);
     if (nw - this.lastSnap >= SNAP_MS) { this.lastSnap = nw; this.broadcastSnaps(); }
@@ -793,7 +793,7 @@ export class GameServer {
       const cust = mapId === 'town' ? this.customers.map((c) => ({ id: c.id, n: c.name, x: c.x, y: c.y, it: c.itemId })) : [];
       const cds = []; for (const id of this.nodeIdsOf(mapId)) if ((this.nodeCd[id] ?? 0) > nw) cds.push(id);
       const ev = this.fx[mapId] ? this.fx[mapId].splice(0) : [];
-      const base = { t: 'snap', now: nw, players, projs, zones, cust, cds, ev, ac: this.actorsView(mapId), evs: this.eventsView(mapId), hz: this.hazardsView(mapId), pz: this.pzView(mapId) };
+      const base = { t: 'snap', now: nw, players, projs, zones, cust, cds, ev, hz: this.hazardsView(mapId), pz: this.pzView(mapId) };
       const dyn = new Map(); for (const m of live) dyn.set(m, this.mobDyn(m, nw));
       for (const S of list) {
         // Each player is told about the creatures near them (and every boss), not the whole region, and the things about a creature that never change (its kind, level, name,
@@ -805,7 +805,7 @@ export class GameServer {
           mobs.push(full ? { ...dyn.get(m), k: m.key, l: m.level, nm: m.name, bo: m.boss ? 1 : 0, rd: m.radius, mh: m.maxHp } : dyn.get(m));
         }
         for (const id of known.keys()) if (!seen.has(id)) known.delete(id);
-        const snap = { ...base, mobs }, raw = JSON.stringify(snap);
+        const snap = { ...base, mobs, ...this.helpSnap(S, nw) }, raw = JSON.stringify(snap);
         if (S.conn.raw) S.conn.raw(raw); else S.conn.send(snap);
       }
     }
@@ -817,4 +817,4 @@ export class GameServer {
   on_who(S) { S.conn.send({ t: 'who', players: [...this.sessions.values()].map((o) => ({ n: o.P.name, c: o.P.classId, l: o.P.level, map: getMap(o.map).name })) }); }
 }
 
-Object.assign(GameServer.prototype, combatMethods, progressMethods, liveMethods, raidMethods, bossMethods, upgradeMethods, adventureMethods, scriptMethods, pvpMethods, requestMethods, livingMethods, eventMethods);
+Object.assign(GameServer.prototype, combatMethods, progressMethods, liveMethods, raidMethods, bossMethods, upgradeMethods, adventureMethods, scriptMethods, pvpMethods, requestMethods, livingMethods, helpMethods);

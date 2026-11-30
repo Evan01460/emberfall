@@ -12,7 +12,7 @@ const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
 let fcKey = -1, fcMap = '', fcList = [];                      // the folk of a map are worked out once per frame, not once for drawing and again for every interaction check
 export function folkFrame(mapId, now, ctx) { const k = Math.floor(now / 33); if (k !== fcKey || mapId !== fcMap) { fcKey = k; fcMap = mapId; fcList = folkNow(mapId, now, ctx); } return fcList; }
 export const srvTime = () => (G.snapNow != null ? G.snapNow + (performance.now() - (G.snapAt ?? 0)) : Date.now());
-export const eventCtx = () => { let c = null; for (const e of G.evs ?? []) { if (e.map !== G.map) continue; if (e.k === 'raid') (c ??= {}).raid = { t0: e.t0 }; if (e.k === 'festival') (c ??= {}).festival = { t0: e.t0 }; } return c; };
+export const eventCtx = () => null;                                                                    // (the world-wide events are gone; villagers keep to their own day)
 
 // which animals live where: a few, in the open country, never in or near a village or a building
 const FAUNA = { main: ['sparrow', 'butterfly', 'rabbit', 'rabbit', 'deer', 'frog'], snow: ['rabbit', 'sparrow', 'deer'], desert: ['sparrow', 'frog'], swamp: ['frog', 'frog', 'sparrow', 'butterfly'], fungal: ['butterfly', 'frog'], coral: ['sparrow', 'butterfly', 'frog'], volcano: ['crow'], bonewaste: ['crow'], brass: ['sparrow'], astral: ['butterfly'] };
@@ -80,6 +80,7 @@ export class LifeView {
     });
     else if (f.kind === 'elder') drawText(g, '!', X - 3, top - 6 - (Math.floor(t / 400) % 2) * C, '#ffd84a', { scale: 2 });
     else if (f.kind === 'peddler') blit(g, uiIcon('coin'), X, top - 4 - (Math.floor(t / 400) % 2) * C);
+    { const mk = G.hmarks?.get(f.id); if (mk) drawText(g, mk === 'done' ? '?' : '!', X - 3, top - (dd < 3.8 ? (f.special ? 52 : 34) : 6) - (Math.floor(t / 400) % 2) * C, mk === 'done' ? '#6af08a' : '#ffd84a', { scale: 2 }); }
     if (p.mood === 'afraid') drawText(g, '!', X - 3, top - 10, '#ff4a3a', { scale: 2 });
     if (p.mood === 'sing' && dd < 14) for (let i = 0; i < 2; i++) { const k = ((t / 1600 + i / 2) % 1); cellAt(g, X + 8 + Math.sin(k * 6 + i) * 4, top + 6 - k * 22, k < 0.8 ? '#ffe9a8' : '#a08a60'); }
     
@@ -88,10 +89,13 @@ export class LifeView {
     const now = srvTime(), ctx = eventCtx(), px = G.pos.x, py = G.pos.y; this.view = view;
     // decor/critters need no list entry order beyond y
     for (const { f, p } of folkFrame(m.id, now, ctx)) { if (p.hidden || Math.abs(p.x - px) > 28 || Math.abs(p.y - py) > 18) continue; list.push({ y: p.y * TS + 8, fn: () => this.drawFolkOne(g, f, p, t, now) }); }
-    for (const a of G.actors ?? []) {
-      if (a.k === 'lantern') { list.push({ y: a.y * TS + 6, fn: () => { const X = q(a.x * TS), Y = q(a.y * TS + 6); if (a.lit) { g.fillStyle = 'rgba(255,170,60,.16)'; g.fillRect(X - 22, Y - 40, 44, 44); g.fillStyle = 'rgba(255,200,90,.2)'; g.fillRect(X - 12, Y - 30, 24, 24); } blit(g, shadowSprite(8), X, Y); blit(g, lifeProp('lantern', a.lit ? 1 : 0), X, Y - 12 - Math.sin(t / 500 + a.x) * 2); { const dd = dist(px, py, a.x, a.y); if (dd < 3.2) view.poiTag(dd, () => drawTag(g, a.lit ? 'Lit lantern' : 'Festival Lantern', X, Y - 40, a.lit ? '#ffd890' : '#ffffff')); } } }); continue; }
-      if (a.k === 'wagon') { list.push({ y: a.y * TS + 10, fn: () => { const X = q(a.x * TS), Y = q(a.y * TS + 10), spr = lifeProp('wagon', a.mv ? Math.floor(t / 160) % 4 : 0); blit(g, shadowSprite(26), X, Y); if (a.d === 'l') { g.save(); g.translate(X, 0); g.scale(-1, 1); blit(g, spr, 0, Y - 2); g.restore(); } else blit(g, spr, X, Y - 2); { const dd = dist(px, py, a.x, a.y); if (dd < 4) view.poiTag(dd, () => drawTag(g, a.n, X, Y - 54, '#ffe9a8')); } } }); continue; }
-      list.push({ y: a.y * TS + 8, fn: () => { const X = q(a.x * TS), Y = q(a.y * TS + 8), spr = personSprite(a.k === 'guard' ? 'warrior' : 'merchant', a.d || 'd', a.mv ? Math.floor(t / 150) % 4 : 0, a.k === 'child' ? 11 : 5, a.c ?? '#caa24a', { noGear: true, small: a.k === 'child' }); this.personAt(g, spr, X, Y); const top = Y - spr.height * C - 6; { const dd = dist(px, py, a.x, a.y); if (dd < 4 || (a.k === 'child' && dd < 12)) view.poiTag(dd, () => drawTag(g, a.n, X, top, a.k === 'child' ? '#ffd890' : '#ffe9a8')); if (a.b && dd < 14) drawTag(g, a.b.length > 34 ? a.b.slice(0, 33) + '.' : a.b, X, top - 14, '#fff', { bg: '#241a34', border: '#6a4a8a' }); } if (a.k === 'child' && !a.mv) drawText(g, '?', X - 3, top - 24, '#ffd84a', { scale: 2 }); } });
+    for (const a of G.actors ?? []) {                                                                         // the things YOUR help request has put out in the world (only you see them)
+      list.push({ y: a.y * TS + 8, fn: () => {
+        const X = q(a.x * TS), Y = q(a.y * TS + 8), dd = dist(px, py, a.x, a.y);
+        if (a.k === 'sack') { const pulse = Math.floor(t / 420) % 2; blit(g, shadowSprite(10), X, Y); blit(g, lifeProp('satchel', pulse), X, Y); if (pulse) cellAt(g, X + 6, Y - 18, '#fff2b0'); else cellAt(g, X - 8, Y - 14, '#ffe36b'); if (dd < 3.6) view.poiTag(dd, () => drawTag(g, a.n, X, Y - 26, '#ffe9a8')); }
+        else if (a.k === 'pet') { const spr = critterSprite(a.sp === 'deer' ? 'deer' : 'rabbit', a.mv ? Math.floor(t / 160) % 2 : 0); blit(g, shadowSprite(8), X, Y); if (a.d === 'l') { g.save(); g.translate(X, 0); g.scale(-1, 1); blit(g, spr, 0, Y); g.restore(); } else blit(g, spr, X, Y); if (dd < 4) view.poiTag(dd, () => drawTag(g, a.n, X, Y - spr.height * C - 6, '#ffd8a8')); if (a.b) drawTag(g, a.b, X, Y - spr.height * C - 20, '#fff', { bg: '#241a34', border: '#6a4a8a' }); }
+        else { const spr = personSprite('merchant', a.d || 'd', a.mv ? Math.floor(t / 150) % 4 : 0, 9, '#c8a060', { noGear: true }); this.personAt(g, spr, X, Y); const top = Y - spr.height * C - 6; if (dd < 4) view.poiTag(dd, () => drawTag(g, a.n, X, top, '#ffe9a8')); if (a.b) drawTag(g, a.b, X, top - 20, '#fff', { bg: '#241a34', border: '#6a4a8a' }); if (!a.b) drawText(g, '!', X - 3, top - 4 - (Math.floor(t / 400) % 2) * C, '#ff6a5a', { scale: 2 }); }
+      } });
     }
     for (const c of this.critters) list.push({ y: c.y * TS + (c.z > 0 ? 4 : 2), fn: () => this.drawCritter(g, c, t) });
   }

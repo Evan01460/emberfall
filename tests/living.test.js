@@ -141,3 +141,7 @@ test('building detail: every door that opens onto ground has a doormat, lanterns
   }
   assert.ok(doors >= 5 && mats >= doors - 1, `${mats}/${doors} doors have a mat`); assert.ok(signs >= 2, 'shops have their signs');
 });
+test('no village can freeze the game: the peddler\'s route search always finishes (the Archipelago hub used to loop for ever)', () => {
+  for (const id of ['rlm_reef_00', 'rlm_gear_00', 'rlm_spore_00', 'rlm_wyrm_00', 'rlm_star_00', 'saltmere', 'sunscorch']) { const t = Date.now(); folkFor(id); assert.ok(Date.now() - t < 5000, `${id} took ${Date.now() - t} ms`); }
+  const m = getMap('rlm_reef_00'), rt = route(m, [54, 77], [6, 58]); assert.ok(rt === null || rt.length >= 2);
+});

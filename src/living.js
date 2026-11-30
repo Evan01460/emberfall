@@ -24,10 +24,10 @@ export const ROLE_TITLE = { elder: 'Village Elder', peddler: 'Travelling Peddler
 const clearLine = (m, a, b) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.4); for (let i = 0; i <= n; i++) { const t = i / n; if (blockedAt(m, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 0.3)) return false; } return true; };
 // the cheapest walk between two tiles (roads are cheap), as a list of waypoints straightened where the way is clear
 export function route(m, a, b) {
-  const w = m.w, h = m.h, N = w * h, dist = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), start = a[1] * w + a[0], goal = b[1] * w + b[0], heap = [[0, start]]; dist[start] = 0;
+  const w = m.w, h = m.h, N = w * h, dist = new Float64Array(N).fill(1e9), from = new Int32Array(N).fill(-1), start = a[1] * w + a[0], goal = b[1] * w + b[0], heap = [[0, start]]; dist[start] = 0;
   const push = (f, i) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let t = k; if (l < heap.length && heap[l][0] < heap[t][0]) t = l; if (r < heap.length && heap[r][0] < heap[t][0]) t = r; if (t === k) break; [heap[t], heap[k]] = [heap[k], heap[t]]; k = t; } } return top; };
-  while (heap.length) {
+  for (let guard = 0; heap.length && guard < N * 12; guard++) {   // (a cap: a search must never be able to freeze the game)
     const [f, i] = pop(); if (f > dist[i]) continue; if (i === goal) break; const x = i % w, y = (i / w) | 0;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h || blockedAt(m, nx + 0.5, ny + 0.5, 0.2)) continue; const j = ny * w + nx, c = f + (m.tiles[j] === T.PATH || m.tiles[j] === T.COBBLE || m.tiles[j] === T.BRIDGE ? 1 : 1.7); if (c < dist[j]) { dist[j] = c; from[j] = i; push(c, j); } }
   }

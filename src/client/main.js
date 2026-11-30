@@ -145,7 +145,7 @@ function wire(net) {
     for (const p of m.players) { seen.add(p.id); const o = G.players.get(p.id); if (o) Object.assign(o, p); else G.players.set(p.id, { ...p }); }
     for (const id of [...G.players.keys()]) if (!seen.has(id)) G.players.delete(id);
     const ms = new Set();
-    for (const p of m.mobs) { ms.add(p.id); const o = G.mobs.get(p.id); if (o) Object.assign(o, p); else G.mobs.set(p.id, { ...p }); }
+    for (const p of m.mobs) { const o = G.mobs.get(p.id); if (o) { ms.add(p.id); Object.assign(o, p); } else if (p.k) { ms.add(p.id); G.mobs.set(p.id, { ...p }); } }          // (an entry that only carries what changes is useless until its first full one arrives: skipped)
     for (const id of [...G.mobs.keys()]) if (!ms.has(id)) G.mobs.delete(id);
     G.cust.clear(); for (const c of m.cust) G.cust.set(c.id, c); G.actors = m.ac ?? []; G.evs = m.evs ?? []; updateEvTracker();
     G.cds = new Set(m.cds); G.zones = m.zones ?? []; G.haz = m.hz ?? []; G.pz = m.pz ?? []; G.snapNow = m.now; G.snapAt = performance.now(); syncProjectiles(m.projs ?? []); ingest(m.ev); G.guarding = !!G.players.get(G.id)?.gd;

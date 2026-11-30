@@ -11,12 +11,12 @@ const LOOKS = [['merchant', '#caa24a'], ['blacksmith', '#d98a3a'], ['alchemist',
 
 // what each kind of person says when you walk up to them (client-side bubbles), and how they move
 export const FOLK_KINDS = {
-  elder:   { name: 'Elder',   special: true,  speed: 0.55, pause: [9000, 22000], hides: true,  say: ['The road remembers everyone who walks it.', 'Young folk rush. The wise ones notice.', 'Sit a while, traveller. The hills are not going anywhere.'] },
-  peddler: { name: 'Peddler', special: true,  speed: 1.05, pause: [30000, 50000], hides: false, say: ['Fresh from the road! Mind the potholes.', 'Everything has a price. Mine are fair.', 'I have walked a long way for this stall.'] },
-  bard:    { name: 'Bard',    special: true,  speed: 0.7,  pause: [12000, 26000], hides: false, say: ['Fa-la-la... oh, hello!', 'A song for a coin, a coin for a song.', 'I know a tune about every region. Ask me.'] },
-  guard:   { name: 'Guard',   special: true,  speed: 0.8,  pause: [3000, 7000],  hides: false, say: ['Keep your blade sheathed in town.', 'All quiet. For now.', 'Report anything strange. Anything.'] },
-  child:   { name: 'Child',   special: false, speed: 1.9,  pause: [800, 3500],   hides: true,  say: ['Wanna see a frog?', 'Tag! You are it!', 'Mama says do not talk to adventurers.', 'Bet you cannot catch me!'] },
-  villager:{ name: 'Villager',special: false, speed: 0.85, pause: [3000, 11000], hides: true,  say: ['Fine weather.', 'Mind the wolves after dark.', 'Have you tried the berries by the old road?', 'My knees say rain.', 'Welcome, stranger.', 'The harvest was good this year.'] },
+  elder:   { name: 'Elder',   special: true,  speed: 0.45, pause: [14000, 32000], hides: true,  say: ['The road remembers everyone who walks it.', 'Young folk rush. The wise ones notice.', 'Sit a while, traveller. The hills are not going anywhere.'] },
+  peddler: { name: 'Peddler', special: true,  speed: 0.9, pause: [40000, 70000], hides: false, say: ['Fresh from the road! Mind the potholes.', 'Everything has a price. Mine are fair.', 'I have walked a long way for this stall.'] },
+  bard:    { name: 'Bard',    special: true,  speed: 0.55,  pause: [20000, 40000], hides: false, say: ['Fa-la-la... oh, hello!', 'A song for a coin, a coin for a song.', 'I know a tune about every region. Ask me.'] },
+  guard:   { name: 'Guard',   special: true,  speed: 0.6,  pause: [9000, 18000],  hides: false, say: ['Keep your blade sheathed in town.', 'All quiet. For now.', 'Report anything strange. Anything.'] },
+  child:   { name: 'Child',   special: false, speed: 1.1,  pause: [6000, 14000],   hides: true,  say: ['Wanna see a frog?', 'Tag! You are it!', 'Mama says do not talk to adventurers.', 'Bet you cannot catch me!'] },
+  villager:{ name: 'Villager',special: false, speed: 0.6, pause: [9000, 22000], hides: true,  say: ['Fine weather.', 'Mind the wolves after dark.', 'Have you tried the berries by the old road?', 'My knees say rain.', 'Welcome, stranger.', 'The harvest was good this year.'] },
 };
 export const ROLE_TITLE = { elder: 'Village Elder', peddler: 'Travelling Peddler', bard: 'Wandering Bard', guard: 'Town Guard', child: 'Child', villager: 'Villager' };
 
@@ -63,14 +63,15 @@ export function folkFor(mapId) {
   const cx = hubs.reduce((a, p) => a + p.x, 0) / hubs.length, cy = hubs.reduce((a, p) => a + p.y, 0) / hubs.length, isTown = mapId === 'town';
   const R = isTown ? 17 : Math.max(9, Math.min(14, 6 + hubs.length * 2)), seed = strSeed(mapId), reach = reachableFrom(m, Math.floor(hubs[0].x), Math.floor(hubs[0].y));
   const open = (x, y) => x > 1 && y > 1 && x < m.w - 2 && y < m.h - 2 && reach[Math.floor(y) * m.w + Math.floor(x)] && !blockedAt(m, x, y, 0.4);
-  const spots = []; for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= R && open(x + 0.5, y + 0.5) && m.tiles[y * m.w + x] !== T.WATER) spots.push([x + 0.5, y + 0.5]);
+  const things = [...m.points.filter((p) => p.kind !== 'node').map((p) => [p.x, p.y]), ...m.decor.filter((d) => d.solid || ['stall', 'counter', 'table'].includes(d.kind)).map((d) => [d.x + (d.w ?? 1) / 2, d.y + (d.h ?? 1) / 2])];   // walkers keep a little way from every shopkeeper, station and prop, so nobody stands on anybody
+  const spots = []; for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= R && open(x + 0.5, y + 0.5) && m.tiles[y * m.w + x] !== T.WATER && !things.some(([tx, ty]) => Math.abs(tx - x - 0.5) < 1.9 && Math.abs(ty - y - 0.5) < 1.9)) spots.push([x + 0.5, y + 0.5]);
   if (spots.length < 12) return out;
   // doors to go indoors through: the tile outside each door in the village
   const doors = []; for (let y = Math.floor(cy - R - 4); y <= cy + R + 4; y++) for (let x = Math.floor(cx - R - 4); x <= cx + R + 4; x++) if (m.tiles[y * m.w + x] === T.DOOR) { const o = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([dx, dy]) => [x + dx + 0.5, y + dy + 0.5]).find(([ox, oy]) => open(ox, oy) && m.tiles[Math.floor(oy) * m.w + Math.floor(ox)] !== T.DOOR); if (o) doors.push({ door: [x + 0.5, y + 0.5], out: o }); }
   const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
   const ring = []; for (let r = 3; r <= 6; r += 1) for (let k = 0; k < 6 + r * 3; k++) { const a = (k / (6 + r * 3)) * Math.PI * 2, x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * 0.85; if (open(x, y) && !ring.some((q) => near(q, [x, y]) < 1.3)) ring.push([x, y]); }
   const pickWps = (k, sd, rad, from = null) => { const pts = []; let cur = from ?? spots[Math.floor(mix(seed, sd, 1) * spots.length)]; pts.push(cur); for (let i = 0; i < k * 12 && pts.length < k; i++) { const c = spots[Math.floor(mix(seed, sd * 31 + i, 2) * spots.length)]; if (near(c, pts[0]) > rad || near(c, cur) < 3 || !clearLine(m, cur, c)) continue; pts.push(c); cur = c; } return pts; };
-  const kinds = []; kinds.push('elder'); if (isTown) kinds.push('bard', 'guard', 'guard', 'child', 'child'); else kinds.push('guard', 'child'); const nv = isTown ? 4 : Math.max(2, hubs.length); for (let i = 0; i < nv; i++) kinds.push('villager');
+  const kinds = ['elder']; if (isTown) kinds.push('bard', 'guard', 'child'); else kinds.push('guard'); const nv = isTown ? 2 : hubs.length >= 3 ? 2 : 1; for (let i = 0; i < nv; i++) kinds.push('villager'); if (!isTown && hubs.length >= 3) kinds.push('child');   // a handful of people, not a crowd
   kinds.forEach((kind, i) => {
     const K = FOLK_KINDS[kind], sd = seed * 7 + i * 101, d = K.hides && doors.length ? doors[Math.floor(mix(sd, 4, 4) * doors.length)] : null, look = LOOKS[Math.floor(mix(sd, 5, 5) * LOOKS.length)];
     const pts = pickWps(kind === 'child' ? 5 : kind === 'guard' ? 4 : kind === 'elder' ? 3 : 6, sd, kind === 'guard' ? R : R * 0.85, d ? d.out : null);   // a person with a door starts and ends the day at it

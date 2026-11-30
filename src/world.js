@@ -85,43 +85,70 @@ const decoScatter = (m, rng, kind, n, opts = {}, placeOpts = {}) => {
   }
   return done;
 };
-// Loose stones: pebbles, small and mossy rocks, clusters and the odd boulder lie about the open ground (thickest a few tiles from the mountains), always in the
-// stone of the region (m.rock). Small ones can be walked over; clusters and boulders are solid.
+// helpers for composing a scene: what is around a tile
+const countNear = (m, x, y, r, pred) => { let n = 0; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (pred(tileAt(m, x + i, y + j))) n++; return n; };
+const isWater = (t) => t === T.WATER, isTreeT = (t) => t === T.TREE, isRoadT = (t) => t === T.PATH || t === T.COBBLE || t === T.BRIDGE;
+const villageHubs = (m) => m.points.filter((p) => p.kind === 'npc' && (p.role === 'vendor' || p.role === 'tavern')).map((p) => [p.x, p.y]);
+const nearHub = (hubs, x, y, r) => hubs.some(([hx, hy]) => Math.hypot(hx - x, hy - y) < r);
+const softFree = (m, x, y) => (tileAt(m, x, y) === T.GRASS || tileAt(m, x, y) === T.SAND) && !isBlockedTile(m, x, y) && !m.decor.some((d) => x >= d.x - 1 && x <= d.x + (d.w ?? 1) && y >= d.y - 1 && y <= d.y + (d.h ?? 1)) && !m.points.some((p) => Math.abs(Math.floor(p.x) - x) + Math.abs(Math.floor(p.y) - y) < 2);
+// Loose stones: groups of one to three lying where stones do - at the foot of the mountains, along a shore - never on a road or in a village. A group is a rock with a couple of
+// smaller ones beside it. Small ones can be walked over; clusters and boulders are solid.
 const STONE_KINDS = [[0, 3, false], [1, 3, false], [2, 2, false], [3, 2, false], [4, 1, true], [5, 1, true]];   // [variant, weight, solid]: pebbles, small, medium, mossy, cluster, boulder
 function stones(m, rng, n, placeOpts = {}) {
-  const rd = rockDistance(m, 10), total = STONE_KINDS.reduce((a, k) => a + k[1], 0), done = [], ground = [T.GRASS, T.SAND, T.COBBLE].filter((t) => t !== T.COBBLE);
-  const pts = place(m, rng, n, { gap: 3, foot: false, onlyOn: ground, ...placeOpts, ok: (x, y) => { const d = rd[y * m.w + x]; if (d < 2) return false; const p = d <= 3 ? 0.55 : d <= 8 ? 0.8 : 0.3; return hh(x, y, 77) < p; } });
-  for (const [x, y] of pts) {
-    let r = hh(x, y, 78) * total, v = 0, solid = false; for (const [kv, kw, ks] of STONE_KINDS) { if (r < kw) { v = kv; solid = ks; break; } r -= kw; }
-    deco(m, 'stone', x, y, { solid }); m.decor[m.decor.length - 1].v = v;
-    if (solid && !everythingReachable(m)) { m.decor.pop(); m.solid[y * m.w + x] = 0; } else done.push([x, y]);
+  const rd = rockDistance(m, 10), hubs = villageHubs(m), done = [];
+  const anchors = place(m, rng, Math.ceil(n / 2), { gap: 8, foot: false, onlyOn: [T.GRASS, T.SAND], ...placeOpts, ok: (x, y) => {
+    const d = rd[y * m.w + x]; if (d < 2 || countNear(m, x, y, 2, isRoadT) > 0 || nearHub(hubs, x, y, 14)) return false;
+    const p = d <= 8 ? 0.85 : countNear(m, x, y, 3, isWater) > 0 ? 0.45 : 0.08; return hh(x, y, 77) < p;
+  } });
+  for (const [x, y] of anchors) {
+    const big = hh(x, y, 78); let v = big < 0.18 ? 5 : big < 0.34 ? 4 : big < 0.6 ? 2 : big < 0.8 ? 3 : 1;
+    const put = (px, py, vv) => { const solid = vv >= 4; deco(m, 'stone', px, py, { solid }); m.decor[m.decor.length - 1].v = vv; if (solid && !everythingReachable(m)) { m.decor.pop(); m.solid[py * m.w + px] = 0; return false; } done.push([px, py]); return true; };
+    if (!put(x, y, v)) continue;
+    const extra = Math.floor(hh(x, y, 79) * 3); const offs = [[1, 0], [-1, 1], [1, 1], [0, 1], [-1, 0]].sort((p, q) => hh(x + p[0], y + p[1], 80) - hh(x + q[0], y + q[1], 80));
+    for (let k = 0, made = 0; k < offs.length && made < extra; k++) { const px = x + offs[k][0], py = y + offs[k][1]; if (softFree(m, px, py)) { put(px, py, hh(px, py, 81) < 0.6 ? 0 : 1); made++; } }
   }
   return done;
 }
-// Things to find and use out in the wild (see progress.js interactDecor): berry bushes, fairy rings, beehives, fishing spots, scarecrows, signposts and cooking
-// fires, in numbers that suit the biome. Fishing spots sit on the water where a bank is within reach; signposts and fires stand by the roads.
+// SCENES out in the wild you can use (see progress.js interactDecor). Each is composed like a place, not scattered like litter: berry bushes in a patch along the edge of a wood, fairy
+// rings in a glade in the trees, an apiary of hives in a row near the trees, a travellers' camp (a cooking fire with seats) beside the road, a signpost where each road leaves the
+// region, fishing spots on open water that has a bank. Nothing goes in a village, on a road, or against a tree that would hide it.
 const LIFE = {
-  main: { berrybush: 9, mushroomring: 3, beehive: 4, scarecrow: 2, signpost: 3, cookfire: 2, fishspot: 5 }, snow: { berrybush: 3, mushroomring: 1, signpost: 3, cookfire: 3, fishspot: 3 },
-  desert: { signpost: 3, cookfire: 2, fishspot: 2 }, swamp: { berrybush: 4, mushroomring: 6, beehive: 2, signpost: 2, cookfire: 1, fishspot: 5 }, volcano: { signpost: 2, cookfire: 2 },
-  fungal: { berrybush: 3, mushroomring: 8, signpost: 2, cookfire: 1, fishspot: 2 }, coral: { berrybush: 4, beehive: 2, signpost: 2, cookfire: 1, fishspot: 7 },
-  bonewaste: { signpost: 2, cookfire: 1 }, brass: { signpost: 2, cookfire: 1, fishspot: 1 }, astral: { signpost: 2, cookfire: 1, mushroomring: 2 },
+  main: { berrybush: 8, mushroomring: 2, beehive: 3, cookfire: 2, fishspot: 4 }, snow: { berrybush: 3, mushroomring: 1, cookfire: 2, fishspot: 2 },
+  desert: { cookfire: 1, fishspot: 2 }, swamp: { berrybush: 4, mushroomring: 4, beehive: 2, cookfire: 1, fishspot: 4 }, volcano: { cookfire: 1 },
+  fungal: { berrybush: 3, mushroomring: 5, cookfire: 1, fishspot: 2 }, coral: { berrybush: 4, beehive: 2, cookfire: 1, fishspot: 5 },
+  bonewaste: { cookfire: 1 }, brass: { cookfire: 1, fishspot: 1 }, astral: { cookfire: 1, mushroomring: 2 },
 };
 function lifeProps(m, rng, K, theme, avoid) {
-  const list = LIFE[theme] ?? LIFE.main, done = [], onRoad = (x, y) => [[-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0], [0, 2]].some(([dx, dy]) => tileAt(m, x + dx, y + dy) === T.PATH);
-  for (const [kind, n] of Object.entries(list)) {
-    if (kind === 'fishspot') {
-      const reachS = reach(m, Math.floor(m.spawn.x), Math.floor(m.spawn.y)), want = Math.max(0, Math.round(n * K)), spots = [];
-      for (let tries = 0; tries < 3000 && spots.length < want; tries++) {
-        const x = rng.int(6, m.w - 7), y = rng.int(6, m.h - 7); if (tileAt(m, x, y) !== T.WATER) continue;
-        if (!(tileAt(m, x - 1, y) === T.WATER && tileAt(m, x + 1, y) === T.WATER && tileAt(m, x, y - 1) === T.WATER && tileAt(m, x, y + 1) === T.WATER)) continue;     // open water, not the very edge
-        const bank = [[0, -2], [0, 2], [-2, 0], [2, 0], [0, -1], [0, 1], [-1, 0], [1, 0]].find(([dx, dy]) => { const bx = x + dx, by = y + dy; return inb(m, bx, by) && reachS[by * m.w + bx] && !isBlockedTile(m, bx, by); });
-        if (!bank || spots.some(([sx, sy]) => Math.abs(sx - x) + Math.abs(sy - y) < 14) || avoid.some(([ax, ay, ar]) => near(x, y, ax, ay, ar + 1)) || m.decor.some((d) => Math.abs(d.x - x) <= 1 && Math.abs(d.y - y) <= 1)) continue;
-        spots.push([x, y]); deco(m, 'fishspot', x, y, { solid: false });
-      }
-      continue;
+  const list = LIFE[theme] ?? LIFE.main, done = [], hubs = villageHubs(m), road = (_m, x, y, r = 2) => countNear(m, x, y, r, isRoadT) > 0;
+  const add = (kind, x, y, o = {}) => { deco(m, kind, x, y, { solid: kind !== 'mushroomring' && kind !== 'stump', ...o }); if (o.solid !== false && kind !== 'mushroomring' && kind !== 'stump' && !everythingReachable(m)) { m.decor.pop(); m.solid[y * m.w + x] = 0; return false; } done.push([x, y, 1]); return true; };
+  const anchors = (n, gap, ok) => place(m, rng, Math.max(0, Math.round(n * K)), { gap, avoid, onlyOn: [T.GRASS, T.SAND], ok: (x, y) => !nearHub(hubs, x, y, 13) && ok(x, y) });
+  const cluster = (kind, x, y, offs, maxN) => { add(kind, x, y); let made = 1; for (const [dx, dy] of offs) { if (made >= maxN) break; if (softFree(m, x + dx, y + dy) && !road(m, x + dx, y + dy, 1)) { if (add(kind, x + dx, y + dy)) made++; } } };
+  // berry bushes: a patch of two or three on the edge of a wood
+  if (list.berrybush) for (const [x, y] of anchors(list.berrybush / 2.5, 12, (x, y) => { const t = countNear(m, x, y, 2, isTreeT); return t >= 2 && t <= 9 && !road(m, x, y, 2); })) cluster('berrybush', x, y, [[2, 0], [1, 1], [-2, 1], [0, 2]], 2 + Math.floor(hh(x, y, 91) * 2));
+  // fairy rings: in a glade with trees all round
+  if (list.mushroomring) for (const [x, y] of anchors(list.mushroomring, 16, (x, y) => countNear(m, x, y, 4, isTreeT) >= 9 && countNear(m, x, y, 2, isTreeT) <= 2 && !road(m, x, y, 3))) add('mushroomring', x, y, { solid: false });
+  // an apiary: hives in a row near the trees
+  if (list.beehive) for (const [x, y] of anchors(list.beehive / 3, 20, (x, y) => countNear(m, x, y, 3, isTreeT) >= 3 && !road(m, x, y, 2))) cluster('beehive', x, y, [[2, 0], [4, 0], [-2, 0]], 2 + Math.floor(hh(x, y, 92) * 2));
+  // a travellers' camp: a cooking fire with a seat either side, near a road but away from the village and the region's exits
+  if (list.cookfire) for (const [x, y] of anchors(list.cookfire / 2, 24, (x, y) => road(m, x, y, 3) && !road(m, x, y, 1) && !m.portals.some((p) => Math.hypot(p.x - x, p.y - y) < 16))) {
+    if (add('cookfire', x, y)) for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2]].slice(0, 2 + (hh(x, y, 93) < 0.4 ? 1 : 0))) if (softFree(m, x + dx, y + dy) && !road(m, x + dx, y + dy, 0)) add('stump', x + dx, y + dy, { solid: false });
+  }
+  // a signpost where each road leaves the region: beside the road a few steps in from the exit
+  for (const p of m.portals.slice(0, 4)) {
+    const cx = p.x + p.w / 2, cy = p.y + p.h / 2; let best = null, bd = 1e9;
+    for (let j = -11; j <= 11; j++) for (let i = -11; i <= 11; i++) { const x = Math.floor(cx) + i, y = Math.floor(cy) + j, d = Math.hypot(i, j); if (d < 6 || d >= bd || !road(m, x, y, 2) || road(m, x, y, 0) || !softFree(m, x, y) || avoid.some(([ax, ay, ar]) => near(x, y, ax, ay, ar))) continue; best = [x, y]; bd = d; }
+    if (best && !m.decor.some((d) => d.kind === 'signpost' && Math.hypot(d.x - best[0], d.y - best[1]) < 14)) add('signpost', best[0], best[1]);
+  }
+  // fishing spots on open water with a bank
+  if (list.fishspot) {
+    const reachS = reach(m, Math.floor(m.spawn.x), Math.floor(m.spawn.y)), want = Math.max(0, Math.round(list.fishspot * K)), spots = [];
+    for (let tries = 0; tries < 3000 && spots.length < want; tries++) {
+      const x = rng.int(6, m.w - 7), y = rng.int(6, m.h - 7); if (tileAt(m, x, y) !== T.WATER) continue;
+      if (!(tileAt(m, x - 1, y) === T.WATER && tileAt(m, x + 1, y) === T.WATER && tileAt(m, x, y - 1) === T.WATER && tileAt(m, x, y + 1) === T.WATER)) continue;
+      const bank = [[0, -2], [0, 2], [-2, 0], [2, 0]].find(([dx, dy]) => { const bx = x + dx, by = y + dy; return inb(m, bx, by) && reachS[by * m.w + bx] && !isBlockedTile(m, bx, by) && !road(m, bx, by, 0); });
+      if (!bank || nearHub(hubs, x, y, 12) || spots.some(([sx, sy]) => Math.abs(sx - x) + Math.abs(sy - y) < 18) || avoid.some(([ax, ay, ar]) => near(x, y, ax, ay, ar + 1)) || m.decor.some((d) => Math.abs(d.x - x) <= 1 && Math.abs(d.y - y) <= 1)) continue;
+      spots.push([x, y]); deco(m, 'fishspot', x, y, { solid: false });
     }
-    const solid = kind !== 'mushroomring', placed = decoScatter(m, rng, kind, Math.round(n * K), { solid }, { gap: 7, avoid, onlyOn: [T.GRASS, T.SAND], ok: kind === 'signpost' || kind === 'cookfire' ? (x, y) => onRoad(x, y) : null });
-    for (const [x, y] of placed) done.push([x, y, 1]);
   }
   return done;
 }
@@ -724,7 +751,7 @@ function genOutdoor(S) {
   for (const [kind, n, opts] of S.deco ?? []) for (const [x, y] of decoScatter(m, rng, kind, Math.round(n * K), opts ?? {}, { gap: 3, avoid: [...mobAvoid, ...occ] })) occ.push([x, y, 1]);
   for (const [x, y] of place(m, rng, Math.max(S.waystones ?? 0, K > 1.5 ? 2 : 0), { gap: 30, avoid: [...mobAvoid, ...occ] })) { pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' }); if (!everythingReachable(m)) { m.points.pop(); m.solid[y * m.w + x] = 0; } else occ.push([x, y, 1]); }
   for (const o of lifeProps(m, rng, K, theme, [...mobAvoid, ...occ])) occ.push(o);
-  stones(m, rng, Math.round(K * 64 * (['desert', 'volcano', 'bonewaste', 'brass'].includes(theme) ? 1.4 : 1)), { avoid: [...mobAvoid, ...occ] });
+  stones(m, rng, Math.round(K * 26 * (['desert', 'volcano', 'bonewaste', 'brass'].includes(theme) ? 1.3 : 1)), { avoid: [...mobAvoid, ...occ] });
   ensureReach(m, rng);
   return m;
 }
@@ -1271,7 +1298,7 @@ function reframe(old, cfg) {
   for (const [kind, n, opts] of c.deco ?? []) for (const [x, y] of decoScatter(m, rng, kind, wide(n), opts ?? {}, { gap: 3, avoid: [...avoid, ...occ] })) occ.push([x, y, 1]);
   if (c.waystone) for (const [x, y] of place(m, rng, 1, { gap: 30, avoid: [...avoid, ...occ] })) { pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' }); if (!everythingReachable(m)) { m.points.pop(); m.solid[y * m.w + x] = 0; } else occ.push([x, y, 1]); }
   for (const o of lifeProps(m, rng, (W * H) / 15000, m.theme, [...avoid, ...occ])) occ.push(o);
-  stones(m, rng, Math.round((W * H) / 15000 * 64), { avoid: [...avoid, ...occ] });
+  stones(m, rng, Math.round((W * H) / 15000 * 26), { avoid: [...avoid, ...occ] });
   ensureReach(m, rng);
   return m;
 }
@@ -1317,7 +1344,11 @@ function dressBuildings(m) {
       const wx = x + (hh(x, y, sd + 2) < 0.5 ? 3 : -3);
       if (soft(wx, y + 1) && free(wx, y + 1) && hh(x, y, sd + 3) < 0.55 && !m.points.some((p) => Math.floor(p.x) === wx && Math.floor(p.y) === y + 1)) { deco(m, 'woodpile', wx, y + 1, { solid: true }); open.add((y + 1) * W + wx); if (!everythingReachable(m)) { m.decor.pop(); m.solid[(y + 1) * W + wx] = 0; open.delete((y + 1) * W + wx); } }
       const gx = x + (hh(x, y, sd + 4) < 0.5 ? 5 : -7), gy = y + 2; let ok = hh(x, y, sd + 5) < 0.5 && m.shape; for (let j = 0; j < 3 && ok; j++) for (let i = 0; i < 3; i++) if (!soft(gx + i, gy + j) || !free(gx + i, gy + j) || m.points.some((p) => Math.abs(p.x - gx - i) < 1.5 && Math.abs(p.y - gy - j) < 1.5)) { ok = false; break; }
-      if (ok) { deco(m, 'garden', gx, gy, { solid: true, w: 3, h: 3 }); for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) open.add((gy + j) * W + gx + i); if (!everythingReachable(m)) { m.decor.pop(); for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) m.solid[(gy + j) * W + gx + i] = 0; } }
+      if (ok) {
+        deco(m, 'garden', gx, gy, { solid: true, w: 3, h: 3 }); for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) open.add((gy + j) * W + gx + i);
+        if (!everythingReachable(m)) { m.decor.pop(); for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) m.solid[(gy + j) * W + gx + i] = 0; }
+        else { const sx = gx + (hh(x, y, sd + 8) < 0.5 ? -1 : 3), sy = gy + 1; if (soft(sx, sy) && free(sx, sy) && !m.points.some((p) => Math.abs(p.x - sx) < 1.5 && Math.abs(p.y - sy) < 1.5)) { deco(m, 'scarecrow', sx, sy, { solid: true }); open.add(sy * W + sx); if (!everythingReachable(m)) { m.decor.pop(); m.solid[sy * W + sx] = 0; open.delete(sy * W + sx); } } }   // a scarecrow minds the vegetable patch
+      }
     }
   }
   // windows along the front walls, some with a flower box

@@ -57,3 +57,10 @@ test('the real server opens fast, lets a player in at once, keeps sending the wo
     for (const s2 of [b, bad, c]) s2.terminate();
   } finally { h.stop(); }
 });
+
+test('after a player is moved (a waystone, a recall, even within the same region) the next snapshot describes every creature in full again', () => {
+  const clock = { t: 1_000_000 }, srv = new GameServer({ seed: 5, now: () => clock.t }), a = client(srv, 'Jumper'), m = getMap('greenmeadow'); srv.travel(a.S, 'greenmeadow', m.spawn.x, m.spawn.y);
+  srv.broadcastSnaps(); clock.t += 100; srv.broadcastSnaps(); const before = JSON.parse(a.conn.raws.at(-1)).mobs;
+  srv.travel(a.S, 'greenmeadow', m.spawn.x + 1, m.spawn.y); clock.t += 100; srv.broadcastSnaps(); const after = JSON.parse(a.conn.raws.at(-1)).mobs;
+  assert.ok(after.length > 0 && after.every((x) => x.k), 'every entry carries its kind again (a client that cleared its list can draw them)'); void before;
+});

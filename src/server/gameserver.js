@@ -171,7 +171,7 @@ export class GameServer {
 
   travel(S, mapId, x, y) {
     const wasShadow = realmOf(S.map) === 'hollow';
-    S.map = mapId; S.x = x; S.y = y; S.gather = null; S.market = null; S.immuneUntil = this.now() + 3500; S.moving = false;
+    S.knownMobs = null; S.map = mapId; S.x = x; S.y = y; S.gather = null; S.market = null; S.immuneUntil = this.now() + 3500; S.moving = false;
     if (!wasShadow && realmOf(mapId) === 'hollow') { S.P.stats.hollowVisits++; this.toast(S, ' You step into the Shadowfell. Your mana drains away while you are out here.', 'secret'); }
     S.conn.send({ t: 'map', id: mapId, x, y, vis: this.visibleIds(S) });
     (S.P.seen ??= {})[mapId] = 1; this.advPush?.(S);

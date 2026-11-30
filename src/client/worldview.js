@@ -211,6 +211,7 @@ export class WorldView {
   draw() {
     const g = this.g, m = this.map; if (!m) return;
     const t = this.t, Z = this.Z, W = this.cv.width, H = this.cv.height, th = m.theme, stone = m.id === 'archive' || !!m.dungeon || !!m.raidArena;
+    this._poi = []; this._mobTags = [];                           // name tags are collected while drawing and only the most useful are shown (see tags())
     g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = '#05030a'; g.fillRect(0, 0, W, H);
     const sh = this.shake > 0 ? Math.round((Math.random() - 0.5) * 6 * this.shake) : 0;
     // The camera trails the player a little, but it must move in lock-step with the player's SNAPPED draw position: otherwise the two round at
@@ -264,13 +265,13 @@ export class WorldView {
       else if (p.kind === 'npc') list.push({ y: foot, fn: () => this.drawNpc(g, p, X, foot, t) });
       else list.push({ y: foot, fn: () => this.drawStation(g, p, X, foot, t, f3, f2) });
     }
-    this.life.collect(list, g, t, m);
-    for (const c of G.cust.values()) list.push({ y: c.y * TS + 8, fn: () => { blit(g, shadowSprite(12), c.x * TS, c.y * TS + 8); blit(g, personSprite('merchant', 'd', 0, 3, '#caa24a'), c.x * TS, c.y * TS + 8); blit(g, uiIcon('coin'), c.x * TS, c.y * TS - 36 + (Math.floor(t / 300) % 2) * C); drawTag(g, c.n, c.x * TS, c.y * TS - 52, '#ffe9a8'); } });
+    this.life.collect(list, g, t, m, this);
+    for (const c of G.cust.values()) list.push({ y: c.y * TS + 8, fn: () => { blit(g, shadowSprite(12), c.x * TS, c.y * TS + 8); blit(g, personSprite('merchant', 'd', 0, 3, '#caa24a'), c.x * TS, c.y * TS + 8); blit(g, uiIcon('coin'), c.x * TS, c.y * TS - 36 + (Math.floor(t / 300) % 2) * C); { const dd = dist(G.pos.x, G.pos.y, c.x, c.y); if (dd < 3.6) this.poiTag(dd, () => drawTag(g, c.n, c.x * TS, c.y * TS - 52, '#ffe9a8')); } } });
     const mobs = [...G.mobs.values()].filter((mb) => mb.rx !== undefined);
     drawGround(g, mobs, G.zones, t); { const sn = (G.snapNow ?? 0) + (performance.now() - (G.snapAt ?? 0)); drawHazards(g, G.haz, sn, t); drawScriptFx(g, G.pz, sn, t); }
     for (const mb of mobs) list.push({ y: mb.ry * TS + 6, fn: () => this.drawMob(g, mb, t) });
     for (const p of G.players.values()) { const self = p.id === G.id, X = (self ? G.pos.x : (p.rx ?? p.x)) * TS, Y = (self ? G.pos.y : (p.ry ?? p.y)) * TS; list.push({ y: Y + 8, fn: () => this.drawPlayer(g, p, self, X, Y, t) }); }
-    list.sort((a, b) => a.y - b.y); for (const it of list) it.fn();
+    list.sort((a, b) => a.y - b.y); for (const it of list) it.fn(); this.drawTags();
     drawWork(g, t); drawAir(g);
     for (const [id, b] of G.bubbles) { if (b.until < Date.now()) { G.bubbles.delete(id); continue; } const p = G.players.get(id); if (!p) continue; const self = id === G.id; drawTag(g, b.text.length > 30 ? b.text.slice(0, 29) + '.' : b.text, (self ? G.pos.x : p.rx ?? p.x) * TS, (self ? G.pos.y : p.ry ?? p.y) * TS - 54 - 28 - (p.tt ? 12 : 0), '#ffffff', { bg: '#101830', border: '#3a4a7a' }); }
     const nav = navTarget();
@@ -286,6 +287,15 @@ export class WorldView {
     if (G.dead) { g.fillStyle = 'rgba(30,0,0,.55)'; g.fillRect(0, 0, W, H); }
   }
 
+  // ONE name tag for the nearest person or thing you could talk to or use (the prompt at the bottom of the screen names it too), two for the nearest creatures, bosses always.
+  // Everything else in sight stays unlabelled until you walk up to it.
+  poiTag(d, fn) { this._poi.push({ d, fn }); }
+  mobTag(d, fn) { this._mobTags.push({ d, fn }); }
+  drawTags() {
+    if (this._poi.length) { let best = this._poi[0]; for (const o of this._poi) if (o.d < best.d) best = o; best.fn(); }
+    if (this._mobTags.length > 1) this._mobTags.sort((a, b) => a.d - b.d);
+    for (const o of this._mobTags.slice(0, 2)) o.fn();
+  }
   drawStation(g, p, X, foot, t, f3, f2) {
     const near = dist(G.pos.x, G.pos.y, p.x, p.y) < 5;
     switch (p.kind) {
@@ -302,24 +312,26 @@ export class WorldView {
       case 'waystone': blit(g, prop('waystone', Math.floor(t / 400) % 2), X, foot + 4); if (near) for (let i = 0; i < 4; i++) cellAt(g, X + Math.cos(t / 450 + i * 1.6) * 12, foot - 20 - ((t / 40 + i * 14) % 22), '#9ad8ff'); break;
       default: blit(g, prop('sign'), X, foot);
     }
-    if (near && p.name) drawTag(g, p.name, X, foot - (p.kind === 'gate' ? 76 : p.kind === 'waystone' ? 46 : 40), '#ffe9a8');
+    { const dd = dist(G.pos.x, G.pos.y, p.x, p.y); if (dd < 3.6 && p.name) this.poiTag(dd, () => drawTag(g, p.name, X, foot - (p.kind === 'gate' ? 76 : p.kind === 'waystone' ? 46 : 40), '#ffe9a8')); }
   }
   drawNpc(g, p, X, foot, t) {
     if (/Signpost/.test(p.name)) { blit(g, prop('sign'), X, foot); return; }
     const hidden = p.role === 'hidden', cls = NPC_CLS(p.id);
     blit(g, shadowSprite(12), X, foot); blit(g, personSprite(cls, 'd', Math.floor(t / 700) % 2 ? 2 : 0, (p.x | 0) + 3, NPC_COLORS[p.role] ?? '#556', { noGear: p.id.includes('innkeeper') }), X, foot);
     if (hidden) for (let i = 0; i < 4; i++) cellAt(g, X + Math.cos(t / 400 + i * 1.6) * 14, foot - 22 + Math.sin(t / 330 + i * 1.6) * 14, '#d9c2ff');
-    drawTag(g, p.name, X, foot - 46, hidden ? '#d9c2ff' : '#ffffff');
-    if (p.lines?.length && p.role !== 'hidden' && dist(G.pos.x, G.pos.y, p.x, p.y) < 7) { const slot = Math.floor(t / 8000 + (p.x * 7 + p.y * 13)), within = (t % 8000) < 3200; if (within && (slot % 3) !== 0) { const line = p.lines[slot % p.lines.length].replace(/\s+/g, ' '); drawTag(g, line.length > 38 ? line.slice(0, 36) + '...' : line, X, foot - 60, '#fff0c0'); } }
+    { const dd = dist(G.pos.x, G.pos.y, p.x, p.y); if (dd < 4.2) this.poiTag(dd, () => {
+      drawTag(g, p.name, X, foot - 46, hidden ? '#d9c2ff' : '#ffffff');
+      if (p.lines?.length && p.role !== 'hidden') { const slot = Math.floor(t / 8000 + (p.x * 7 + p.y * 13)), within = (t % 8000) < 3200; if (within && (slot % 3) !== 0) { const line = p.lines[slot % p.lines.length].replace(/\s+/g, ' '); drawTag(g, line.length > 38 ? line.slice(0, 36) + '...' : line, X, foot - 60, '#fff0c0'); } }
+    }); }
   }
   drawMob(g, mb, t) {
-    const d = ENEMIES[mb.k], X = q(mb.rx * TS), Y = q(mb.ry * TS), boss = mb.bo, moving = Math.abs(mb.vx ?? 0) + Math.abs(mb.vy ?? 0) > 0.004, fr = Math.floor(t / (moving ? 150 : 400)) % 2;
+    const d = ENEMIES[mb.k]; if (!d) return; const X = q(mb.rx * TS), Y = q(mb.ry * TS), boss = mb.bo, moving = Math.abs(mb.vx ?? 0) + Math.abs(mb.vy ?? 0) > 0.004, fr = Math.floor(t / (moving ? 150 : 400)) % 2;
     let spr, hgt;
     if (mb.k === 'reflection') { spr = personSprite('warrior', 'd', moving ? Math.floor(t / 120) % 4 : 0, mb.id, '#aab4ff'); hgt = 46; blit(g, shadowSprite(12), X, Y + 8); blit(g, spr, X, Y + 8); if (mb.fl) { g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(q(X - 12), q(Y - 40), 24, 46); } }
     else { spr = monsterSprite(d.shape, d.color, fr, !!mb.fl); if ((mb.face ?? 1) < 0) spr = flip(spr); hgt = spr.height * C; blit(g, shadowSprite(Math.round(spr.width * 0.7)), X, Y + 8); blit(g, spr, X, Y + 8 - (d.shape === 'wisp' ? 6 + fr * 2 : 0)); }
     const top = Y + 8 - hgt - 6;
     if (mb.h < mb.mh || boss) { const w = boss ? 56 : 30; g.fillStyle = '#0c0814'; g.fillRect(q(X - w / 2) - C, q(top) - C, w + 2 * C, 6 + 2 * C); g.fillStyle = mb.vu ? '#ff9ad5' : '#d9503f'; g.fillRect(q(X - w / 2), q(top), Math.round((w * Math.max(0, mb.h / mb.mh)) / C) * C, 6); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(q(X - w / 2), q(top), Math.round((w * Math.max(0, mb.h / mb.mh)) / C) * C, 2); }
-    if (dist(G.pos.x, G.pos.y, mb.x, mb.y) < 10 || boss) drawTag(g, `${mb.nm ?? d.name} LV${mb.l}`, X, top - 6, mb.ch ? '#ff9a8f' : '#e8e0d0');
+    { const dd = dist(G.pos.x, G.pos.y, mb.x, mb.y), tagFn = () => drawTag(g, `${mb.nm ?? d.name} LV${mb.l}`, X, top - 6, mb.ch ? '#ff9a8f' : '#e8e0d0'); if (boss) tagFn(); else if (dd < 7 || mb.ch) this.mobTag(dd, tagFn); }
     if (mb.ch && !mb.w) drawText(g, '!', X + 12, top + 6, '#ff3b2e', { scale: 2 });
     if (mb.sn) for (let i = 0; i < 3; i++) { const a = t / 200 + i * 2.1; cellAt(g, X + Math.cos(a) * 10, top + 8 + Math.sin(a) * 3, '#ffe36b'); }
   }

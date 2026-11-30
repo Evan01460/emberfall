@@ -9,6 +9,7 @@ import { styleColor, METAL } from './icons.js';
 import { parseLook } from '../look.js';
 import { NEW_PROPS, NEW_NODES, tierNode } from './art.js';
 import { rockFamily } from '../rockstyle.js';
+import { LIFE_PROPS } from './life.js';
 import { designOf, wornHead, wornChest, wornLegs, wornBoot, wornWeapon, bodyColor } from './geardesign.js';
 
 const cache = new Map();
@@ -311,7 +312,7 @@ export const PROPS = {
   sign: () => sprite(16, 24, (p) => { p.r(7, 6, 2, 18, wood[2]); p.r(1, 2, 14, 8, wood[0]); p.r(1, 2, 14, 1, wood[1]); p.r(1, 9, 14, 1, wood[3]); p.r(3, 4, 8, 1, '#e8e0c8'); p.r(3, 6, 6, 1, '#e8e0c8'); p.r(11, 4, 3, 4, '#e0b24a'); }),
   customer: () => null,
 };
-Object.assign(PROPS, NEW_PROPS);   // the lit-volume redraws (src/client/art.js) replace the older flat drawings
+Object.assign(PROPS, NEW_PROPS, LIFE_PROPS);   // the lit-volume redraws (src/client/art.js) replace the older flat drawings
 export const prop = (name, a = 0) => memo(`p:${name}:${a}`, () => PROPS[name](a));
 
 // ── resource nodes (walk-over pickups): [normal, depleted] ──────────────────
@@ -340,7 +341,7 @@ export const PERSON_W = 13, PERSON_H = 21;       // people are drawn at ~80% of 
 // Armour worn on the body (see look.js): the colour of each piece comes from its style (cloth / leather / chain / plate) and its metal tier.
 const armCol = (pc) => styleColor(pc.t, pc.s);
 function person(cls, dir, frame, seed, color, opts = {}) {
-  return memo(`P:${cls}:${dir}:${frame}:${seed}:${color}:${opts.glow ?? ''}:${opts.noGear ?? ''}:${opts.look ?? ''}`, () => {
+  return memo(`P:${cls}:${dir}:${frame}:${seed}:${color}:${opts.glow ?? ''}:${opts.noGear ?? ''}:${opts.look ?? ''}:${opts.small ?? ''}`, () => {
     if (dir === 'l') return flipped(person(cls, 'r', frame, seed, color, opts));
     const body = volumize(shrink(sprite(16, 26, (p) => {
       const LK = parseLook(opts.look), DH = LK.head && designOf(LK.head.id), DC = LK.chest && designOf(LK.chest.id), DL = LK.legs && designOf(LK.legs.id), DF = LK.feet && designOf(LK.feet.id), DW = LK.weapon && designOf(LK.weapon.id), skin = SKIN[seed % 4], hair = HAIR[(seed >> 2) % HAIR.length], main = DC ? bodyColor(DC) : color, dk = shade(main, 0.62), lt = tint(main, '#ffffff', 0.3);
@@ -367,7 +368,7 @@ function person(cls, dir, frame, seed, color, opts = {}) {
       // a worn helmet replaces the class's own hat: its drawing is kept off the head, and the helmet goes on top
       gear(clipHand(DH ? clipHead(p, hx, oy) : p, DW ? (side ? 11 : 13) : null, oy), cls, dir, oy, hx, skin, main, lt, trim, opts);
       if (DH) wornHead(p, DH, hx, oy, side, back, skin);
-    }, { outline: null }), PERSON_W, PERSON_H), 0.45);
+    }, { outline: null }), opts.small ? 10 : PERSON_W, opts.small ? 16 : PERSON_H), 0.45);
     const held = opts.noGear ? null : parseLook(opts.look).weapon;
     return held ? withHeld(body, designOf(held.id), dir, frame) : body;
   });

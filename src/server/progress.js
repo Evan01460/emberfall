@@ -2,6 +2,7 @@
 // PROGRESSION — skills & loadouts, Ascension, hidden quests, and the mythic-class registry.
 // Mixed into GameServer. Everything here is authoritative; clients only ask.
 // ─────────────────────────────────────────────────────────────────────────────
+import { LIFE_KINDS } from './living.js';
 import { SKILLS, MYTHICS, ITEMS, CLASSES, ZONES, TOMES } from '../data.js';
 import { getMap, isNight, dist, blockedAt } from '../world.js';
 import { QUESTS, stepIndex, questDone, eligible, isDawn } from '../quests.js';
@@ -133,7 +134,7 @@ export const progressMethods = {
       case 'cart': if (!cd(600000)) return; gold(4, 14); item('iron_ore', 0.5, 1, 3); item('hide', 0.4, 1, 2); break;
       case 'rack': if (!cd(900000)) return; item('iron_ingot', 0.25, 1, 1); item('leather', 0.35, 1, 1); break;
       case 'grave': { if (!cd(900000)) return; gold(8, 28); item('ink', 0.2, 1, 1); if (rng.chance(0.06)) { this.hurtPlayer(S, Math.round(S.rt.maxHp * 0.06), { noPhase: true, hpUnits: true }); this.toast(S, 'Something cold grabs your wrist.', 'bad'); } break; }
-      default: return;
+      default: if (d.kind === 'fishspot') return this.fishAt(S, d, key, cx, cy); if (LIFE_KINDS.has(d.kind)) return this.interactLife(S, d, key, cx, cy); return;
     }
     this.emit(S.map, { t: 'chest', id, x: cx, y: cy });
     this.toast(S, got.length ? `You search the ${d.kind}: ${got.join(', ')}` : `You search the ${d.kind}. Nothing but dust.`, got.length ? 'good' : ''); this.afterChange(S);

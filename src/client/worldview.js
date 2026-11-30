@@ -18,6 +18,9 @@ import { GroundLayer, isGround } from './ground.js';
 import { hash as hash2, C, q, blit, flipped, drawText, drawTag, cellAt, pdisc, pring, pline, prect, vignette, hex } from './px.js';
 import { stoneSprite, groundTile, wallSprite, doorSprite, treeSprite, rockSprite, rugTile, cliffSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
 import { uiIcon } from './icons.js';
+import { LifeView, srvTime } from './lifeview.js';
+import { folkNow } from '../living.js';
+import { eventCtx } from './lifeview.js';
 import { navTarget } from './worldmap.js';
 import { drawHazards } from './hazards.js';
 import { drawScriptFx } from './scriptfx.js';
@@ -26,7 +29,7 @@ import { casts, drawGround, drawAir, drawNumbers, drawWork, drawSwing, hooks, in
 const NPC_COLORS = { vendor: '#8a5a2b', lore: '#3d5a8a', tavern: '#8a3d3d', hidden: '#6a3d8a' };
 const NPC_CLS = (id) => (id.includes('vendor') ? 'merchant' : id.includes('warden') ? 'warrior' : id.includes('innkeeper') ? 'blacksmith' : id.includes('keeper') ? 'archivist' : id.includes('broker') ? 'broker' : id.includes('brew') ? 'alchemist' : id.includes('stranger') ? 'desperado' : 'warrior');
 const flipCache = new WeakMap();
-const SEARCHABLE = { barrel: 'Barrel (search)', crates: 'Crates (search)', bookshelf: 'Bookshelf (search)', coalbin: 'Coal bin (search)', herbs: 'Herb rack (gather)', potions: 'Potion shelf (search)', cart: 'Old cart (search)', rack: 'Weapon rack (search)', grave: 'Grave (search)', well: 'Well (drink)', bench: 'Bench (rest)', fountain: 'Fountain (toss a coin)' };
+const SEARCHABLE = { berrybush: 'Berry bush (pick)', mushroomring: 'Fairy ring (step in)', beehive: 'Beehive (harvest)', fishspot: 'Fishing spot (cast / reel in)', scarecrow: 'Scarecrow (read)', signpost: 'Signpost (read)', cookfire: 'Cooking fire (cook a meal)', barrel: 'Barrel (search)', crates: 'Crates (search)', bookshelf: 'Bookshelf (search)', coalbin: 'Coal bin (search)', herbs: 'Herb rack (gather)', potions: 'Potion shelf (search)', cart: 'Old cart (search)', rack: 'Weapon rack (search)', grave: 'Grave (search)', well: 'Well (drink)', bench: 'Bench (rest)', fountain: 'Fountain (toss a coin)' };
 const nightLevel = (p) => (p >= 0.5 && p < 0.95 ? 1 : p >= 0.4 && p < 0.5 ? (p - 0.4) * 10 : p >= 0.95 ? 1 - (p - 0.95) * 10 : Math.max(0, 0.5 - p * 10));
 export const weatherOf = (m, now) => { if (m.theme === 'snow') return 'snow'; if (m.theme === 'volcano' || m.theme === 'bonewaste') return 'ember'; if (m.theme === 'astral') return 'snow'; if (m.theme === 'swamp') return 'rain'; if (m.theme !== 'main' || m.id === 'archive' || m.id === 'raid_bastion' || m.id === 'root_cellar' || m.id === 'sunken_vault') return null; const k = Math.sin(now / 140000 + (m.id.length * 1.7)) + Math.sin(now / 53000 + m.w) * 0.6; return k > 1.0 ? 'rain' : null; };
 const flip = (spr) => { let f = flipCache.get(spr); if (!f) { f = flipped(spr); flipCache.set(spr, f); } return f; };
@@ -58,7 +61,7 @@ export class WorldView {
   constructor(canvas) {
     this.cv = canvas; this.g = canvas.getContext('2d');
     this.keys = {}; this.cam = { x: 0, y: 0 }; this.Z = 2; this.zoom = 2; this.dpr = 1;
-    this.mapId = null; this.map = null; this.mini = null; this.t = 0; this.dt = 0.016; this.doors = new Map();
+    this.life = new LifeView(); this.mapId = null; this.map = null; this.mini = null; this.t = 0; this.dt = 0.016; this.doors = new Map();
     this.lastSent = 0; this.lastSentState = ''; this.mouse = { x: 0, y: 0 }; this.mouseDown = false; this.touchAtk = false;
     this.aim = 0; this.cursor = { x: 0, y: 0 }; this.dash = null; this.mouseSeen = false;
     this.motes = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), s: Math.random() * 0.6 + 0.2, p: Math.random() * 6 }));
@@ -85,10 +88,10 @@ export class WorldView {
   get vw() { return this.cv.width / this.Z; }
   get vh() { return this.cv.height / this.Z; }
   setMap(id) {
-    this.mapId = id; this.map = getMap(id); this.doors.clear();
+    this.mapId = id; this.map = getMap(id); this.doors.clear(); this.life.setMap(id);
     this.ground = new GroundLayer(this.map);
     this.mountains = !this.map.cave && this.map.theme !== 'cave' && this.map.theme !== 'hollow' ? new MountainLayer(this.map) : null;   // outdoor rock is mountain relief
-    { const L = [], R = { lamp: 100, campfire: 84, furnace: 64, fireplace: 64, window: 46, fountain: 40, obelisk: 50 }; for (const d of this.map.decor) if (R[d.kind]) L.push({ x: (d.x + (d.w ?? 1) / 2) * TS, y: (d.y + 0.5) * TS, r: R[d.kind], w: d.kind === 'window' }); for (const p of this.map.points) if (['camp', 'waystone', 'forge', 'cauldron', 'exchange', 'board'].includes(p.kind)) L.push({ x: p.x * TS, y: p.y * TS, r: p.kind === 'waystone' ? 80 : 60 }); this.lights = L; }
+    { const L = [], R = { lamp: 100, campfire: 84, cookfire: 80, furnace: 64, fireplace: 64, window: 46, fountain: 40, obelisk: 50 }; for (const d of this.map.decor) if (R[d.kind]) L.push({ x: (d.x + (d.w ?? 1) / 2) * TS, y: (d.y + 0.5) * TS, r: R[d.kind], w: d.kind === 'window' }); for (const p of this.map.points) if (['camp', 'waystone', 'forge', 'cauldron', 'exchange', 'board'].includes(p.kind)) L.push({ x: p.x * TS, y: p.y * TS, r: p.kind === 'waystone' ? 80 : 60 }); this.lights = L; }
     const m = this.map, c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
     const g = c.getContext('2d'), P = PAL[m.theme], H = (a) => hex(a[0]);
     const col = { [T.GRASS]: H(P.grass), [T.PATH]: H(P.path), [T.WATER]: H(P.water), [T.TREE]: [30, 70, 40], [T.ROCK]: H(P.rock), [T.WALL]: [150, 140, 130], [T.FLOOR]: H(P.floor), [T.SAND]: H(P.sand), [T.HOLLOW]: H(P.hollow), [T.CRYSTAL]: [150, 120, 230], [T.DOOR]: [200, 160, 90], [T.COBBLE]: H(P.cobble), [T.BRIDGE]: H(P.floor), [T.SHELF]: [90, 60, 40], [T.RUG]: H(P.rug), [T.VOID]: H(P.void), [T.CHASM]: [5, 5, 10] };
@@ -157,6 +160,8 @@ export class WorldView {
     for (const p of this.map.points) { if (p.kind === 'lamp') continue; if ((p.hidden || p.secret) && !G.vis.has(p.id)) continue; out.push({ id: p.id, x: p.x, y: p.y, name: p.name ?? NODE_TYPES[p.node]?.name ?? p.kind, p }); }
     for (const c of G.cust.values()) out.push({ id: c.id, x: c.x, y: c.y, name: `${c.n} (customer)`, cust: true });
     for (const d of this.map.decor) { const nm = SEARCHABLE[d.kind]; if (!nm) continue; const cx = d.x + (d.w ?? 1) / 2, cy = d.y + (d.h ?? 1) / 2; if (Math.abs(cx - G.pos.x) > 3 || Math.abs(cy - G.pos.y) > 3) continue; out.push({ id: `dec:${d.x},${d.y}`, x: cx, y: cy, name: nm }); }
+    for (const { f, p } of folkNow(this.map.id, srvTime(), eventCtx())) { if (p.hidden) continue; if (Math.abs(p.x - G.pos.x) > 4 || Math.abs(p.y - G.pos.y) > 4) continue; out.push({ id: f.id, x: p.x, y: p.y, name: f.special ? `${f.name} (${f.title})` : `${f.name} (talk)` }); }
+    for (const a of G.actors ?? []) { if (Math.abs(a.x - G.pos.x) > 4 || Math.abs(a.y - G.pos.y) > 4) continue; out.push({ id: `ev:${a.id}`, x: a.x, y: a.y, name: a.k === 'lantern' ? (a.lit ? 'Lit lantern' : 'Festival lantern (light it)') : a.k === 'child' ? 'Lost child (take their hand)' : `${a.n} (talk)` }); }
     return out;
   }
   interact() { if (this.locked || G.dead) return; const it = this.nearest(); if (it) G.net.send({ t: 'interact', id: it.id }); else G.net.send({ t: 'search' }); }
@@ -164,7 +169,7 @@ export class WorldView {
 
   // ── update ────────────────────────────────────────────────────────────────
   update(dt, now) {
-    this.t = now; this.dt = dt; hooks.shake = (m) => { this.shake = Math.min(0.4, Math.max(this.shake ?? 0, 0.1 * m)); };
+    this.t = now; this.dt = dt; if (this.map) this.life.updateCritters(dt, this.map, now); hooks.shake = (m) => { this.shake = Math.min(0.4, Math.max(this.shake ?? 0, 0.1 * m)); };
     const me = this.me(); if (me) { G.hp = me.h; G.maxHp = me.mh; G.mp = me.mp; G.maxMp = me.mm; G.dead = !!me.dd; }
     const blocked = this.locked || G.dead || (me && me.sn);
     if (this.dash) { const k = Math.min(1, (now - this.dash.t0) / this.dash.ms), e = 1 - Math.pow(1 - k, 2); G.pos.x = this.dash.x0 + (this.dash.x1 - this.dash.x0) * e; G.pos.y = this.dash.y0 + (this.dash.y1 - this.dash.y0) * e; if (k >= 1) { this.dash = null; this.lastSentState = ''; } }
@@ -235,7 +240,7 @@ export class WorldView {
       const cx = (d.x + d.w / 2) * TS, foot = (d.y + d.h) * TS;
       if (d.kind === 'stone') { const spr = stoneSprite(m.rock, d.v ?? 1); list.push({ y: foot - 2, fn: () => blit(g, spr, cx, foot + 2) }); continue; }
       if (d.kind === 'window') { list.push({ y: foot + 1, fn: () => g.drawImage(prop('window', f2), d.x * TS + 6, foot - 28, 20, 20) }); continue; }
-      const anim = { furnace: f3, cauldron: f3, lamp: f2, fireplace: f3, fountain: f2, obelisk: f2, campfire: f3 }[d.kind] ?? (d.kind === 'counter' ? (d.x + d.y) % 2 : 0);
+      const anim = { furnace: f3, cauldron: f3, lamp: f2, fireplace: f3, fountain: f2, obelisk: f2, campfire: f3, cookfire: f3, fishspot: Math.floor(t / 520) % 3, scarecrow: f2, beehive: f2, mushroomring: Math.floor(t / 600) % 4 }[d.kind] ?? (d.kind === 'counter' ? (d.x + d.y) % 2 : 0);
       const spr = prop(d.kind, anim);
       if (d.kind === 'counter') { for (let i = 0; i < d.w; i++) { const k = i; list.push({ y: foot, fn: () => blit(g, prop('counter', (d.x + k + d.y) % 3 === 0 ? 1 : 0), (d.x + k + 0.5) * TS, foot) }); } continue; }
       if (d.kind === 'flowers' || d.kind === 'bones' || d.kind === 'mushrooms') { list.push({ y: foot - 30, fn: () => blit(g, spr, cx, foot) }); continue; }
@@ -249,6 +254,7 @@ export class WorldView {
       else if (p.kind === 'npc') list.push({ y: foot, fn: () => this.drawNpc(g, p, X, foot, t) });
       else list.push({ y: foot, fn: () => this.drawStation(g, p, X, foot, t, f3, f2) });
     }
+    this.life.collect(list, g, t, m);
     for (const c of G.cust.values()) list.push({ y: c.y * TS + 8, fn: () => { blit(g, shadowSprite(12), c.x * TS, c.y * TS + 8); blit(g, personSprite('merchant', 'd', 0, 3, '#caa24a'), c.x * TS, c.y * TS + 8); blit(g, uiIcon('coin'), c.x * TS, c.y * TS - 36 + (Math.floor(t / 300) % 2) * C); drawTag(g, c.n, c.x * TS, c.y * TS - 52, '#ffe9a8'); } });
     const mobs = [...G.mobs.values()].filter((mb) => mb.rx !== undefined);
     drawGround(g, mobs, G.zones, t); { const sn = (G.snapNow ?? 0) + (performance.now() - (G.snapAt ?? 0)); drawHazards(g, G.haz, sn, t); drawScriptFx(g, G.pz, sn, t); }

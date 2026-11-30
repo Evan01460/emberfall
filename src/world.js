@@ -98,6 +98,33 @@ function stones(m, rng, n, placeOpts = {}) {
   }
   return done;
 }
+// Things to find and use out in the wild (see progress.js interactDecor): berry bushes, fairy rings, beehives, fishing spots, scarecrows, signposts and cooking
+// fires, in numbers that suit the biome. Fishing spots sit on the water where a bank is within reach; signposts and fires stand by the roads.
+const LIFE = {
+  main: { berrybush: 9, mushroomring: 3, beehive: 4, scarecrow: 2, signpost: 3, cookfire: 2, fishspot: 5 }, snow: { berrybush: 3, mushroomring: 1, signpost: 3, cookfire: 3, fishspot: 3 },
+  desert: { signpost: 3, cookfire: 2, fishspot: 2 }, swamp: { berrybush: 4, mushroomring: 6, beehive: 2, signpost: 2, cookfire: 1, fishspot: 5 }, volcano: { signpost: 2, cookfire: 2 },
+  fungal: { berrybush: 3, mushroomring: 8, signpost: 2, cookfire: 1, fishspot: 2 }, coral: { berrybush: 4, beehive: 2, signpost: 2, cookfire: 1, fishspot: 7 },
+  bonewaste: { signpost: 2, cookfire: 1 }, brass: { signpost: 2, cookfire: 1, fishspot: 1 }, astral: { signpost: 2, cookfire: 1, mushroomring: 2 },
+};
+function lifeProps(m, rng, K, theme, avoid) {
+  const list = LIFE[theme] ?? LIFE.main, done = [], onRoad = (x, y) => [[-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0], [0, 2]].some(([dx, dy]) => tileAt(m, x + dx, y + dy) === T.PATH);
+  for (const [kind, n] of Object.entries(list)) {
+    if (kind === 'fishspot') {
+      const reachS = reach(m, Math.floor(m.spawn.x), Math.floor(m.spawn.y)), want = Math.max(0, Math.round(n * K)), spots = [];
+      for (let tries = 0; tries < 3000 && spots.length < want; tries++) {
+        const x = rng.int(6, m.w - 7), y = rng.int(6, m.h - 7); if (tileAt(m, x, y) !== T.WATER) continue;
+        if (!(tileAt(m, x - 1, y) === T.WATER && tileAt(m, x + 1, y) === T.WATER && tileAt(m, x, y - 1) === T.WATER && tileAt(m, x, y + 1) === T.WATER)) continue;     // open water, not the very edge
+        const bank = [[0, -2], [0, 2], [-2, 0], [2, 0], [0, -1], [0, 1], [-1, 0], [1, 0]].find(([dx, dy]) => { const bx = x + dx, by = y + dy; return inb(m, bx, by) && reachS[by * m.w + bx] && !isBlockedTile(m, bx, by); });
+        if (!bank || spots.some(([sx, sy]) => Math.abs(sx - x) + Math.abs(sy - y) < 14) || avoid.some(([ax, ay, ar]) => near(x, y, ax, ay, ar + 1)) || m.decor.some((d) => Math.abs(d.x - x) <= 1 && Math.abs(d.y - y) <= 1)) continue;
+        spots.push([x, y]); deco(m, 'fishspot', x, y, { solid: false });
+      }
+      continue;
+    }
+    const solid = kind !== 'mushroomring', placed = decoScatter(m, rng, kind, Math.round(n * K), { solid }, { gap: 7, avoid, onlyOn: [T.GRASS, T.SAND], ok: kind === 'signpost' || kind === 'cookfire' ? (x, y) => onRoad(x, y) : null });
+    for (const [x, y] of placed) done.push([x, y, 1]);
+  }
+  return done;
+}
 const portal = (m, x, y, w, h, to, label, extra = {}) => { m.portals.push({ x, y, w, h, to, label, ...extra }); };
 
 function reach(m, sx, sy) {
@@ -694,6 +721,7 @@ function genOutdoor(S) {
   { const before = m.points.length; chests(m, rng, Math.round((S.chests ?? 6) * Math.pow(K, 0.8)), { gap: 16, avoid: [...mobAvoid, ...occ] }, S.chestName ?? 'Chest'); for (const p of m.points.slice(before)) occ.push([Math.floor(p.x), Math.floor(p.y), 1]); }
   for (const [kind, n, opts] of S.deco ?? []) for (const [x, y] of decoScatter(m, rng, kind, Math.round(n * K), opts ?? {}, { gap: 3, avoid: [...mobAvoid, ...occ] })) occ.push([x, y, 1]);
   for (const [x, y] of place(m, rng, Math.max(S.waystones ?? 0, K > 1.5 ? 2 : 0), { gap: 30, avoid: [...mobAvoid, ...occ] })) { pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' }); if (!everythingReachable(m)) { m.points.pop(); m.solid[y * m.w + x] = 0; } else occ.push([x, y, 1]); }
+  for (const o of lifeProps(m, rng, K, theme, [...mobAvoid, ...occ])) occ.push(o);
   stones(m, rng, Math.round(K * 64 * (['desert', 'volcano', 'bonewaste', 'brass'].includes(theme) ? 1.4 : 1)), { avoid: [...mobAvoid, ...occ] });
   ensureReach(m, rng);
   return m;
@@ -1240,6 +1268,7 @@ function reframe(old, cfg) {
   { const before = m.points.length; chests(m, rng, wide(c.chests ?? 0), { gap: 16, avoid: [...avoid, ...occ] }, c.chestName ?? 'Chest'); for (const p of m.points.slice(before)) occ.push([Math.floor(p.x), Math.floor(p.y), 1]); }
   for (const [kind, n, opts] of c.deco ?? []) for (const [x, y] of decoScatter(m, rng, kind, wide(n), opts ?? {}, { gap: 3, avoid: [...avoid, ...occ] })) occ.push([x, y, 1]);
   if (c.waystone) for (const [x, y] of place(m, rng, 1, { gap: 30, avoid: [...avoid, ...occ] })) { pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' }); if (!everythingReachable(m)) { m.points.pop(); m.solid[y * m.w + x] = 0; } else occ.push([x, y, 1]); }
+  for (const o of lifeProps(m, rng, (W * H) / 15000, m.theme, [...avoid, ...occ])) occ.push(o);
   stones(m, rng, Math.round((W * H) / 15000 * 64), { avoid: [...avoid, ...occ] });
   ensureReach(m, rng);
   return m;

@@ -401,7 +401,7 @@ export const combatMethods = {
       const tome = R.rollTome(S.P, mob.key, mob.boss || mob.elite, this.rng); if (tome) rw.drops[`tome_${tome}`] = 1;
       const uniq = R.rollUniques(S.P, mob.key, this.rng, this.guildXpBonus?.(S.P) ?? 0); for (const id of uniq) this.toast(S, `* UNIQUE DROP: ${ITEMS[id].n}!`, 'secret');
       S.lastKillAt = now; if (S.rt.status?.stacks) S.voidStacks = Math.min(S.rt.status.stacks.max, (S.voidStacks ?? 0) + 1);
-      this.questKill?.(S, mob); this.bountyEvent?.(S, 'kill', mob.key); if (mob.worldBoss) this.worldBossLoot?.(S); this.dungeonClear?.(S, mob); this.advKill?.(S, mob);
+      this.questKill?.(S, mob); this.livingKill?.(S, mob); this.bountyEvent?.(S, 'kill', mob.key); if (mob.worldBoss) this.worldBossLoot?.(S); this.dungeonClear?.(S, mob); this.advKill?.(S, mob);
       const ups = R.applyKill(S.P, { rewards: rw, lowHp: S.hp < S.rt.maxHp * 0.25 });
       S.mp = Math.min(S.rt.maxMp, S.mp + 4);
       S.conn.send({ t: 'loot', xp: rw.xp, gold: rw.gold, drops: rw.drops, levelUps: ups, boss: mob.boss ? 1 : 0, x: mob.x, y: mob.y });

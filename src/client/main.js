@@ -127,6 +127,14 @@ function zoneBanner(z, zone) { document.querySelectorAll('.zone-banner').forEach
 function stopGame() { unlistenAll(); running = false; cancelAnimationFrame(raf); closeAll(); document.body.classList.remove('ingame'); document.querySelectorAll('.battle,.ctx,#hud,.zone-banner,#fade').forEach((e) => e.remove()); playTrack('title'); G.net?.close?.(); G.net = null; }
 function leave() { stopGame(); showLogin(); }
 
+// the event tracker: what is going on in this region, what to do, how long is left and which way to go
+function updateEvTracker() {
+  let el = document.getElementById('ev-tracker'); if (!G.evs?.length) { if (el) el.style.display = 'none'; return; }
+  if (!el) { el = document.createElement('div'); el.id = 'ev-tracker'; el.style.cssText = 'position:fixed;top:92px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(20,14,32,.82);border:2px solid #d8b050;padding:6px 12px;font:13px/1.35 monospace;color:#f0e8d8;text-align:center;pointer-events:none;max-width:420px;box-shadow:0 0 0 2px #14101c'; document.body.appendChild(el); }
+  const dirTo = (x, y) => { const dx = x - G.pos.x, dy = y - G.pos.y, a = Math.atan2(dy, dx), names = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']; return `${names[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8]}, ${Math.round(Math.hypot(dx, dy))} tiles`; };
+  el.style.display = 'block'; el.innerHTML = '';
+  for (const e of G.evs) { const row = document.createElement('div'); const mm = Math.floor(e.left / 60), ss = String(e.left % 60).padStart(2, '0'); const t = document.createElement('div'); t.style.color = '#ffd870'; t.textContent = `${e.ti}  ${mm}:${ss}`; const o = document.createElement('div'); o.textContent = e.ob + (e.x != null && e.map === G.map ? `  [${dirTo(e.x, e.y)}]` : ''); row.append(t, o); el.append(row); }
+}
 function wire(net) {
   fxHooks.bossmsg = showBossMsg;
   net.on('snap', (m) => {
@@ -136,7 +144,7 @@ function wire(net) {
     const ms = new Set();
     for (const p of m.mobs) { ms.add(p.id); const o = G.mobs.get(p.id); if (o) Object.assign(o, p); else G.mobs.set(p.id, { ...p }); }
     for (const id of [...G.mobs.keys()]) if (!ms.has(id)) G.mobs.delete(id);
-    G.cust.clear(); for (const c of m.cust) G.cust.set(c.id, c);
+    G.cust.clear(); for (const c of m.cust) G.cust.set(c.id, c); G.actors = m.ac ?? []; G.evs = m.evs ?? []; updateEvTracker();
     G.cds = new Set(m.cds); G.zones = m.zones ?? []; G.haz = m.hz ?? []; G.pz = m.pz ?? []; G.snapNow = m.now; G.snapAt = performance.now(); syncProjectiles(m.projs ?? []); ingest(m.ev); G.guarding = !!G.players.get(G.id)?.gd;
   });
   net.on('me', (m) => {
@@ -147,7 +155,7 @@ function wire(net) {
   });
   net.on('correct', (m) => { G.pos.x = m.x; G.pos.y = m.y; });
   net.on('map', (m) => {
-    closeAll(); G.map = m.id; G.pos = { x: m.x, y: m.y }; G.vis = new Set(m.vis); G.players.clear(); G.mobs.clear(); G.cust.clear(); G.gather = null;
+    closeAll(); G.map = m.id; G.pos = { x: m.x, y: m.y }; G.vis = new Set(m.vis); G.players.clear(); G.mobs.clear(); G.cust.clear(); G.actors = []; G.evs = []; G.gather = null;
     G.haz = []; G.pz = []; view.setMap(m.id); fadeIn(); const z = getMap(m.id); zoneBanner(z, ZONES[m.id]); toast(`${z.name}${ZONES[m.id]?.lvl ? ` — recommended Lv ${ZONES[m.id].lvl}+` : ''}`, z.theme === 'hollow' ? 'secret' : '');
   });
   net.on('vis', (m) => { G.vis = new Set(m.vis); });

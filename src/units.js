@@ -49,13 +49,13 @@ export const equippedGear = (P) => SLOTS.map((s) => P.gear.find((g) => g.uid ===
 
 // Everything the real-time simulation needs to know about a player's combat strength.
 export function rtStats(P) {
-  const cls = CLASSES[P.classId], b = gearBonuses(equippedGear(P), P.classId), L = P.level, m = modsOf(P), st = statusOf(P);
+  const cls = CLASSES[P.classId], b = gearBonuses(equippedGear(P), P.classId), L = P.level, m = modsOf(P), st = statusOf(P), par = 1 + Math.min(100, P.para ?? 0) * 0.01;   // Paragon levels (rules.js): +1% HP and damage each
   return {
-    maxHp: Math.round((cls.hp + (L - 1) * cls.hpPer + b.hp) * m.hp * HP_SCALE),
+    maxHp: Math.round((cls.hp + (L - 1) * cls.hpPer + b.hp) * m.hp * HP_SCALE * par),
     maxMp: Math.round((60 + 6 * (L - 1) + b.mp) * m.mp),
     atk: (cls.atk + 2 * (L - 1) + b.atk) * m.atk,
     def: (cls.def + 1.5 * (L - 1) + b.def) * m.def,
-    dmgMult: (1 + b.dmg + b.power * 0.08) * m.dmg * (1 + Math.max(0, L - 30) * 0.03),   // past level 30 you hit harder with every level, keeping fights a sensible length against the tougher monsters
+    dmgMult: (1 + b.dmg + b.power * 0.08) * m.dmg * (1 + Math.max(0, L - 30) * 0.03) * par,   // past level 30 you hit harder with every level, keeping fights a sensible length against the tougher monsters
     wtype: b.wtype, move: ((cls.move ?? 1) + b.spd * 0.04) * m.move,
     mpRegen: (cls.mpRegen ?? 1.2) * m.mpRegen, taintImmune: !!cls.taintImmune,
     passives: cls.passives ?? [], status: st, lifesteal: b.ls, crit: b.crit, thorns: b.thorns, regen: b.regen, mpOnHit: b.mpOnHit, slowOnHit: Math.round(b.slowOnHit), stunChance: b.stun,

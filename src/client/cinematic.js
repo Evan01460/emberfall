@@ -54,6 +54,8 @@ class Ctx {
   px(x, y, c, w = 1, h = 1) { this.g.fillStyle = c; this.g.fillRect(Math.round(x), Math.round(y), w, h); }
   line(x0, y0, x1, y1, c, th = 1) { let x = Math.round(x0), y = Math.round(y0); const X = Math.round(x1), Y = Math.round(y1), dx = Math.abs(X - x), dy = -Math.abs(Y - y), sx = x < X ? 1 : -1, sy = y < Y ? 1 : -1; let e = dx + dy, n = 0; for (;;) { this.px(x - ((th - 1) >> 1), y - ((th - 1) >> 1), c, th, th); if ((x === X && y === Y) || ++n > 800) break; const e2 = 2 * e; if (e2 >= dy) { e += dy; x += sx; } if (e2 <= dx) { e += dx; y += sy; } } }
   ring(cx, cy, r, c, step = 1, from = 0, to = TAU, dash = 0) { const n = Math.max(16, Math.round(r * 5)); let last = ''; for (let i = 0; i <= n; i++) { if (dash && ((i / dash) | 0) % 2) continue; const a = from + (to - from) * (i / n), x = Math.round(cx + Math.cos(a) * r), y = Math.round(cy + Math.sin(a) * r), k = x + ',' + y; if (k !== last) this.px(x, y, c, step, step); last = k; } }
+  ell(cx, cy, rx, ry, c, step = 1, from = 0, to = TAU, dash = 0) { const n = Math.max(24, Math.round(rx * 4)); let last = ''; for (let i = 0; i <= n; i++) { if (dash && ((i / dash) | 0) % 2) continue; const a = from + (to - from) * (i / n), x = Math.round(cx + Math.cos(a) * rx), y = Math.round(cy + Math.sin(a) * ry), k = x + ',' + y; if (k !== last) this.px(x, y, c, step, step); last = k; } }
+  rumble(a) { this.shk = Math.max(this.shk ?? 0, a); }   // screen shake: the whole picture jolts by whole screen blocks (applied by the player)
   discShaded(cx, cy, r, pal) { // pal: [outline, dark, mid, light, highlight] — lit from the upper-left, dithered between tones
     for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) { const d = Math.hypot(x, y); if (d > r + 0.2) continue; if (d > r - 1) { this.px(cx + x, cy + y, pal[0]); continue; } const l = clamp01(0.55 - (x * 0.55 + y * 0.75) / (r * 1.6)), idx = 1 + Math.min(3, Math.floor(l * 4.4 + (dith(cx + x, cy + y, 0.5) ? 0.35 : 0))); this.px(cx + x, cy + y, pal[idx]); } }
   bevel(x, y, w, h, pal) { // pal: [outline, light, mid, dark]
@@ -90,17 +92,32 @@ function title(c, t, t0, big, small, color, sub, hero = null) {
 }
 const sparkles = (c, n, x0, x1, y0, y1, colors, life = 2) => { for (let i = 0; i < n; i++) if (Math.random() < 0.6) { const col = colors[(Math.random() * colors.length) | 0]; c.spawn({ x: rnd(x0, x1), y: rnd(y0, y1), vx: rnd(-6, 6), vy: rnd(-34, -8), life: rnd(life * 0.6, life), spr: starSpr(col) }); } };
 
-// ── ASCENSION (≈6 s): a column of light, rising rings, the character lifted into it, then the new path's name ────────────────────────
+// ── ASCENSION (≈7.4 s): a rune circle inscribes itself on the floor, the hero gathers power (motes spiral in, the screen trembles), a burst of light and
+// shockwaves lifts them into a halo, then the new path's name lands. Same crisp, dithered, shaded pixel style as the raid-boss effects. ───────────
+const lerpc = (a, b, k) => { const A = hex(a), B = hex(b); return `rgb(${Math.round(A[0] + (B[0] - A[0]) * k)},${Math.round(A[1] + (B[1] - A[1]) * k)},${Math.round(A[2] + (B[2] - A[2]) * k)})`; };
+const GLYPHS = [[0b010, 0b111, 0b010], [0b101, 0b010, 0b101], [0b111, 0b101, 0b111], [0b110, 0b011, 0b110], [0b011, 0b110, 0b011], [0b101, 0b111, 0b101], [0b111, 0b010, 0b111], [0b100, 0b111, 0b001]];
 function ascend(c, t, o) {
-  const col = o.color ?? '#ffd36a', k = ease(seg(t, 0, 1.6)); c.begin('#0a0714');
-  c.band(0, H, '#14102a', 0.35); c.band(0, H, '#241a48', 0.12, 2);
-  const bw = Math.round(8 + 26 * k); for (let x = Math.round(W / 2 - bw / 2); x < W / 2 + bw / 2; x++) for (let y = 0; y < H; y++) { const edge = Math.abs(x - W / 2) / (bw / 2); c.put(x, y, hex(edge < 0.45 ? '#fff6e0' : dith(x, y, 0.65) ? col : '#2a2048')); }
-  c.glow(W / 2, 150, 70, col, 0.9, 0.5); c.vignette(0.7); c.flush();
-  for (let i = 0; i < 5; i++) { const r = Math.round((t * 44 + i * 28) % 140); if (r > 4) { c.ring(W / 2, 150, r, col, 1, 0, TAU, 4); c.ring(W / 2, 150, r * 0.6, '#ffffff', 1, 0, TAU, 7); } }
-  if (t < 2.8) c.hero(o.cls, W / 2, 150 - ease(seg(t, 0.4, 2.8)) * 30, 3, '#ffffff', Math.round(Math.sin(t * 5)));
-  sparkles(c, 2, W / 2 - 16, W / 2 + 16, 150, 160, ['#ffffff', col, '#fff6c0']);
-  c.step(0.016); if (t > 2.6 && t < 2.9) c.flash((2.9 - t) / 0.3);
-  title(c, t, 2.8, o.name ?? 'ASCENDED', o.tag ?? 'YOU HAVE ASCENDED', col, o.sub, o.cls);
+  const col = o.color ?? '#ffd36a', cx = W / 2, fy = 140, BURST = 3.5, gather = ease(seg(t, 1.2, BURST)), post = t - BURST, k0 = ease(seg(t, 0, 1.5));
+  c.begin('#0a0714'); c.band(0, H, '#14102a', 0.35); c.band(0, H, '#241a48', 0.12, 2);
+  if (t >= BURST) { const bw = Math.round((10 + 30 * ease(seg(t, BURST, BURST + 0.5))) * (1 - 0.35 * seg(t, 5.2, 6.2))); for (let x = Math.round(cx - bw / 2); x < cx + bw / 2; x++) for (let y = 0; y < H; y++) { const edge = Math.abs(x - cx) / (bw / 2); c.put(x, y, hex(edge < 0.4 ? '#fff6e0' : dith(x, y, 0.7 - edge * 0.3) ? col : '#2a2048')); } }
+  c.glow(cx, fy + 6, 50 + 40 * gather + (t >= BURST ? 30 : 0), col, 0.5 + 0.5 * gather, 0.4); c.vignette(0.7); c.flush();
+  // the circle on the floor (flattened rings, dashes that turn), eight runes lighting one after another
+  const R = 62 * k0, rot = t * (0.5 + gather * 2.2);
+  if (R > 3) {
+    c.ell(cx, fy + 8, R, R * 0.3, '#2a2048', 2); c.ell(cx, fy + 8, R, R * 0.3, col, 1, rot, rot + TAU * 0.7, 6); c.ell(cx, fy + 8, R * 0.62, R * 0.19, '#ffffff', 1, -rot, -rot + TAU * 0.5, 4);
+    for (let i = 0; i < 8; i++) if (t > 0.5 + i * 0.12) { const an = (i / 8) * TAU + rot * 0.3, x = cx + Math.cos(an) * R * 1.1, y = fy + 8 + Math.sin(an) * R * 0.33, on = t < BURST ? 0.4 + 0.6 * gather : 1, gc = on > 0.7 ? '#ffffff' : col; GLYPHS[i].forEach((row, ry) => { for (let rx = 0; rx < 3; rx++) if (row & (4 >> rx)) c.px(x - 3 + rx * 2, y - 3 + ry * 2, gc, 2, 2); }); }
+  }
+  // the gathering: motes spiral into the hero faster and faster, the hero trembles and shifts from white to the path's colour
+  if (t > 1.0 && t < BURST) for (let i = 0; i < 1 + Math.round(gather * 3); i++) { const an = rnd(0, TAU), r = rnd(60, 110); c.spawn({ x: cx + Math.cos(an) * r, y: fy - 16 + Math.sin(an) * r * 0.5, vx: -Math.cos(an) * r * 0.7 - Math.sin(an) * 30, vy: -Math.sin(an) * r * 0.35, life: 1.1, spr: Math.random() < 0.5 ? EMBER : starSpr(col) }); }
+  const lift = t < BURST ? gather * 4 : 4 + ease(seg(post, 0, 1.6)) * 30, tremble = t < BURST ? Math.round(Math.sin(t * 60) * gather * 1.4) : 0;
+  if (post > 1.1 && post < 3.2) { const hy = fy - 28 - lift * 0.5, hr = 26 * ease(seg(post, 1.1, 1.8)); c.ring(cx, hy, hr, '#ffffff', 2); c.ring(cx, hy, hr + 4, col, 1, post * 1.2, post * 1.2 + TAU * 0.8, 5); for (let i = 0; i < 12; i++) { const an = post * 0.8 + (i / 12) * TAU; c.px(cx + Math.cos(an) * (hr + 6) - 1, hy + Math.sin(an) * (hr + 6) - 1, i % 2 ? '#ffffff' : col, 3, 3); } }
+  if (t < 5.4) c.hero(o.cls, cx + tremble, fy - lift, 3, t < BURST ? lerpc('#ffffff', col, gather) : '#ffffff', Math.round(Math.sin(t * 5)));
+  if (t >= BURST && post < 1.6) { for (let i = 0; i < 3; i++) { const r = Math.round(post * 150 - i * 22); if (r > 2) c.ell(cx, fy + 8, r, r * 0.3, i ? col : '#ffffff', i ? 1 : 2); } }
+  if (t >= BURST && post < 0.1) dust(c, 40, () => { const an = rnd(0, TAU), sp = rnd(60, 190); return { x: cx, y: fy - 20, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp * 0.6 - 30, life: rnd(0.8, 1.6), g: 90, spr: Math.random() < 0.5 ? EMBER : starSpr('#ffffff') }; });
+  if (post > 0.4 && post < 3.5) sparkles(c, 2, cx - 24, cx + 24, fy - 50, fy + 10, ['#ffffff', col, '#fff6c0']);
+  if (t >= BURST) sparkles(c, 1, 0, W, 0, 20, ['#ffffff', col], 3);
+  c.step(0.016); if (t > BURST - 0.05 && t < BURST + 0.35) c.flash((BURST + 0.35 - t) / 0.4); c.rumble(t < BURST ? gather * 1.2 : Math.max(0, 3 - post * 3));
+  title(c, t, 5.4, o.name ?? 'ASCENDED', o.tag ?? 'YOU HAVE ASCENDED', col, o.sub, o.cls);
 }
 
 // ── HIDDEN CLASSES (≈8 s): a rotating sigil, a motif of its own, the world cracking open, the new hero steps out ───────────────────
@@ -125,7 +142,7 @@ function hidden(c, t, o) {
   if (o.id === 'transmuter') { for (let i = 0; i < 6; i++) { const x = 38 + i * 48, y = 150 - ((t * 20 + i * 17) % 70); c.img_(flask(FLASK_COLORS[i]), x, y, 1); } const g2 = seg(t, 1.5, 4.5), pc = `rgb(${Math.round(150 + 105 * g2)},${Math.round(120 + 90 * g2)},${Math.round(190 - 130 * g2)})`; c.ring(cx, cy, 30, pc, 2); for (let i = 0; i < 3; i++) { const a0 = t * 0.8 + (i * TAU) / 3, a1 = a0 + TAU / 3; c.line(cx + Math.cos(a0) * 30, cy + Math.sin(a0) * 30, cx + Math.cos(a1) * 30, cy + Math.sin(a1) * 30, '#ffd36a'); } }
   const crack = ease(seg(t, 3.2, 4.2)), fade = 1 - seg(t, 4.7, 5.6);
   if (crack > 0 && fade > 0) for (let i = 0; i < 9; i++) { const an = (i / 9) * TAU + 0.3, r = crack * 190; let x = cx, y = cy; for (let s = 0; s < 14; s++) { const nx = cx + Math.cos(an + Math.sin(s * 2 + i) * 0.15) * ((r * (s + 1)) / 14), ny = cy + Math.sin(an + Math.cos(s * 3 + i) * 0.15) * ((r * (s + 1)) / 14); if (dith(s, i, fade)) { c.line(x, y, nx, ny, '#ffffff', 1); c.px(x, y + 1, col, 1, 1); } x = nx; y = ny; } }
-  c.step(0.016); if (t > 4.2 && t < 4.7) c.flash((4.7 - t) / 0.5, col);
+  c.step(0.016); if (t > 4.2 && t < 4.7) c.flash((4.7 - t) / 0.5, col); c.rumble(crack > 0 && fade > 0 ? 1 + crack * 1.5 : 0);
   title(c, t, 4.7, o.name ?? 'HIDDEN CLASS', M.tag, col, o.sub, o.id);
 }
 
@@ -196,7 +213,7 @@ const MYTH = {
 };
 
 // ── player ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const LEN = { ascend: 6.4, hidden: 8.4, mythic: 10.4 };
+const LEN = { ascend: 7.4, hidden: 8.4, mythic: 10.4 };
 export function playCinematic(o) {
   if (active) return; const scene = o.kind === 'mythic' ? MYTH[o.id] : o.kind === 'hidden' ? hidden : ascend;
   if (!scene) return;
@@ -209,7 +226,7 @@ export function playCinematic(o) {
   const finish = () => { if (done) return; done = true; cancelAnimationFrame(raf); removeEventListener('keydown', key, true); cv.style.opacity = '0'; hint.remove(); setTimeout(() => { cv.remove(); active = null; for (const f of waiters.splice(0)) f(); }, 500); };
   const key = (e) => { if (e.key === 'Escape' && performance.now() - start > 1200) { e.stopPropagation(); finish(); } };
   addEventListener('keydown', key, true); cv.addEventListener('click', () => { if (performance.now() - start > 1200) finish(); });
-  const loop = (now) => { const t = (now - start) / 1000; if (c.ps.length > 400) c.ps.splice(0, 100); scene(c, t, o); if (now - start > total) return finish(); raf = requestAnimationFrame(loop); };
+  const loop = (now) => { const t = (now - start) / 1000; if (c.ps.length > 400) c.ps.splice(0, 100); c.shk = 0; scene(c, t, o); { const a = c.shk > 0.05 ? Math.ceil(c.shk) : 0; cv.style.transform = a ? `translate(${Math.round(rnd(-a, a)) * 3}px,${Math.round(rnd(-a, a)) * 3}px)` : ''; } if (now - start > total) return finish(); raf = requestAnimationFrame(loop); };
   active = { cv, finish }; raf = requestAnimationFrame(loop);
 }
 export const skipCinematic = () => active?.finish();

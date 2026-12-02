@@ -125,8 +125,8 @@ const dist2 = (m) => Math.hypot(m.x - G.pos.x, m.y - G.pos.y);
 export function updateHud() {
   const me = G.me; if (!me || !hud) return;
   const c = CLASSES[me.classId]; buildHotbar();
-  els.name.replaceChildren(I.cls(me.classId, 20), ` ${me.name} - ${c.name} Lv${me.level}`);
-  els.xp.style.width = `${me.level >= MAX_LEVEL ? 100 : (me.xp / me.xpNeed) * 100}%`;
+  els.name.replaceChildren(I.cls(me.classId, 20), ` ${me.name} - ${c.name} Lv${me.level}${me.para ? ` · Paragon ${me.para}` : ''}`);
+  els.xp.style.width = `${me.xpNeed ? Math.min(100, (me.xp / me.xpNeed) * 100) : 100}%`;
   els.gilt.textContent = `${fmt(me.gilt)} g`;
   els.hp.style.width = `${Math.max(0, (G.hp / G.maxHp) * 100)}%`; els.hpTxt.textContent = `HP ${Math.max(0, Math.round(G.hp))} / ${G.maxHp}`;
   els.mp.style.width = `${Math.max(0, (G.mp / G.maxMp) * 100)}%`; els.mpTxt.textContent = `MP ${Math.round(G.mp)} / ${G.maxMp}`;

@@ -89,7 +89,7 @@ export function openCharacter(tab) {
     const tabs = h('div', { class: 'row', style: { marginBottom: '10px' } }, [['overview', 'Overview'], ['bag', betterCount(me) ? `Bag & Gear (${betterCount(me)} ▲)` : 'Bag & Gear'], ['skills', 'Skills'], ['ascend', cls.mythic ? 'Mythic' : 'Ascension'], ['trading', pendingForMe() ? `Trading (${pendingForMe()} new)` : 'Trading'], ['guild', 'Guild'], ['journal', 'Journal']].map(([id, l]) => h('button', { class: `btn small ${charTab === id ? 'gold' : ''}`, onclick: () => { charTab = id; refreshWindow('character'); } }, l)));
     let body;
     if (charTab === 'overview') {
-      body = h('div', {}, h('div', { class: 'row sb' }, h('h2', { class: 'row' }, I.cls(me.classId, 32), `${me.name} - ${cls.name}${cls.hidden ? ' (hidden)' : ''}`), h('span', { class: 'tag g' }, `Level ${me.level}`)),
+      body = h('div', {}, h('div', { class: 'row sb' }, h('h2', { class: 'row' }, I.cls(me.classId, 32), `${me.name} - ${cls.name}${cls.hidden ? ' (hidden)' : ''}`), h('span', { class: 'tag g' }, `Level ${me.level}${me.para ? ` · Paragon ${me.para}` : ''}`)),
         h('div', { class: 'bar xp', style: { margin: '4px 0 10px' } }, h('i', { style: { width: `${me.xpNeed ? (me.xp / me.xpNeed) * 100 : 100}%` } })),
         h('div', { class: 'row' }, h('span', { class: 'tag g' }, `HP ${u.maxHp}`), h('span', { class: 'tag' }, `MP ${u.maxMp}`), h('span', { class: 'tag' }, `ATK ${Math.round(u.atk)}`), h('span', { class: 'tag' }, `DEF ${Math.round(u.def)}`), h('span', { class: 'tag' }, `Speed x${u.move.toFixed(2)}`), h('span', { class: 'tag' }, `Damage x${u.dmgMult.toFixed(2)}`)),
         h('div', { style: { margin: '10px 0' } }, paperDoll(me, DOLL).el),
@@ -506,7 +506,7 @@ export function openRaid2(m) {
       st.set ? h('p', { class: 'dim', style: { fontSize: '12px' } }, `Forge the ${st.set.name} set (${st.set.pieces} pieces, every class) at a Blacksmith from each boss\'s core and shards plus ${st.essence}. Wearing 2 or 4 pieces adds a set bonus.`) : null,
       h('p', { class: 'dim', style: { fontSize: '12px' } }, 'Every wing is a separate fight with phases: servants, falling stars, enrages and shields. Each cleared wing rewards gilt, XP and a chance at raid-forged gear with a powerful effect, tomes and starmetal; the last boss drops the best. If everyone falls, the raid resets.'),
       st.busy ? h('p', { class: 'red' }, `Occupied by ${st.by}'s raid (wing ${st.wing}).`) : null),
-    h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '12px' } }, h('button', { class: 'btn primary', disabled: st.busy, onclick: () => { send({ t: 'raid2.enter', raid: st.id }); closeWindow('raid2'); } }, 'Enter the raid'), h('button', { class: 'btn ghost', onclick: () => closeWindow('raid2') }, 'Not yet'))), { icon: 'forge' });
+    h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '12px' } }, h('button', { class: 'btn primary', disabled: st.busy, onclick: () => { send({ t: 'raid2.enter', raid: st.id }); closeWindow('raid2'); } }, 'Enter the raid'), st.heroic ? h('button', { class: 'btn gold', disabled: st.busy, title: 'Bosses have 2.6x health and hit 45% harder. Double the gilt, better odds at unique spoils, and the haul fills your Paragon bar.', onclick: () => { send({ t: 'raid2.enter', raid: st.id, heroic: true }); closeWindow('raid2'); } }, 'Enter HEROIC') : null, h('button', { class: 'btn ghost', onclick: () => closeWindow('raid2') }, 'Not yet'))), { icon: 'forge' });
 }
 export function openBounty(m) {
   openWindow('bounty', 'Bounty Board', () => {

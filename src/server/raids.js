@@ -8,7 +8,7 @@
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 import { GOLD_RATE } from '../economy.js';
 import { RAIDS } from '../raids.js';
-import { ENEMIES, ZONES, ITEMS, AFFIXES, TOMES, TIERS, tierOf, fitsOf } from '../data.js';
+import { ENEMIES, ZONES, ITEMS, AFFIXES, TOMES, TIERS, tierOf, fitsOf, MAX_LEVEL } from '../data.js';
 import { RAID_LOOT, RAID_SETS } from '../raidsets.js';
 import { eligibleTomes } from '../loadout.js';
 import { GEAR_FX } from '../custom.js';
@@ -25,7 +25,7 @@ export const raidMethods = {
   // what the gate shows
   raid2Status(S, id) {
     const R0 = RAIDS[id]; if (!R0) return null; const run = this.raids[id], pt = this.parties.get(S.partyId), solo = this.sessions.size === 1;
-    return { id, name: R0.name, blurb: R0.blurb, color: R0.color, minLevel: R0.minLevel, size: R0.size, solo, need: solo ? 1 : 2, partySize: pt ? pt.members.length : 1, busy: !!run && !run.over, by: run?.byName ?? null, wing: run ? run.wing + 1 : 0, title: R0.title,
+    return { id, name: R0.name, blurb: R0.blurb, color: R0.color, minLevel: R0.minLevel, heroic: S.P.level >= MAX_LEVEL, size: R0.size, solo, need: solo ? 1 : 2, partySize: pt ? pt.members.length : 1, busy: !!run && !run.over, by: run?.byName ?? null, wing: run ? run.wing + 1 : 0, title: R0.title,
       set: RAID_SETS[R0.id] ? { name: RAID_SETS[R0.id].name, pieces: RAID_SETS[R0.id].items.length } : null, essence: RAID_LOOT[R0.id] ? ITEMS[RAID_LOOT[R0.id].essence].n : null,
       wings: R0.wings.map((w) => ({ name: w.name, bosses: w.bosses.map((b) => ENEMIES[b.key].name), cores: w.bosses.map((b) => ITEMS[RAID_LOOT[b.key]?.core]?.n).filter(Boolean), link: w.link ?? null, lvl: w.lvl })) };
   },
@@ -34,15 +34,16 @@ export const raidMethods = {
 
   on_raid2_enter(S, m) {
     const R0 = RAIDS[m?.raid]; if (!R0 || S.dead) return;
+    const heroic = !!m.heroic; if (heroic && S.P.level < MAX_LEVEL) return this.toast(S, 'Heroic raids are for level 100 heroes.', 'bad');
     const npc = getMap(S.map).points.find((p) => p.role === 'raid2' && p.raid === R0.id);
     if (!npc || dist(S.x, S.y, npc.x, npc.y) > 5) return this.toast(S, `Find the ${R0.entry.npc}.`, 'bad');
     if (S.P.level < R0.minLevel) return this.toast(S, `${R0.name} is for level ${R0.minLevel}+.`, 'bad');
     const cur = this.raids[R0.id]; if (cur && !cur.over) return this.toast(S, `${R0.name} is occupied by ${cur.byName}'s raid. Wait for them to finish.`, 'bad');
     const pt = this.parties.get(S.partyId), solo = this.sessions.size === 1;
-    const crew = pt ? pt.members.map((id) => this.sessions.get(id)).filter((o) => o && o.map === S.map && !o.dead && dist(o.x, o.y, S.x, S.y) < 12 && o.P.level >= R0.minLevel) : [S];
+    const crew = pt ? pt.members.map((id) => this.sessions.get(id)).filter((o) => o && o.map === S.map && !o.dead && dist(o.x, o.y, S.x, S.y) < 12 && o.P.level >= R0.minLevel && (!heroic || o.P.level >= MAX_LEVEL)) : [S];
     if (!solo && crew.length < 2) return this.toast(S, 'A raid needs at least 2 players in a party, standing close together.', 'bad');
     if (crew.length > R0.size) return this.toast(S, `${R0.name} takes at most ${R0.size} raiders.`, 'bad');
-    const run = { raid: R0, byName: S.P.name, members: new Set(crew.map((o) => o.id)), start: this.now(), wing: -1, k: Math.min(3.5, 1 + 0.5 * (crew.length - 1)), over: false, exit: [getMap(R0.entry.map).raidExit?.x ?? npc.x, getMap(R0.entry.map).raidExit?.y ?? npc.y + 1.5], cleared: 0 };
+    const run = { raid: R0, byName: S.P.name, members: new Set(crew.map((o) => o.id)), start: this.now(), wing: -1, heroic, k: Math.min(3.5, 1 + 0.5 * (crew.length - 1)) * (heroic ? 2.6 : 1), over: false, exit: [getMap(R0.entry.map).raidExit?.x ?? npc.x, getMap(R0.entry.map).raidExit?.y ?? npc.y + 1.5], cleared: 0 };
     this.raids[R0.id] = run; this.startWing(run, 0, crew);
   },
 
@@ -53,6 +54,7 @@ export const raidMethods = {
     const n = W.bosses.length, bs = getMap(arena).bossSpawn;
     W.bosses.forEach((b, i) => {
       const x = bs.x + (i - (n - 1) / 2) * 9, y = bs.y, mob = this.newMob(arena, ZONES[arena], x, y, true, false, { forceKey: b.key, forceLevel: W.lvl, temp: true, raidBoss: true });
+      if (run.heroic) mob.atk = Math.round(mob.atk * 1.45);   // Heroic: tougher and harder-hitting
       mob.maxHp = mob.hp = Math.round(mob.maxHp * run.k * (b.hpMult ?? 1)); mob.fresh = true; mob.big = ENEMIES[b.key]?.big ?? 1; mob.radius = (mob.radius ?? 0.5) * (1 + (mob.big - 1) * 0.35); this.mobs.push(mob); run.bossIds.push(mob.id);
     });
     const sp = getMap(arena).spawn;
@@ -141,17 +143,18 @@ export const raidMethods = {
   // rewards: gilt, XP, usually a piece of raid-forged gear with a powerful effect, sometimes a tome or starmetal
   raidLoot2(S, run, idx, final) {
     const R0 = run.raid, P = S.P, got = [], L = R0.lootLevel, mult = final ? 2.4 : 1 + idx * 0.25;
-    const gilt = Math.round(L * 40 * mult * GOLD_RATE * 1.5); P.gilt += gilt; got.push(`${gilt}g`);
-    const xp = Math.round(xpForLevel(Math.max(1, Math.min(P.level, L))) * xpSlow(Math.min(P.level, L)) * 0.12 * mult); if (xp > 0) { const ups = R.gainXp(P, xp); if (ups.length) this.toast(S, `* Level ${ups.at(-1)}!`, 'good'); }
+    const gilt = Math.round(L * 40 * mult * GOLD_RATE * 1.5 * (run.heroic ? 2.5 : 1)); P.gilt += gilt; got.push(`${gilt}g`);
+    const xp = Math.round(xpForLevel(Math.max(1, Math.min(P.level, L))) * xpSlow(Math.min(P.level, L)) * 0.12 * mult); if (run.heroic) R.gainXp(P, Math.round(xpForLevel(99) * 0.04 * mult));   // Heroic: the haul fills your Paragon bar
+    if (xp > 0) { const ups = R.gainXp(P, xp); if (ups.length) this.toast(S, `* Level ${ups.at(-1)}!`, 'good'); }
     if (final || this.rng.chance(0.5)) {
-      const tiers = final ? R0.tier.slice(-2) : R0.tier;
+      const tiers = final || run.heroic ? R0.tier.slice(-2) : R0.tier;
       const pool = Object.keys(ITEMS).filter((id) => ITEMS[id].k === 'gear' && tiers.includes(tierOf(id))), mine = pool.filter((id) => fitsOf(id).includes(P.classId)), gearId = this.rng.pick(mine.length && this.rng.chance(0.7) ? mine : pool);
       if (gearId) {
         const slot = ITEMS[gearId].slot, fxTier = final ? 4 : 3, ok = Object.entries(GEAR_FX).filter(([, f]) => f.tier === fxTier && f.slots.includes(slot)).map(([id]) => id);
         const g = R.addGear(P, { id: gearId, q: this.rng.range(final ? 0.88 : 0.8, 0.99), affix: this.rng.pick(AFFIXES).id, fx: ok.length ? [{ id: this.rng.pick(ok), k: final ? 1.25 : 1.12 }] : [], cname: `${R0.short.replace(/^the /i, '')}-forged ${ITEMS[gearId].n}` }); got.push(R.gearName(g));
       }
     }
-    for (const b of R0.wings[idx].bosses) for (const d of UNIQUE_DROPS[b.key] ?? []) if (d.rarity === 'raid' && this.rng.chance(final ? 0.4 : 0.2) && !P.gear.some((g) => g.id === d.id)) { R.addGear(P, { id: d.id, q: ITEMS[d.id].q0 ?? 0.97 }); got.push(`UNIQUE: ${ITEMS[d.id].n}`); this.toast(S, `* RAID UNIQUE: ${ITEMS[d.id].n}!`, 'secret'); }
+    for (const b of R0.wings[idx].bosses) for (const d of UNIQUE_DROPS[b.key] ?? []) if (d.rarity === 'raid' && this.rng.chance((final ? 0.4 : 0.2) * (run.heroic ? 1.5 : 1)) && !P.gear.some((g) => g.id === d.id)) { R.addGear(P, { id: d.id, q: ITEMS[d.id].q0 ?? 0.97 }); got.push(`UNIQUE: ${ITEMS[d.id].n}`); this.toast(S, `* RAID UNIQUE: ${ITEMS[d.id].n}!`, 'secret'); }
     // the spoils the raid's armoury is forged from (src/raidsets.js): every boss leaves a core and shards, every wing leaves essence and raid-metal
     const nTier = TIERS.find((t) => t.id === R0.tier.at(-1)), spoils = [];
     for (const b of R0.wings[idx].bosses) {

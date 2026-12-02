@@ -75,15 +75,21 @@ export function equip(P, uid) {
 export function unequip(P, slot) { if (slot in P.equip) P.equip[slot] = null; }
 
 // ── Progression ─────────────────────────────────────────────────────────────
+// Past level 100 every kill, quest and raid keeps filling a PARAGON bar: each full bar is a Paragon level (+1% max HP and damage, up to PARAGON_MAX).
+export const PARAGON_MAX = 100;
+export const paraNeed = (P) => 160000 + (P.para ?? 0) * 6000;
 export function gainXp(P, xp) {
-  const ups = [];
-  if (P.level >= MAX_LEVEL) return ups;
-  P.xp += Math.max(0, Math.round(xp));
+  const ups = [], add = Math.max(0, Math.round(xp));
+  if (P.level >= MAX_LEVEL) {
+    if ((P.para ?? 0) < PARAGON_MAX) { P.pxp = (P.pxp ?? 0) + add; while ((P.para ?? 0) < PARAGON_MAX && P.pxp >= paraNeed(P)) { P.pxp -= paraNeed(P); P.para = (P.para ?? 0) + 1; } if ((P.para ?? 0) >= PARAGON_MAX) P.pxp = 0; }
+    return ups;
+  }
+  P.xp += add;
   while (P.level < MAX_LEVEL && P.xp >= xpForLevel(P.level)) { P.xp -= xpForLevel(P.level); P.level++; ups.push(P.level); }
   if (P.level >= MAX_LEVEL) P.xp = 0;
   return ups;
 }
-export const xpNeed = (P) => (P.level >= MAX_LEVEL ? 0 : xpForLevel(P.level));
+export const xpNeed = (P) => (P.level >= MAX_LEVEL ? ((P.para ?? 0) < PARAGON_MAX ? paraNeed(P) : 0) : xpForLevel(P.level));
 
 // ── Crafting ────────────────────────────────────────────────────────────────
 export function recipesFor(P) {

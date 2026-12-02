@@ -20,7 +20,7 @@ import { requestMethods } from './requests.js';
 import { PROTOCOL } from '../version.js';
 import { ensureSkillState, eligibleTomes } from '../loadout.js';
 import { questPointVisible } from '../quests.js';
-import { ITEMS, CLASSES, ZONES, NODE_TYPES, RECIPES, RUMORS, BASE_CLASSES, ENEMIES, TOMES } from '../data.js';
+import { ITEMS, CLASSES, ZONES, NODE_TYPES, RECIPES, RUMORS, BASE_CLASSES, ENEMIES, TOMES, MAX_LEVEL } from '../data.js';
 import { getMap, MAP_IDS, blockedAt, portalAt, portalDest, inSafeZone, stepMove, dist, PLAYER_SPEED, realmOf, TOWN_HOME } from '../world.js';
 import { createMarket, tickMarket, listItem, cancelListing, takeFromListing, valueOf, listingValue, trend, gearFactor, GOLD_RATE, WARE_MARKUP, VENDOR_DAILY_CAP } from '../economy.js';
 import * as R from '../rules.js';
@@ -92,7 +92,7 @@ export class GameServer {
     const mp = getMap(P.map in POINTS ? P.map : 'town');
     if (!(P.map in POINTS)) { P.map = 'town'; P.x = TOWN_HOME.x; P.y = TOWN_HOME.y; } else if (blockedAt(mp, P.x, P.y)) { P.x = mp.spawn.x; P.y = mp.spawn.y; }   // saved spot is now inside a tree (the map was redrawn): start at the map's arrival point
     else if (RAID_ARENA_IDS.includes(P.map)) { const R0 = Object.values(RAIDS).find((r) => r.wings.some((w) => w.id === P.map)), ex = getMap(R0.entry.map).raidExit ?? getMap(R0.entry.map).spawn; P.map = R0.entry.map; P.x = ex.x; P.y = ex.y; }
-    const S = { conn, P, id: P.id, map: P.map, x: P.x, y: P.y, dir: 'd', moving: false, lastMoveAt: this.now(), immuneUntil: this.now() + 4000, gather: null, ticket: null, haggle: null, market: null, dirtyMe: true, visSig: '', lastChat: 0, msgCount: 0, msgWindow: 0, partyId: null, tradeId: null, listening: new Set() };
+    const S = { conn, P, id: P.id, map: P.map, x: P.x, y: P.y, dir: 'd', moving: false, lastMoveAt: this.now(), immuneUntil: this.now() + 4000, gather: null, ticket: null, haggle: null, market: null, dirtyMe: true, paraSeen: P.para ?? 0, visSig: '', lastChat: 0, msgCount: 0, msgWindow: 0, partyId: null, tradeId: null, listening: new Set() };
     { let mapId = S.map; Object.defineProperty(S, 'map', { get: () => mapId, set: (v) => { mapId = v; this.wakeMap(v); }, enumerable: true, configurable: true }); this.wakeMap(mapId); }   // whatever puts a player into a region (a portal, a waystone, a test) wakes its creatures
     this.initPlayerCombat(S);
     conn.session = S;
@@ -131,11 +131,17 @@ export class GameServer {
 
   toast(S, msg, kind = '') { S.conn.send({ t: 'toast', msg, kind }); }
   touch(S) { S.dirtyMe = true; }
+  // a new Paragon level (past level 100): announce it once
+  paragonCheck(S) {
+    const n = S.P.para ?? 0; S.paraSeen ??= n; if (n === S.paraSeen) return;
+    const up = n > S.paraSeen; S.paraSeen = n;
+    if (up) { this.toast(S, `* PARAGON ${n}! +${n}% max HP and damage.`, 'good'); }
+  }
   systemChat(text) { for (const S of this.sessions.values()) S.conn.send({ t: 'chat', ch: 'system', from: '', text, ts: this.now() }); }
 
   meView(S) {
     const P = S.P;
-    return { ...P, xpNeed: R.xpNeed(P), unit: R.unitPreview(P), partyId: S.partyId, dayMs: this.dayMs, craftFamily: R.craftFamily(P) };
+    return { ...P, xp: P.level >= MAX_LEVEL ? (P.pxp ?? 0) : P.xp, xpNeed: R.xpNeed(P), unit: R.unitPreview(P), partyId: S.partyId, dayMs: this.dayMs, craftFamily: R.craftFamily(P) };
   }
 
   // Hidden/secret points the player can currently see on their map.
@@ -781,7 +787,7 @@ export class GameServer {
     for (const [k, v] of this.invites) if (nw - v.at > 60000) this.invites.delete(k);
     this.flushEvents();   // swings, hits and bursts go out the moment they happen, not with the next snapshot
     if (nw - this.lastSnap >= SNAP_MS) { this.lastSnap = nw; this.broadcastSnaps(); }
-    if (nw - this.lastMe >= ME_MS) { this.lastMe = nw; for (const S of this.sessions.values()) if (S.dirtyMe) { S.dirtyMe = false; this.recalc(S); S.conn.send({ t: 'me', me: this.meView(S) }); } }
+    if (nw - this.lastMe >= ME_MS) { this.lastMe = nw; for (const S of this.sessions.values()) if (S.dirtyMe) { S.dirtyMe = false; this.paragonCheck(S); this.recalc(S); S.conn.send({ t: 'me', me: this.meView(S) }); } }
   }
 
   // the dynamic part of a creature's snapshot entry (see broadcastSnaps)

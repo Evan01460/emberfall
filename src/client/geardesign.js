@@ -286,7 +286,8 @@ export function wornLegs(p, D, x, y0, len) { const k = legColors(D); p.r(x, y0, 
 export function wornBoot(p, D, x, y, dirSide, front) { const k = bootColors(D); p.r(x, y, 3, 2, k.c); p.r(x, y, 3, 1, k.hi); if (k.kind === 'slippers') p.p(x + (dirSide ? 3 : (front ? 0 : 3)), y + 1, k.c); else if (k.kind === 'boots') p.r(x, y - 1, 3, 1, k.trim); else if (k.kind === 'warboots') { p.p(x, y, k.trim); p.p(x + 2, y, k.trim); p.r(x, y - 1, 3, 1, k.hi); } else { p.r(x, y - 1, 3, 1, k.trim); p.p(x + 1, y - 1, k.acc); p.p(x + (dirSide ? 3 : 2), y + 1, k.hi); } if (k.crest === 'wings') { p.p(x - 1, y - 1, '#ffffff'); p.p(x + 3, y - 1, '#ffffff'); } else if (k.crest === 'flame') { p.p(x + 1, y - 2, '#ff8a2e'); p.p(x + 1, y - 3, '#ffd060'); } else if (k.crest === 'gem' || k.crest === 'corona') p.p(x + 1, y - 1, k.acc); }
 
 // the weapon in hand, drawn upright from the hand at (wx, wy) with its tip pointing up
-export function wornWeapon(p, D, wx, wy) {
+// `view` is the way the wearer faces: 's' in profile (the weapon seen from the side), 'f' facing you, 'b' facing away. Most weapons look the same from every side; the bow and the pistol do not.
+export function wornWeapon(p, D, wx, wy, view = 's') {
   const R = ramp(D.T.base), G = TRIM(D), Lh = ramp(D.T.leather), A = D.arch, a = D.acc, AR = ramp(a), st = D.rank % 5;
   wx -= 1;                                                                                         // the weapon is two pixels wide: lit left, shaded right
   const blade = (len, w = 2) => { for (let i = 0; i < len; i++) { const y = wy - 3 - i, tw = i > len - 3 ? 1 : w; p.r(wx, y, 1, 1, i % 3 === 1 ? R[4] : R[3]); if (tw > 1) p.r(wx + 1, y, 1, 1, R[1]); } p.p(wx, wy - 3 - len, '#ffffff'); p.p(wx + 1, wy - 4 - len, a); };
@@ -299,8 +300,16 @@ export function wornWeapon(p, D, wx, wy) {
     case 'hammer': p.r(wx, wy - 7, 1, 10, Lh[2]); p.r(wx - 2, wy - 12, 6, 5, R[3]); p.r(wx - 2, wy - 12, 6, 1, R[4]); p.r(wx + 3, wy - 11, 1, 4, R[1]); p.p(wx, wy - 10, a); p.p(wx + 1, wy - 10, a); break;
     case 'staff': p.r(wx, wy - 12, 1, 16, Lh[2]); p.r(wx - 1, wy - 16, 4, 4, AR[2]); p.r(wx, wy - 17, 2, 1, AR[3]); p.p(wx - 1, wy - 16, '#ffffff'); p.p(wx, wy - 15, AR[4]); p.p(wx - 2, wy - 13, G[3]); p.p(wx + 3, wy - 13, G[3]); p.p(wx + 3, wy - 18, a); p.p(wx - 2, wy - 18, a); break;
     case 'wand': p.r(wx, wy - 5, 1, 8, Lh[2]); p.r(wx - 1, wy - 8, 3, 3, AR[3]); p.p(wx, wy - 9, '#ffffff'); p.p(wx - 1, wy - 8, '#ffffff'); p.p(wx + 2, wy - 10, a); break;
-    case 'bow': for (let i = 0; i < 14; i++) { const y = wy - 12 + i, x = wx + 2 - Math.round(Math.sin(i / 13 * 3.14) * 3); p.p(x, y, i < 2 || i > 11 ? G[3] : ramp(tintHex('#8a5a32', D.T.base, 0.4))[i % 3 ? 2 : 3]); p.p(x - 1, y, ramp(tintHex('#8a5a32', D.T.base, 0.4))[1]); } for (let i = 0; i < 13; i++) p.p(wx + 2, wy - 11 + i, '#ece4d0'); p.p(wx, wy - 5, a); break;
-    case 'pistol': p.r(wx - 1, wy - 3, 5, 3, R[2]); p.r(wx - 1, wy - 3, 5, 1, R[4]); p.r(wx - 1, wy - 1, 2, 4, Lh[2]); p.p(wx + 3, wy - 3, a); p.p(wx + 4, wy - 3, '#1c1410'); p.p(wx + 1, wy - 2, a); break;
+    case 'bow': {   // held with the string toward the archer and the curve of the limbs pointing the way they face (outward when seen from the front or the back); the grip is the middle of the limb, in the hand
+      const amp = view === 's' ? 3 : 1, dir = view === 'b' ? -1 : 1, base = wx - dir * amp, wood = ramp(tintHex('#8a5a32', D.T.base, 0.4));
+      for (let i = 0; i < 14; i++) { const y = wy - 12 + i, x = base + dir * Math.round(Math.sin((i / 13) * Math.PI) * amp); p.p(x, y, i < 2 || i > 11 ? G[3] : wood[i % 3 ? 2 : 3]); p.p(x - dir, y, wood[1]); }
+      for (let i = 0; i < 13; i++) p.p(base, wy - 11 + i, '#ece4d0'); p.p(wx, wy - 5, a); break; }
+    case 'pistol':
+      if (view === 's') { p.r(wx - 1, wy - 3, 5, 3, R[2]); p.r(wx - 1, wy - 3, 5, 1, R[4]); p.r(wx - 1, wy - 1, 2, 4, Lh[2]); p.p(wx + 3, wy - 3, a); p.p(wx + 4, wy - 3, '#1c1410'); p.p(wx + 1, wy - 2, a); }
+      else {   // pointing at you ('f': you see the muzzle) or away from you ('b': you see the back of the gun, its hammer and rear sight)
+        p.r(wx - 1, wy - 4, 3, 3, R[2]); p.r(wx - 1, wy - 4, 3, 1, R[4]); p.r(wx - 1, wy - 2, 3, 1, R[1]); p.r(wx, wy - 1, 2, 4, Lh[2]); p.p(wx, wy, Lh[3]);
+        if (view === 'f') { p.p(wx, wy - 3, '#1c1410'); p.p(wx, wy - 5, a); p.p(wx - 1, wy - 3, R[0]); p.p(wx + 1, wy - 3, R[0]); } else { p.p(wx, wy - 3, R[0]); p.p(wx, wy - 5, G[3]); p.p(wx + 1, wy - 4, a); }
+      } break;
     default: break;
   }
 }

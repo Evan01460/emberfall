@@ -379,15 +379,15 @@ function person(cls, dir, frame, seed, color, opts = {}) {
 
 // The weapon in hand is its own small outlined sprite laid over the finished body (a 1–2 px weapon drawn inside the 16×26 art melts into the arm), so the sprite
 // gets some empty room on both sides and above — it stays centred on the feet, so nothing else moves.
-const HELD_PAD = 6, HELD_TOP = 9;
-const heldArt = (D) => memo(`W:${D.id}`, () => sprite(14, 26, (p) => wornWeapon(p, D, 6, 22)));
+const HELD_PAD = 8, HELD_TOP = 9;
+const heldArt = (D, view) => memo(`W:${D.id}:${view}`, () => sprite(14, 26, (p) => wornWeapon(p, D, 6, 22, view)));
 function withHeld(body, D, dir, frame) {
   const c = document.createElement('canvas'); c.width = body.width + HELD_PAD * 2; c.height = body.height + HELD_TOP;
   const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
-  const w = heldArt(D), oy = 2 + (frame === 1 || frame === 3 ? -1 : 0), hy = HELD_TOP + Math.round((oy + 15) * PERSON_H / 26) + 1;     // the hand's row
-  // and its column: the weapon is held IN the hand. Facing you the hand is the arm on your right, in profile it is the near arm, and from behind it is the same hand, now on your
-  // left (it must not jump to the other hand when the character turns). The weapon art is 14 wide with its shaft in column 6, drawn from hx - 7.
-  const hx = HELD_PAD + (dir === 'u' ? 3 : dir === 'r' ? 10 : 11);
+  const w = heldArt(D, dir === 'u' ? 'b' : dir === 'd' ? 'f' : 's'), oy = 2 + (frame === 1 || frame === 3 ? -1 : 0), hy = HELD_TOP + Math.round((oy + 15) * PERSON_H / 26) + 1;     // the hand's row
+  // and its column: a little way out from the body, on the hand's side. Facing you the weapon hand is on your right, in profile it is in front, and from behind it is the same hand,
+  // now on your left (it must not jump to the other hand when the character turns). The weapon art is 14 wide with its shaft in column 6, drawn from hx - 7.
+  const hx = HELD_PAD + (dir === 'u' ? 0 : dir === 'r' ? 12 : 14);
   g.drawImage(body, HELD_PAD, HELD_TOP);
   g.drawImage(w, hx - 7, hy - 23);
   return c;

@@ -89,13 +89,22 @@ if (!existsSync(PAGE)) {
   try { const cwd = process.cwd(); process.chdir(ROOT); await import('../build.mjs'); process.chdir(cwd); console.log('Built dist/emberfall.html'); }
   catch (e) { console.error('Could not build the game page. Run `npm install && npm run build` first.', e.message); process.exit(1); }
 }
-let pageInfo = null;
+// The game page this server hands out, with THIS server's address written into it (a copy that lives on a player's computer, such as the desktop app's, has no web address of its own to
+// find the world by). The address comes from PUBLIC_URL, or from Render's own RENDER_EXTERNAL_URL, else from the request. The fingerprint at /version.json is of exactly these bytes.
+let pageCache = null;
+function servedPage(req) {
+  const st = statSync(PAGE), base = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || (req?.headers?.host ? `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}` : '');
+  const ws = base ? `${/^https:/.test(base) ? 'wss' : 'ws'}://${base.replace(/^https?:\/\//, '').replace(/\/+$/, '')}/ws` : '';
+  if (pageCache && pageCache.mtime === st.mtimeMs && pageCache.ws === ws) return pageCache;
+  let buf = readFileSync(PAGE); if (ws) buf = Buffer.from(buf.toString('utf8').replace('<head>', () => `<head><script>window.__EMBERFALL_WS__=${JSON.stringify(ws)}</script>`), 'utf8');
+  return (pageCache = { mtime: st.mtimeMs, ws, buf, build: createHash('sha256').update(buf).digest('hex') });
+}
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, players: game.sessions.size, online: game.sessions.size, dropped: droppedSnaps, characters: game.players.size, accounts: Object.keys(accounts).length, backup: backupState, day: game.markets.main.day })); }
   // what the desktop app asks before it starts: the protocol and the fingerprint of the game file this server hands out. A different fingerprint means a new version: the app downloads it by itself.
-  if (url.pathname === '/version.json') { try { const st = statSync(PAGE); if (!pageInfo || pageInfo.mtime !== st.mtimeMs) pageInfo = { mtime: st.mtimeMs, bytes: st.size, build: createHash('sha256').update(readFileSync(PAGE)).digest('hex') }; res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ game: 'emberfall', protocol: PROTOCOL, build: pageInfo.build, bytes: pageInfo.bytes })); } catch { res.writeHead(503); return res.end('game file missing'); } }
-  if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/emberfall.html') { res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-cache' }); return createReadStream(PAGE).pipe(res); }
+  if (url.pathname === '/version.json') { try { const pg = servedPage(); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ game: 'emberfall', protocol: PROTOCOL, build: pg.build, bytes: pg.buf.length })); } catch { res.writeHead(503); return res.end('game file missing'); } }
+  if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/emberfall.html') { try { const pg = servedPage(req); res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-cache' }); return res.end(pg.buf); } catch { res.writeHead(503); return res.end('game file missing'); } }
   res.writeHead(404); res.end('not found');
 });
 

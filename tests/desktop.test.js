@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -64,4 +64,15 @@ test('while the game runs, a new build is fetched once and reported', async () =
 test('the server announces its build (host/server.mjs /version.json) and the desktop app has what it needs to ship', () => {
   const host = readFileSync(new URL('../host/server.mjs', import.meta.url), 'utf8'); assert.match(host, /\/version\.json/); assert.match(host, /createHash\('sha256'\)/);
   const pkg = JSON.parse(readFileSync(new URL('../desktop/package.json', import.meta.url), 'utf8')); assert.equal(pkg.main, 'main.mjs'); for (const f of ['main.mjs', 'updater.mjs', 'splash.html', 'assets/icon.ico', 'assets/icon.png', 'assets/pixel.woff2', 'build.mjs']) assert.ok(existsSync(new URL(`../desktop/${f}`, import.meta.url)), f);
+});
+
+import { spawn } from 'node:child_process';
+test('the server writes its own address into the page it hands out, and the fingerprint is of those exact bytes', async (t) => {
+  if (!existsSync(new URL('../dist/emberfall.html', import.meta.url))) return t.skip('dist/emberfall.html is not built');
+  const data = mkdtempSync(join(tmpdir(), 'ef-pg-')), h = spawn('node', ['host/server.mjs'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PORT: '8945', DATA_DIR: data, PUBLIC_URL: 'https://example.onrender.com' }, stdio: 'ignore' });
+  try {
+    let info; for (let i = 0; i < 80 && !info; i++) { try { info = await (await fetch('http://127.0.0.1:8945/version.json')).json(); } catch { await new Promise((r) => setTimeout(r, 250)); } }
+    const buf = Buffer.from(await (await fetch('http://127.0.0.1:8945/emberfall.html')).arrayBuffer());
+    assert.ok(buf.toString('utf8').includes('window.__EMBERFALL_WS__="wss://example.onrender.com/ws"')); assert.equal(info.build, sha(buf)); assert.equal(info.bytes, buf.length);
+  } finally { h.kill('SIGKILL'); rmSync(data, { recursive: true, force: true }); }
 });

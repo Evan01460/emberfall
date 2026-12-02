@@ -3,7 +3,8 @@
 import { ITEMS, RECIPES, NODE_TYPES, ENEMIES, ZONES, TIERS, ARCH, MAX_LEVEL } from '../src/data.js';
 import { WARES } from '../src/wares.js';
 import { GOLD_RATE, WARE_MARKUP } from '../src/economy.js';
-import { killsPerLevel } from '../src/units.js';
+import { killsPerLevel, xpForLevel } from '../src/units.js';
+import { paraNeed, PARAGON_MAX } from '../src/rules.js';
 import { getMap } from '../src/world.js';
 
 // assumptions for an efficient player (per hour of play)
@@ -40,6 +41,7 @@ if (process.argv[1] && process.argv[1].endsWith('balance.mjs')) {
     console.log('ORE (ideal gathering, per hour):'); for (const r of ore) console.log(`  ${r.tier.padEnd(11)} lvl ${String(r.lvl).padStart(2)}  qty ${r.avgQty}  gather ${r.gatherSec.toFixed(1)}s  respawn ${r.respawnSec}s  ~${r.orePerHourIdeal}/h  one piece (${r.oreForOnePiece} ore) = ${r.minutesPerPiece} min`);
     console.log('ORE a region can give ONE player per hour (all its veins, respawn-limited):'); for (const [k, v] of Object.entries(regionOreCap())) console.log(`  ${k.padEnd(11)} ${String(v.nodes).padStart(5)} nodes/region  ->  ${v.orePerHour} ore/h  (= ${(v.orePerHour / 16).toFixed(1)} gear pieces' ore per hour)`);
     console.log('GOLD per hour of killing:'); for (const g of gold) console.log(`  level ${String(g.level).padStart(3)}  ${g.goldPerHour} g/h   (${g.killsToNext} kills to next level)`);
+    const kx = xpForLevel(100) / killsPerLevel(100);   /* what one same-level kill is worth once xpSlow has done its work */ console.log('PARAGON (after level 100): same-level kills needed for a Paragon level'); for (const n of [0, 24, 49, 99]) console.log(`  Paragon ${String(n + 1).padStart(3)}  ${Math.round(paraNeed({ para: n }) / kx)} kills  (~${(paraNeed({ para: n }) / kx / (KILLS_PER_HOUR)).toFixed(1)} h of killing)`); console.log(`  all ${PARAGON_MAX} levels: +${PARAGON_MAX}% HP and damage`);
     const byLvl = {}; for (const r of shop) (byLvl[Math.min(100, Math.round(r.level / 10) * 10)] ??= []).push(r); console.log('SHOP gear (cheapest piece per town band): hours of gold at that level');
     for (const [l, rs] of Object.entries(byLvl).sort((a, b) => a[0] - b[0])) { const r = rs.filter((x) => x.hoursOfGold != null).sort((a, b) => a.hoursOfGold - b.hoursOfGold)[0]; if (r) console.log(`  ~lvl ${l}: ${r.item} ${r.price}g = ${r.hoursOfGold} h of gold, power ${Math.round(r.power)}`); }
   }

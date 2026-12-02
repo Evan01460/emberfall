@@ -78,9 +78,12 @@ if (!existsSync(PAGE)) {
   try { const cwd = process.cwd(); process.chdir(ROOT); await import('../build.mjs'); process.chdir(cwd); console.log('Built dist/emberfall.html'); }
   catch (e) { console.error('Could not build the game page. Run `npm install && npm run build` first.', e.message); process.exit(1); }
 }
+let pageInfo = null;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, players: game.sessions.size, online: game.sessions.size, dropped: droppedSnaps, characters: game.players.size, day: game.markets.main.day })); }
+  // what the desktop app asks before it starts: the protocol and the fingerprint of the game file this server hands out. A different fingerprint means a new version: the app downloads it by itself.
+  if (url.pathname === '/version.json') { try { const st = statSync(PAGE); if (!pageInfo || pageInfo.mtime !== st.mtimeMs) pageInfo = { mtime: st.mtimeMs, bytes: st.size, build: createHash('sha256').update(readFileSync(PAGE)).digest('hex') }; res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ game: 'emberfall', protocol: PROTOCOL, build: pageInfo.build, bytes: pageInfo.bytes })); } catch { res.writeHead(503); return res.end('game file missing'); } }
   if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/emberfall.html') { res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-cache' }); return createReadStream(PAGE).pipe(res); }
   res.writeHead(404); res.end('not found');
 });

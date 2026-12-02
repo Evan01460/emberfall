@@ -177,6 +177,10 @@ Eight more raids, one for every band of levels, each with its own bosses, its ow
 * **People and animals differ by region.** Villagers wear what their climate and culture call for (fur-hooded coats in the cold, wraps and long robes in the desert, straw hats in the marsh, striped shirts and bandanas in harbours, soot-dark aprons by the forges, goggles in the clockwork towns, toadstool caps in the spore forests, bone and horn in the wyrm lands...) and every region has its own wildlife by day and by night (snow hares, arctic foxes and owls in the snow; camels and lizards in the desert; crabs and gulls on the coast; clockwork birds and mice in the brass towns; moths in the star lands...).
 * Unique and shop gear goes through the same drawing code as everything else, so its look (and helmet crest) is exactly like crafted gear of the same metal. All 1,688 pieces were built at three facings in a test page without a single error.
 
+### Desktop app with automatic updates
+
+`desktop/` builds `Emberfall.exe` (Windows) and a Linux build: an installable window with an icon, splash screen and F11 full screen that keeps the game up to date by itself from the server (`/version.json` fingerprint, verified download). See DESKTOP.md.
+
 ## The five new realms
 
 Past the ring of the Far Reaches lie five realms with **45 more regions** (levels 51–100), each hung off a region of the ring (Hollowed Bastion, Shattered Cathedral, Gloam Bog, Celestial Reaches and Unwritten Fringe respectively) and reached by its own portals: **The Sporewilds** (from the east hub road; Lv 51–71), **The Clockwork Dominion** (Lv 63–84), **The Sunken Archipelago** (Lv 75–92), **The Dragonbone Wastes** (Lv 79–100) and **The Starfall Reaches** (Lv 96–100). Each has its own landscape palette and trees (palms, brass steam pylons, giant fungi, rib-bone arches, crystal spires), villages, camps, ruins, a lair boss, a waystone and dungeons.

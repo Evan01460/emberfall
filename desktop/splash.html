@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Emberfall</title>
+<style>
+@font-face { font-family: Pixel; src: url(assets/pixel.woff2); }
+html, body { margin: 0; height: 100%; background: #120d1c; color: #efe6d8; font-family: Pixel, monospace; overflow: hidden; user-select: none; -webkit-app-region: drag; image-rendering: pixelated; }
+.box { position: absolute; inset: 6px; box-shadow: inset 0 0 0 2px #4a3a6a, inset 0 0 0 4px #1f1830; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: radial-gradient(ellipse at 50% 38%, #3a2260 0%, #1a1230 55%, #0c0814 100%); }
+img { width: 96px; height: 96px; image-rendering: pixelated; animation: bob 1.6s steps(4) infinite; }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+h1 { margin: 0; font-size: 30px; letter-spacing: 4px; color: #e0b24a; text-shadow: 2px 2px 0 #4a2a08; }
+#msg { font-size: 13px; color: #b9aed0; min-height: 16px; }
+.bar { width: 220px; height: 8px; background: #0c0814; box-shadow: inset 0 0 0 2px #3a2d52; position: relative; overflow: hidden; }
+.bar i { position: absolute; top: 0; bottom: 0; width: 60px; background: #e0b24a; animation: run 1.2s steps(12) infinite; }
+@keyframes run { from { left: -60px; } to { left: 220px; } }
+</style></head><body><div class="box"><img src="assets/icon.png" alt=""><h1>EMBERFALL</h1><div class="bar"><i></i></div><div id="msg">Starting…</div></div>
+<script>window.setMsg = (t) => { document.getElementById('msg').textContent = t; };</script></body></html>

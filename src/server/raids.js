@@ -151,7 +151,7 @@ export const raidMethods = {
         const g = R.addGear(P, { id: gearId, q: this.rng.range(final ? 0.88 : 0.8, 0.99), affix: this.rng.pick(AFFIXES).id, fx: ok.length ? [{ id: this.rng.pick(ok), k: final ? 1.25 : 1.12 }] : [], cname: `${R0.short.replace(/^the /i, '')}-forged ${ITEMS[gearId].n}` }); got.push(R.gearName(g));
       }
     }
-    for (const b of R0.wings[idx].bosses) for (const d of UNIQUE_DROPS[b.key] ?? []) if (d.rarity === 'raid' && this.rng.chance(final ? 0.55 : 0.3) && !P.gear.some((g) => g.id === d.id)) { R.addGear(P, { id: d.id, q: ITEMS[d.id].q0 ?? 0.97 }); got.push(`UNIQUE: ${ITEMS[d.id].n}`); this.toast(S, `* RAID UNIQUE: ${ITEMS[d.id].n}!`, 'secret'); }
+    for (const b of R0.wings[idx].bosses) for (const d of UNIQUE_DROPS[b.key] ?? []) if (d.rarity === 'raid' && this.rng.chance(final ? 0.4 : 0.2) && !P.gear.some((g) => g.id === d.id)) { R.addGear(P, { id: d.id, q: ITEMS[d.id].q0 ?? 0.97 }); got.push(`UNIQUE: ${ITEMS[d.id].n}`); this.toast(S, `* RAID UNIQUE: ${ITEMS[d.id].n}!`, 'secret'); }
     // the spoils the raid's armoury is forged from (src/raidsets.js): every boss leaves a core and shards, every wing leaves essence and raid-metal
     const nTier = TIERS.find((t) => t.id === R0.tier.at(-1)), spoils = [];
     for (const b of R0.wings[idx].bosses) {

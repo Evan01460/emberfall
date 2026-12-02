@@ -232,10 +232,12 @@ export function finishBrew(P, r, b, rng = null) {
 }
 
 // ── Gathering ───────────────────────────────────────────────────────────────
-export function gatherYield(P, nodeType, rng) {
+export function gatherYield(P, nodeType, rng, now = 0) {
   const nt = NODE_TYPES[nodeType], mult = cls(P).gather?.[nt.item] ?? 1;
   const found = {};
-  const q = Math.max(1, Math.round(rng.int(nt.qty[0], nt.qty[1]) * mult));
+  // FATIGUE: every node you work adds to it, it fades by one per 45 s; past a dozen nodes in a row each yields a little less (down to a third) until you rest.
+  const fat = (P.gfat ??= { n: 0, t: now }); fat.n = Math.max(0, fat.n - (now - fat.t) / 45000) + 1; fat.t = now; const tired = fat.n <= 12 ? 1 : Math.max(0.35, 1 - (fat.n - 12) * 0.04); P.gtired = tired < 0.8;
+  const q = Math.max(1, Math.round(rng.int(nt.qty[0], nt.qty[1]) * mult * tired));
   found[nt.item] = q;
   for (const [id, p, a, b] of nt.bonus ?? []) if (rng.chance(p)) found[id] = (found[id] ?? 0) + rng.int(a, b);
   for (const [id, n] of Object.entries(found)) { addItem(P, id, n); if (id === 'torn_page') P.stats.pagesFound += n; }

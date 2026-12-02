@@ -22,7 +22,7 @@ import { ensureSkillState, eligibleTomes } from '../loadout.js';
 import { questPointVisible } from '../quests.js';
 import { ITEMS, CLASSES, ZONES, NODE_TYPES, RECIPES, RUMORS, BASE_CLASSES, ENEMIES, TOMES } from '../data.js';
 import { getMap, MAP_IDS, blockedAt, portalAt, portalDest, inSafeZone, stepMove, dist, PLAYER_SPEED, realmOf, TOWN_HOME } from '../world.js';
-import { createMarket, tickMarket, listItem, cancelListing, takeFromListing, valueOf, listingValue, trend, gearFactor, GOLD_RATE, WARE_MARKUP } from '../economy.js';
+import { createMarket, tickMarket, listItem, cancelListing, takeFromListing, valueOf, listingValue, trend, gearFactor, GOLD_RATE, WARE_MARKUP, VENDOR_DAILY_CAP } from '../economy.js';
 import * as R from '../rules.js';
 import { WARES, renownTier } from '../wares.js';
 import { DRAUGHT_FX } from '../custom.js';
@@ -31,7 +31,7 @@ import { helpMethods } from './help.js';
 import { gimmickMethods } from './gimmicks.js';
 
 export const DAY_MS = 60000;
-const SNAP_MS = 100, ME_MS = 120, SNAP_REACH_X = 34, SNAP_REACH_Y = 22;   // the screen shows ~20 x 12 tiles; creatures are sent from well beyond that so nothing pops in
+const SNAP_MS = 80, ME_MS = 120, SNAP_REACH_X = 34, SNAP_REACH_Y = 22;   // the screen shows ~20 x 12 tiles; creatures are sent from well beyond that so nothing pops in
 const AGGRO = 5.2, CHASE_SPEED = 2.9, WANDER_SPEED = 1.0, LEASH = 14, CONTACT = 0.95;
 const ROUND_MS = 60000, TICKET_MS = 120000;
 // id -> point lookup per map, built the first time a map is used (generating all 341 maps just to fill a table cost ~26 s of start-up)
@@ -329,7 +329,7 @@ export class GameServer {
     if (this.now() < cd) return;                         // someone else got there first
     const nt = NODE_TYPES[g.type];
     this.nodeCd[g.id] = this.now() + nt.respawn * 1000;
-    const res = R.gatherYield(S.P, g.type, this.rng);
+    const res = R.gatherYield(S.P, g.type, this.rng, this.now()); if (S.P.gtired && !S.tiredToldAt) { S.tiredToldAt = this.now(); this.toast(S, 'Your arms are tiring: veins give less until you rest a little.', ''); } else if (!S.P.gtired) S.tiredToldAt = 0;
     S.conn.send({ t: 'gather.done', id: g.id, found: res.found }); for (const [id, n] of Object.entries(res.found)) { this.bountyEvent(S, 'gather', id, n); this.advGather(S, n); }
     if (res.levelUps.length) this.toast(S, `* Level ${res.levelUps.at(-1)}!`, 'good');
     this.afterChange(S);
@@ -337,19 +337,25 @@ export class GameServer {
 
   // ── NPC vendor / tavern / inventory ───────────────────────────────────────
   near(S, o, r = 4) { return o && dist(S.x, S.y, o.x, o.y) <= r; }
-  on_vendor_buy(S, m) { if (!this.near(S, S.vendor)) return; const r = R.buyFromVendor(S.P, m.itemId, m.qty); this.toast(S, r.msg, r.ok ? '' : 'bad'); this.touch(S); }
+  on_vendor_buy(S, m) {
+    if (!this.near(S, S.vendor)) return; const cap = VENDOR_DAILY_CAP[m.itemId], today = Math.floor(this.now() / 86400000), qty = Math.max(1, Math.floor(+m.qty || 1));
+    if (cap) { const b = ((S.P.vendBought ??= {})[m.itemId] ??= { day: today, n: 0 }); if (b.day !== today) { b.day = today; b.n = 0; } if (b.n + qty > cap) return this.toast(S, `The town only has ${Math.max(0, cap - b.n)} left to sell you today.`, 'bad'); const r0 = R.buyFromVendor(S.P, m.itemId, qty); if (r0.ok) b.n += qty; this.toast(S, r0.msg, r0.ok ? '' : 'bad'); return this.touch(S); }
+    const r = R.buyFromVendor(S.P, m.itemId, m.qty); this.toast(S, r.msg, r.ok ? '' : 'bad'); this.touch(S); }
   // what a town's vendor sells that nobody else does (src/wares.js)
   warePrice(P, key, base) { return Math.max(1, Math.round(base * (1 - renownTier(P?.renown?.[key] ?? 0).off))); }
   wareView(key, P = null) {
     const W = key && WARES[key]; if (!W) return null;
-    return { town: W.town, gear: W.gear.map((id) => ({ id, price: this.warePrice(P, key, ITEMS[id].v * WARE_MARKUP) })), renown: { ...renownTier(P?.renown?.[key] ?? 0), points: P?.renown?.[key] ?? 0 }, draughts: W.draughts.map((d, idx) => ({ idx, name: d.name, n: d.n, price: this.warePrice(P, key, d.price), text: d.fx.map((e) => DRAUGHT_FX[e.id]?.text ?? '').filter(Boolean).join('; ') })) };
+    return { town: W.town, gear: W.gear.map((id) => { const need = ITEMS[id].renownNeed ?? 0, have = P?.renown?.[key] ?? 0, today = Math.floor(this.now() / 86400000); return { id, price: this.warePrice(P, key, ITEMS[id].v * WARE_MARKUP), need, locked: have < need, sold: P?.wareDay?.[id] === today }; }), renown: { ...renownTier(P?.renown?.[key] ?? 0), points: P?.renown?.[key] ?? 0 }, draughts: W.draughts.map((d, idx) => ({ idx, name: d.name, n: d.n, price: this.warePrice(P, key, d.price), text: d.fx.map((e) => DRAUGHT_FX[e.id]?.text ?? '').filter(Boolean).join('; ') })) };
   }
   renownUp(S, spent) { const P = S.P, key = S.vendor.ware, before = renownTier(P.renown?.[key] ?? 0); (P.renown ??= {})[key] = (P.renown[key] ?? 0) + Math.max(1, Math.round(spent / 10)); const after = renownTier(P.renown[key]); if (after.at > before.at) this.toast(S, `* ${WARES[key].town} now thinks of you as ${after.name}: ${Math.round(after.off * 100)}% off its wares.`, 'secret'); }
   on_vendor_ware(S, m) {
     if (!this.near(S, S.vendor) || !S.vendor.ware) return; const W = WARES[S.vendor.ware], P = S.P; if (!W) return;
     if (m.kind === 'gear') {
-      const id = String(m.id); if (!W.gear.includes(id)) return; const price = this.warePrice(P, S.vendor.ware, ITEMS[id].v * WARE_MARKUP); if (P.gilt < price) return this.toast(S, `That costs ${price}g.`, 'bad');
-      P.gilt -= price; R.addGear(P, { id, q: ITEMS[id].q0 ?? 0.8 }); this.renownUp(S, price); this.toast(S, `Bought ${ITEMS[id].n} for ${price}g. It is made nowhere else.`, 'good'); this.recalc(S);
+      const id = String(m.id); if (!W.gear.includes(id)) return; const price = this.warePrice(P, S.vendor.ware, ITEMS[id].v * WARE_MARKUP), today = Math.floor(this.now() / 86400000);
+      if ((P.renown?.[S.vendor.ware] ?? 0) < (ITEMS[id].renownNeed ?? 0)) return this.toast(S, `${W.town} does not trust you enough with that yet (needs ${ITEMS[id].renownNeed} renown: buy their goods).`, 'bad');
+      if (P.wareDay?.[id] === today) return this.toast(S, 'Sold out for today: the smith makes one of each a day. Come back tomorrow.', 'bad');
+      if (P.gilt < price) return this.toast(S, `That costs ${price}g.`, 'bad');
+      P.gilt -= price; (P.wareDay ??= {})[id] = today; R.addGear(P, { id, q: ITEMS[id].q0 ?? 0.7 }); this.renownUp(S, price); this.toast(S, `Bought ${ITEMS[id].n} for ${price}g. It is made nowhere else.`, 'good'); this.recalc(S);
     } else if (m.kind === 'draught') {
       const d = W.draughts[+m.idx]; if (!d) return; const dp = this.warePrice(P, S.vendor.ware, d.price); if (P.gilt < dp) return this.toast(S, `That costs ${dp}g.`, 'bad');
       P.gilt -= dp; this.renownUp(S, dp); P.flasks ??= []; const same = P.flasks.find((x) => x.form === 'draught' && x.name === d.name && x.by === W.town && !x.crafted);
@@ -769,9 +775,11 @@ export class GameServer {
     const nw = this.now(), dt = clamp((nw - this.lastTick) / 1000, 0, 0.5); this.lastTick = nw;
     if (nw - this.lastDay >= this.dayMs) { this.lastDay += this.dayMs; if (nw - this.lastDay > this.dayMs) this.lastDay = nw; this.marketDay(); }
     for (const S of this.sessions.values()) this.wakeMap(S.map);
+    if (nw - (this.lastHist ?? 0) >= 100) { this.lastHist = nw; const occ = new Set(); for (const S of this.sessions.values()) occ.add(S.map); for (const m of this.mobs) if (occ.has(m.map) && !m.deadUntil) { const h = (m.hist ??= new Float32Array(8)); h.copyWithin(2, 0, 6); h[0] = m.x; h[1] = m.y; } }   // where every creature stood in the last 400 ms (lag compensation, combat.js)
     this.tickCombat(dt, nw); this.tickLive(nw); this.tickLiving(nw); this.tickHelp(nw);
     for (const S of this.sessions.values()) { this.tickGather(S); if (S.ticket && nw > S.ticket.expires) { this.cancelTicket(S, false); this.toast(S, 'The batch went cold and was lost.', 'bad'); } if (S.gather && nw - S.lastHurt < 400) { S.gather = null; S.conn.send({ t: 'gather.cancel' }); } }
     for (const [k, v] of this.invites) if (nw - v.at > 60000) this.invites.delete(k);
+    this.flushEvents();   // swings, hits and bursts go out the moment they happen, not with the next snapshot
     if (nw - this.lastSnap >= SNAP_MS) { this.lastSnap = nw; this.broadcastSnaps(); }
     if (nw - this.lastMe >= ME_MS) { this.lastMe = nw; for (const S of this.sessions.values()) if (S.dirtyMe) { S.dirtyMe = false; this.recalc(S); S.conn.send({ t: 'me', me: this.meView(S) }); } }
   }
@@ -780,6 +788,11 @@ export class GameServer {
   mobDyn(m, nw) {
     return { id: m.id, bo: m.boss ? 1 : 0, x: +m.x.toFixed(2), y: +m.y.toFixed(2), h: Math.round(m.hp), sn: m.stunUntil > nw ? 1 : 0, vu: m.vulnUntil > nw ? 1 : 0, im: m.immune ? 1 : 0, rf: m.reflectUntil > nw ? 1 : 0, ca: m.castUntil > nw ? 1 : 0, ch: m.target ? 1 : 0, fl: nw - m.flash < 120 ? 1 : 0, en: m.enraged ? 1 : 0,
       w: m.wind ? { k: m.wind.mv.kind, p: Math.min(1, (nw - m.wind.t0) / m.wind.dur), a: +m.wind.a.toFixed(2), tx: +m.wind.tx.toFixed(2), ty: +m.wind.ty.toFixed(2), r: m.wind.mv.radius ?? 0, rg: m.wind.mv.range ?? 0, ar: m.wind.mv.arc ?? 0, at: m.wind.mv.at ?? '', ds: m.wind.mv.dist ?? 0 } : null };
+  }
+  // send the combat effects of this tick to everyone in that region right away (they used to wait for the next snapshot, up to 100 ms)
+  flushEvents() {
+    for (const k of Object.keys(this.fx)) { const evs = this.fx[k]; if (!evs.length) continue; let any = false; for (const S of this.sessions.values()) if (S.map === k) { any = true; break; } if (!any) { evs.length = 0; continue; }
+      const msg = { t: 'ev', ev: evs.splice(0) }; for (const S of this.sessions.values()) if (S.map === k) S.conn.send(msg); }   // (never dropped: a missed hit effect is worse than a late one)
   }
   warmMap(id) { getMap(id); this.nodeIdsOf(id); }   // build a region ahead of the first visitor
   nodeIdsOf(mapId) { return (this.nodeIds ??= {})[mapId] ??= getMap(mapId).points.filter((p) => p.kind === 'node').map((p) => p.id); }
@@ -814,7 +827,7 @@ export class GameServer {
     for (const k of Object.keys(this.fx)) if (!groups[k]) this.fx[k].length = 0;
   }
 
-  on_ping(S, m) { S.conn.send({ t: 'pong', c: m.c, now: this.now() }); }
+  on_ping(S, m) { if (Number.isFinite(+m.rtt)) S.rtt = Math.max(0, Math.min(600, +m.rtt)); S.conn.send({ t: 'pong', c: m.c, now: this.now() }); }
   on_title_set(S, m) { if (R.setTitle(S.P, typeof m.title === 'string' ? m.title : null)) { this.touch(S); this.toast(S, S.P.title ? `Now wearing the title ${S.P.title}.` : 'Title removed.', ''); } }
   on_who(S) { S.conn.send({ t: 'who', players: [...this.sessions.values()].map((o) => ({ n: o.P.name, c: o.P.classId, l: o.P.level, map: getMap(o.map).name })) }); }
 }

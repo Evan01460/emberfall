@@ -24,8 +24,10 @@ import { eventCtx, folkFrame } from './lifeview.js';
 import { navTarget } from './worldmap.js';
 import { drawHazards } from './hazards.js';
 import { drawScriptFx } from './scriptfx.js';
-import { casts, drawGround, drawAir, drawNumbers, drawWork, drawSwing, hooks, ingest, pushFx } from './fx.js';
+import { casts, drawGround, drawAir, drawNumbers, drawWork, drawSwing, hooks, ingest, pushFx, predictCast } from './fx.js';
 import { drawBoss } from './bossview.js';
+import { flairBack, flairFront } from './gearflair.js';
+import { showGearPlate, hideGearPlate } from './gearplate.js';
 
 const NPC_COLORS = { vendor: '#8a5a2b', lore: '#3d5a8a', tavern: '#8a3d3d', hidden: '#6a3d8a' };
 const NPC_CLS = (id) => (id.includes('vendor') ? 'merchant' : id.includes('warden') ? 'warrior' : id.includes('innkeeper') ? 'blacksmith' : id.includes('keeper') ? 'archivist' : id.includes('broker') ? 'broker' : id.includes('brew') ? 'alchemist' : id.includes('stranger') ? 'desperado' : 'warrior');
@@ -38,12 +40,12 @@ const solidKinds = new Set(['forge', 'cauldron', 'exchange', 'camp', 'bazaar', '
 
 // the designs worn by a player (cached per look string) and the particle effects they give off
 const lookCache = new Map();
-function gearLooks(lk) { if (!lk) return {}; let v = lookCache.get(lk); if (!v) { v = {}; for (const [slot, pc] of Object.entries(parseLook(lk))) v[slot] = designOf(pc.id); lookCache.set(lk, v); } return v; }
-function drawGearFx(g, GL, X, foot, t, id, dir) {
+export function gearLooks(lk) { if (!lk) return {}; let v = lookCache.get(lk); if (!v) { v = {}; for (const [slot, pc] of Object.entries(parseLook(lk))) v[slot] = designOf(pc.id); lookCache.set(lk, v); } return v; }
+export function drawGearFx(g, GL, X, foot, t, id, dir) {
   const pieces = [['weapon', dir === 'l' ? -9 : 9, -14], ['chest', 0, -16], ['head', 0, -26], ['ring', dir === 'l' ? 8 : -8, -9], ['charm', 0, -18], ['feet', 0, -2]].filter(([k]) => GL[k] && GL[k].rank >= (k === 'weapon' ? 1 : 2) && GL[k].T.particle !== 'none');
   let seed = 0; for (let i = 0; i < String(id).length; i++) seed = (seed * 31 + String(id).charCodeAt(i)) | 0;
   for (const [slot, ox, oy] of pieces) {
-    const D = GL[slot], style = D.T.particle, n = 1 + Math.min(3, Math.floor(D.rank / 4)), col = D.acc;
+    const D = GL[slot], style = D.T.particle, n = 1 + Math.min(5, Math.floor(D.rank / 2.5)), big = D.rank >= 6 ? 2 : 1, col = D.acc;
     for (let k = 0; k < n; k++) {
       const ph = ((t / (900 + k * 140) + hash2(seed, k, slot.length)) % 1), a = ph * 6.283 + k * 2.1, rise = ph * 14, fade = ph < 0.15 ? ph / 0.15 : 1 - (ph - 0.15) / 0.85;
       let px = X + ox + Math.sin(a * (style === 'mote' || style === 'star' ? 1 : 2)) * (slot === 'chest' ? 9 : 5), py = foot + oy - rise, c = col;
@@ -54,7 +56,7 @@ function drawGearFx(g, GL, X, foot, t, id, dir) {
       else if (style === 'star') { c = ph < 0.5 ? '#ffffff' : col; }
       else if (style === 'leaf') { c = ph < 0.5 ? col : '#7ad8a8'; px += Math.sin(a) * 3; py = foot + oy - rise * 0.7 + ph * 8; }
       else if (style === 'glitch') { c = hash2(Math.floor(t / 120), k, seed) < 0.5 ? col : '#ffffff'; px += Math.round(Math.sin(a * 5)) * 3; }
-      g.globalAlpha = Math.max(0, fade) * 0.9; cellAt(g, px, py, c); if (D.rank > 8 && k === 0) cellAt(g, px, py - 2, '#ffffff'); g.globalAlpha = 1;
+      if (fade <= 0.25) continue; cellAt(g, px, py, c, k % 2 ? 1 : big); if (D.rank > 8 && k === 0) cellAt(g, px, py - 2, '#ffffff');
     }
   }
 }
@@ -73,7 +75,7 @@ export class WorldView {
     listen(window, 'blur', () => { this.keys = {}; this.mouseDown = false; });
     // Track the pointer over the whole window (HUD panels sit on top of the canvas), in the capture phase so nothing can swallow it.
     // There is no auto-aim: every attack and skill goes toward the cursor (until the pointer has been seen, toward where you face).
-    const track = (e) => { const r = canvas.getBoundingClientRect(); this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; this.mouseSeen = true; };
+    const track = (e) => { const r = canvas.getBoundingClientRect(); this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; this.mouseSeen = true; this.overCv = e.target === canvas; };
     for (const ev of ['pointermove', 'mousemove', 'pointerdown', 'mousedown']) listen(window, ev, track, { capture: true, passive: true });
     canvas.addEventListener('mousedown', (e) => this.click(e));
     listen(window, 'mouseup', () => { this.mouseDown = false; });
@@ -133,6 +135,12 @@ export class WorldView {
     }
     if (e.button === 0 && !this.locked) this.mouseDown = true;
   }
+  // pointing at a player (yourself included) names every piece they wear
+  hoverGear() {
+    const m = this.mouse; let hit = null;
+    if (m && this.mouseSeen && this.overCv && !this.mouseDown) { let best = 1.0; const w = this.worldAt(m.x, m.y); for (const p of G.players.values()) { const self = p.id === G.id, px = self ? G.pos.x : (p.rx ?? p.x), py = self ? G.pos.y : (p.ry ?? p.y), d = Math.hypot(px - w.x, py - 0.6 - w.y); if (d < best) { best = d; hit = p; } } }
+    if (hit && hit.lk !== undefined) { const r = this.cv.getBoundingClientRect(); showGearPlate(hit, r.left + m.x, r.top + m.y); } else hideGearPlate();
+  }
   worldAt(sx, sy) { return { x: ((sx * this.dpr) / this.Z + this.cam.x) / TS, y: ((sy * this.dpr) / this.Z + this.cam.y) / TS }; }
   me() { return G.players.get(G.id); }
   aimAngle() {
@@ -141,11 +149,11 @@ export class WorldView {
     return Math.atan2(c.y - (G.pos.y - 0.4), c.x - G.pos.x);
   }
   get canAct() { const me = this.me(); return !this.locked && !G.dead && !(me && me.sn) && !this.dash; }
-  attack() { if (!this.canAct) return; const now = performance.now(), b = basicOf(G.me); if ((G.cd.basic ?? 0) > now) return; G.cd.basic = now + b.cd * 0.9; const a = this.aimAngle(); G.net.send({ t: 'atk', a, tx: this.cursor.x, ty: this.cursor.y }); G.lastAtk = now; }
+  attack() { if (!this.canAct) return; const now = performance.now(), b = basicOf(G.me); if ((G.cd.basic ?? 0) > now) return; G.cd.basic = now + b.cd * 0.9; const a = this.aimAngle(); G.net.send({ t: 'atk', a, tx: this.cursor.x, ty: this.cursor.y, px: +G.pos.x.toFixed(2), py: +G.pos.y.toFixed(2), rtt: G.net?.ping ?? 0 }); G.lastAtk = now; predictCast(G.id, { a, kind: b.kind, ty: b.type, ms: b.kind === 'melee' ? 30 : 60 }); }
   useSkill(i) {
     if (!this.canAct) return; const sid = loadoutOf(G.me)[i], sk = sid && SKILLS[sid]; if (!sk) return;
     const now = performance.now(); if ((G.cd[sk.id] ?? 0) > now) return; if (G.mp < sk.mp) { G.flashMana = now; return; }
-    G.cd[sk.id] = now + sk.cd; G.cdMax[sk.id] = sk.cd; const a = this.aimAngle(); G.net.send({ t: 'skill', i, a, tx: this.cursor.x, ty: this.cursor.y });
+    G.cd[sk.id] = now + sk.cd; G.cdMax[sk.id] = sk.cd; const a = this.aimAngle(); G.net.send({ t: 'skill', i, a, tx: this.cursor.x, ty: this.cursor.y, px: +G.pos.x.toFixed(2), py: +G.pos.y.toFixed(2), rtt: G.net?.ping ?? 0 }); if (sk.kind !== 'buff' && !sk.quiet) predictCast(G.id, { a, kind: sk.kind, ty: sk.type, ms: sk.cast ?? 0 });
   }
   dodge() {
     if (!this.canAct) return; const now = performance.now(); if ((G.cd.dodge ?? 0) > now) return; G.cd.dodge = now + 1100; G.cdMax.dodge = 1100;
@@ -276,6 +284,7 @@ export class WorldView {
     for (const mb of mobs) list.push({ y: mb.ry * TS + 6, fn: () => this.drawMob(g, mb, t) });
     for (const p of G.players.values()) { const self = p.id === G.id, X = (self ? G.pos.x : (p.rx ?? p.x)) * TS, Y = (self ? G.pos.y : (p.ry ?? p.y)) * TS; list.push({ y: Y + 8, fn: () => this.drawPlayer(g, p, self, X, Y, t) }); }
     list.sort((a, b) => a.y - b.y); for (const it of list) it.fn(); this.drawTags(); endTags();
+    this.hoverGear();
     drawWork(g, t); drawAir(g);
     for (const [id, b] of G.bubbles) { if (b.until < Date.now()) { G.bubbles.delete(id); continue; } const p = G.players.get(id); if (!p) continue; const self = id === G.id; drawTag(g, b.text.length > 30 ? b.text.slice(0, 29) + '.' : b.text, (self ? G.pos.x : p.rx ?? p.x) * TS, (self ? G.pos.y : p.ry ?? p.y) * TS - 54 - 28 - (p.tt ? 12 : 0), '#ffffff', { bg: '#101830', border: '#3a4a7a' }); }
     const nav = navTarget();
@@ -348,7 +357,8 @@ export class WorldView {
     blit(g, shadowSprite(12), X, foot);
     if (p.sl) g.globalAlpha = 0.4; if (self && this.dash) g.globalAlpha = 0.6;
     const bob = !moving && Math.floor(t / 650 + seed) % 2 ? 0 : (!moving ? -C / 2 : 0);
-    blit(g, personSprite(p.c, dir, frame, seed, c.color, p.lk ? { look: p.lk } : undefined), X, foot + bob); g.globalAlpha = 1; const GL = gearLooks(p.lk); drawSwing(g, p.id, X, foot, GL.weapon ? swingColors(GL.weapon) : null); drawGearFx(g, GL, X, foot + bob, this.t, p.id, dir);
+    const GL = gearLooks(p.lk); if (p.lk && dir !== 'u') flairBack(g, GL, X, foot + bob, dir, t);
+    blit(g, personSprite(p.c, dir, frame, seed, c.color, p.lk ? { look: p.lk } : undefined), X, foot + bob); if (p.lk) { if (dir === 'u') flairBack(g, GL, X, foot + bob, 'd', t); flairFront(g, GL, X, foot, dir, t, bob); } g.globalAlpha = 1; drawSwing(g, p.id, X, foot, GL.weapon ? swingColors(GL.weapon) : null); drawGearFx(g, GL, X, foot + bob, this.t, p.id, dir);
     const foe = G.guild?.war && p.gl && p.gl.toLowerCase() === G.guild.war.foe.toLowerCase(), hostile = !self && ((p.pv && G.pvp) || foe) && !partyMate, flagged = self ? !!G.pvp : !!p.pv;
     if (self || partyMate || p.dl || hostile || flagged) { const col = hostile || p.dl ? '#ff6a5a' : self && flagged ? '#ff9a5a' : self ? '#ffe9a8' : flagged ? '#c8a06a' : '#8fe0a8'; cellAt(g, X - 8, foot + 2, col); cellAt(g, X + 6, foot + 2, col); }
     if (p.gd) { pring(g, X, foot - 14, 22, C, '#7fb8ff'); pring(g, X, foot - 14, 18, C, 'rgba(127,184,255,.5)'); }

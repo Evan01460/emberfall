@@ -29,7 +29,7 @@ export function warmUp(url) {
       w.tries++; let ws, fin = false;
       const t = setTimeout(() => { if (fin) return; fin = true; try { ws.close(); } catch {} next(); }, 9000);
       try { ws = new WebSocket(url); } catch { clearTimeout(t); fin = true; return next(); }
-      ws.onopen = () => { if (fin) return; fin = true; clearTimeout(t); w.state = 'ready'; w.readyAt = Date.now(); try { ws.close(); } catch {} resolve(true); };
+      ws.onopen = () => { if (fin) return; fin = true; clearTimeout(t); w.state = 'ready'; w.readyAt = Date.now(); w.sock = ws; ws.onerror = ws.onclose = () => { if (w.sock === ws) w.sock = null; }; setTimeout(() => { if (w.sock === ws) { w.sock = null; try { ws.close(); } catch {} } }, 40000); resolve(true); };   // (kept open: the login uses this very connection instead of paying for a second handshake)
       ws.onerror = ws.onclose = () => { if (fin) return; fin = true; clearTimeout(t); next(); };
     };
     attempt();
@@ -58,7 +58,7 @@ export async function connectWs(url, login, { onStatus } = {}) {
 function connectWsOnce(url, login) {
   return new Promise((resolve, reject0) => {
     const reject = (e, transient = false) => { const er = e instanceof Error ? e : new Error(e); er.transient = transient; reject0(er); };
-    let ws; try { ws = new WebSocket(url); } catch (e) { return reject(new Error('Could not open a connection: ' + e.message), true); }
+    let ws, pre = warm.get(url)?.sock; if (pre && pre.readyState === 1) { warm.get(url).sock = null; ws = pre; } else { pre = null; try { ws = new WebSocket(url); } catch (e) { return reject(new Error('Could not open a connection: ' + e.message), true); } }
     const net = new Net('online'); let welcomed = false;
     const timer = setTimeout(() => { if (!welcomed) { try { ws.close(); } catch {} reject(new Error('Connection timed out. Is the server running at that address?'), true); } }, 12000);
     net.send = (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
@@ -67,7 +67,7 @@ function connectWsOnce(url, login) {
     let restore = null; try { restore = JSON.parse(localStorage.getItem(VK) ?? 'null'); } catch { /* none */ }
     if (login.create && restore) { clearTimeout(timer); try { ws.close(); } catch {} return reject(new Error(`A character named ${login.name} is saved in this browser from this server. Creating a new one would overwrite it — use "Log in as existing" (it restores that character), or pick another name.`)); }
     if (login.create) restore = null;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'login', ver: PROTOCOL, ...login, ...(restore ? { restore } : {}) }));
+    const sendLogin = () => ws.send(JSON.stringify({ t: 'login', ver: PROTOCOL, ...login, ...(restore ? { restore } : {}) })); ws.onopen = sendLogin; if (pre) { ws.onerror = ws.onclose = null; sendLogin(); }
     let lastIn = Date.now();
     ws.onmessage = (ev) => {
       lastIn = Date.now(); let m; try { m = JSON.parse(ev.data); } catch { return; }
@@ -84,7 +84,7 @@ function connectWsOnce(url, login) {
     ws.onerror = () => { if (!welcomed) { clearTimeout(timer); reject(new Error('Could not reach the server. Check the address and that it is running.'), true); } };
     ws.onclose = () => { if (welcomed && !net.closed) net.emit({ t: 'disconnected' }); else if (!welcomed) reject(new Error('Connection closed.'), true); };
     // latency probe, and a watchdog: the server talks to a connected player ten times a second, so 15 s of silence means the link is dead even if the socket has not noticed
-    const pinger = setInterval(() => { if (ws.readyState !== 1) { clearInterval(pinger); return; } net.send({ t: 'ping', c: performance.now() }); if (welcomed && Date.now() - lastIn > 15000) { clearInterval(pinger); net.closed = true; try { ws.close(); } catch {} net.emit({ t: 'disconnected', msg: 'The connection went quiet.' }); } }, 4000);
+    const pinger = setInterval(() => { if (ws.readyState !== 1) { clearInterval(pinger); return; } net.send({ t: 'ping', c: performance.now(), rtt: net.ping }); if (welcomed && Date.now() - lastIn > 15000) { clearInterval(pinger); net.closed = true; try { ws.close(); } catch {} net.emit({ t: 'disconnected', msg: 'The connection went quiet.' }); } }, 4000);
     net.on('pong', (m) => { net.ping = Math.round(performance.now() - m.c); });
   });
 }

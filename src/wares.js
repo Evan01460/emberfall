@@ -33,16 +33,21 @@ const STYLE = {
   star:    { gear: ['staff', 'cowl', 'locket'],        ux: ['spellweave', 'manawell', 'hexbound'], dr: [['Moonmilk', ['clarity', 'renewal']], ['Listener\'s Draught', ['arcane_surge', 'focus']]] },
   kingdom: { gear: ['sword', 'plate', 'wardring'],     ux: ['oathward', 'ironhide', 'warbound'], dr: [['Royal Reserve', ['mend', 'ironskin']], ['Court Tonic', ['focus', 'clarity']]] },
 };
+// What town gear costs: hours of a typical player's gold income at that level (about 1150 gilt per level per hour of killing, see scripts/balance.mjs), so a piece is an evening's
+// saving rather than a few minutes' loot. The first piece is open to everybody, the second needs the town's trust (renown "Known"), the third its regard ("Trusted"), and each piece
+// can be bought once per real day. (They used to cost three to five minutes of income, and were stronger than the same metal crafted.)
+export const RENOWN_NEED = [0, 150, 600];
+export const shopPrice = (level, n = 0) => Math.round((1150 * Math.max(6, level) * (1.2 + level * 0.018 + n * 0.35)) / 3 / 10) * 10;   // (the vendor then charges WARE_MARKUP x this, see economy.js)
 export function buildWares({ ITEMS, TIERS, ARCH, registerGear, VILLAGES, extra = {} }) {
   const tierFor = (L) => { let t = TIERS[0]; for (const x of TIERS) if (x.lvl <= L + 2) t = x; return t; };
   const towns = { ...HAND_TOWNS, ...VILLAGES, ...extra };
   for (const [key, v] of Object.entries(towns)) {
     const St = STYLE[v.culture] ?? STYLE.ruin, T = tierFor(v.level), ti = TIERS.indexOf(T), gear = [];
     St.gear.forEach((ak, n) => {
-      const A = ARCH[ak]; if (!A) return; const id = `w_${key}_${n}`, boost = 1.12;
-      ITEMS[id] = { n: `${v.town} ${A.name}`, k: 'gear', slot: A.slot, icon: '', fits: A.fits, ware: key, ux: [St.ux[n % St.ux.length]], ...statBlock(T, A, boost, ti), q0: 0.8,
+      const A = ARCH[ak]; if (!A) return; const id = `w_${key}_${n}`, boost = 1.0;
+      ITEMS[id] = { n: `${v.town} ${A.name}`, k: 'gear', slot: A.slot, icon: '', fits: A.fits, ware: key, ux: [St.ux[n % St.ux.length]], ...statBlock(T, A, boost, ti), q0: 0.7,
         desc: `Made in ${v.town}, and sold nowhere else. ${UX[St.ux[n % St.ux.length]].name}.` };
-      const it = ITEMS[id]; it.v = Math.round(((T.atk + T.def * 2 + T.hp / 4) * 9 * boost) / 10) * 10; registerGear(id, T.id, ak); gear.push(id);
+      const it = ITEMS[id]; it.v = shopPrice(v.level, n); it.renownNeed = RENOWN_NEED[n] ?? 600; registerGear(id, T.id, ak); gear.push(id);
     });
     WARES[key] = { town: v.town, culture: v.culture, level: v.level, gear, draughts: St.dr.map(([name, ids], n) => ({ name, fx: ids.map((id) => ({ id, k: 1 + Math.min(0.5, v.level / 200) })), n: 3, price: Math.round((60 + v.level * 12) * (1 + n * 0.4)) })) };
   }

@@ -142,6 +142,7 @@ function updateHelpTracker() {
 }
 function wire(net) {
   fxHooks.bossmsg = showBossMsg;
+  net.on('ev', (m) => ingest(m.ev));   // combat effects arrive the moment they happen (not with the next snapshot)
   net.on('snap', (m) => {
     const seen = new Set();
     for (const p of m.players) { seen.add(p.id); const o = G.players.get(p.id); if (o) Object.assign(o, p); else G.players.set(p.id, { ...p }); }

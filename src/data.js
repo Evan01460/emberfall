@@ -137,7 +137,7 @@ export const CLASSES = {
   archer: { id: 'archer', group: 'combat', name: 'Archer', icon: '', color: '#6fc08b', tie: '#6fc08b', hp: 86, hpPer: 12, atk: 6, def: 2, move: 1.12,
     desc: 'A woodland marksman. Fast on their feet, lethal at distance, and always one roll from safety.',
     role: 'Scouts the wilds and brings back the rare drops.', skills: [['aimed_shot', 1], ['roll_away', 2], ['pin_down', 4], ['volley', 6]] },
-  blacksmith: { id: 'blacksmith', group: 'trade', name: 'Blacksmith', icon: '', color: '#d98a3a', tie: '#d98a3a', hp: 92, hpPer: 12, atk: 4, def: 4, move: 0.94, gather: { ore: 1.5, coal: 1.5 },
+  blacksmith: { id: 'blacksmith', group: 'trade', name: 'Blacksmith', icon: '', color: '#d98a3a', tie: '#d98a3a', hp: 92, hpPer: 12, atk: 4, def: 4, move: 0.94, gather: { ore: 1.25, coal: 1.25 },
     desc: 'A master of forge and anvil: smelts ingots, forges weapons and armor with a timing minigame. Quality is your signature.',
     role: 'Crafts the gear everyone else needs. Fights adequately with the hammer — party up for the deep wilds.', skills: [['hot_tongs', 1], ['anvil_guard', 2], ['slag_slam', 4], ['molten_nova', 6]] },
   alchemist: { id: 'alchemist', group: 'trade', name: 'Alchemist', icon: '', color: '#a98ad8', tie: '#a98ad8', hp: 78, hpPer: 10, atk: 6, def: 2, move: 1.02, gather: { herb: 1.5, ghostbloom: 1.5 },
@@ -468,6 +468,12 @@ TIERS.push(...EXP_TIERS);   // Voidglass … Worldsteel: new ores, ingots, veins
 buildGearSets(ITEMS, RECIPES, NODE_TYPES);   // the full gear grid (every class, seven metal tiers), new ores, recipes and honest prices
 buildUniques({ ITEMS, ZONES, ENEMIES, TIERS, ARCH, registerGear, RAIDS });
 buildRaidSets({ ITEMS, RECIPES, TIERS, ARCH, RAIDS, ENEMIES, registerGear });   // raid spoils (cores, shards, essence) and the armoury forged from them (raidsets.js)   // monster-exclusive legendary/rare gear (uniques.js)
+// ORE BALANCE. Ore used to flow far too easily: a veiny region gave a whole piece of gear's ore in a couple of minutes (nodes gave 1-3 ore in under 3 s and came back in a minute, and
+// every monster dropped ore). Veins and seams now give a third as much, take longer to work and come back after minutes (nine times later), smelting takes twice the ore, monsters drop ore far less often, and gathering has a
+// fatigue (rules.js gatherYield). See scripts/balance.mjs for the numbers.
+for (const nt of Object.values(NODE_TYPES)) if (/(_ore|^coal)$/.test(nt.item)) { nt.qty = [1, Math.max(1, Math.ceil(nt.qty[1] / 3))]; nt.ms = Math.round(nt.ms * 1.6); nt.respawn = Math.round(nt.respawn * 9); }
+for (const r of RECIPES) if (r.smelt) for (const k of Object.keys(r.in)) if (/(_ore|^ore)$/.test(k)) r.in[k] *= 2;   // an ingot takes twice the ore it did
+for (const e of Object.values(ENEMIES)) if (Array.isArray(e.drops)) for (const d of e.drops) if (/(_ore|^coal)$/.test(d[0])) { d[1] = d[1] >= 1 ? 0.7 : +(d[1] * 0.45).toFixed(3); if (d[3] > d[2]) d[3] = Math.max(d[2], Math.ceil(d[3] * 0.6)); }
 buildWares({ ITEMS, TIERS, ARCH, registerGear, VILLAGES, extra: { ...KINGDOM_TOWNS, aurelia_apothecary: { town: 'Aurelion Court', culture: 'sky', level: 8, style: 'castle' } } });   // each town's own wares (wares.js)
 
 // Percentage potions for the high levels (see ITEM_USE in rules.js).

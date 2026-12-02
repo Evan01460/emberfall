@@ -67,7 +67,7 @@ test('warrior combo: three swings, the third is a wide heavy finisher, with a st
   w.teleport('quarry', 39.5, 42.5); const x0 = w.S.x;
   const seen = []; w.conn.send = function (m) { this.msgs.push(JSON.parse(JSON.stringify(m))); };
   for (let i = 0; i < 4; i++) { w.send('atk', { a: 0 }); advance(700); }
-  const slashes = w.conn.msgs.filter((m) => m.t === 'snap').flatMap((m) => m.ev).filter((e) => e.t === 'slash');
+  const slashes = w.conn.msgs.filter((m) => m.t === 'snap' || m.t === 'ev').flatMap((m) => m.ev ?? []).filter((e) => e.t === 'slash');
   assert.ok(slashes.length >= 4); assert.deepEqual(slashes.slice(0, 4).map((e) => e.step), [0, 1, 2, 0]);
   assert.ok(slashes[2].arc > slashes[0].arc && slashes[2].big === 1, 'finisher is wider');
   assert.notEqual(slashes[0].dir, slashes[1].dir, 'swing direction alternates');

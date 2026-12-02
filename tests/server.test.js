@@ -67,8 +67,8 @@ test('gathering: nodes need proximity, yield items, then go on cooldown shared b
   a.S.immuneUntil = b.S.immuneUntil = Infinity;
   const before = R.count(a.P, 'iron_ore');
   a.send('interact', { id: node.id }); assert.ok(a.last('gather.begin'));
-  advance(2500);
-  assert.ok(R.count(a.P, 'iron_ore') > before + 1, 'blacksmith yield bonus');
+  advance(3500);
+  assert.ok(R.count(a.P, 'iron_ore') >= before + 1, 'a vein gives ore (a vein now gives one or two, not three or four)');
   b.send('interact', { id: node.id });
   assert.ok(/picked clean/.test(b.last('toast').msg));
   assert.ok(a.last('snap').cds.includes(node.id));
@@ -91,11 +91,12 @@ test('forging: server verifies strike timing; cheating (impossible times) is dow
   const s = client(srv, 'Smith', 'blacksmith'); const forge = getMap('town').points.find((p) => p.kind === 'forge');
   s.teleport('town', forge.x + 1, forge.y);
   s.send('craft.start', { recipe: 'iron_ingot' }); assert.equal(s.last('craft.ticket').kind, 'forge');
-  assert.equal(R.count(s.P, 'iron_ore'), 4, 'inputs consumed');
+  assert.equal(R.count(s.P, 'iron_ore'), 2, 'inputs consumed (an ingot takes four ore now)');
   // cheat: report perfect timings instantly
   s.send('craft.finish', { times: [1, 2, 3] });
   assert.ok(s.last('craft.result').q <= 0.3, 'invalid timings → fumbled batch');
   // honest play: compute perfect strike times
+  R.addItem(s.P, 'iron_ore', 4); R.addItem(s.P, 'coal', 2);
   s.send('craft.start', { recipe: 'iron_ingot' });
   const { spec } = s.last('craft.ticket');
   const times = []; let t = 400;
@@ -429,7 +430,7 @@ test('crafters CANNOT list their own creations on the Exchange or sell them to t
   atBoard(smith);
   smith.send('market.list', { itemId: 'iron_sword', uid: sword.uid, price: 100 }); assert.ok(/cannot list their own/.test(smith.last('toast').msg));
   const n = R.count(smith.P, 'iron_ingot'); smith.send('market.list', { itemId: 'iron_ingot', qty: n, price: 20 }); assert.ok(/tradeable|only/i.test(smith.last('toast').msg), 'locked stack refused');
-  smith.send('market.list', { itemId: 'iron_ore', qty: 3, price: 5 }); assert.ok(/Listed/.test(smith.last('toast').msg), 'raw materials are fine');
+  R.addItem(smith.P, 'iron_ore', 3); smith.send('market.list', { itemId: 'iron_ore', qty: 3, price: 5 }); assert.ok(/Listed/.test(smith.last('toast').msg), 'raw materials are fine');
   const vend = getMap('town').points.find((p) => p.id === 'town.vendor'); smith.teleport('town', vend.x + 1, vend.y); smith.send('interact', { id: vend.id });
   smith.send('vendor.sell', { itemId: 'iron_sword', uid: sword.uid }); assert.ok(/cannot sell their own creations/.test(smith.last('toast').msg));
   smith.send('vendor.sell', { itemId: 'iron_ingot', qty: 1 }); assert.ok(/cannot be sold to the vendor/.test(smith.last('toast').msg));
@@ -516,5 +517,5 @@ test('crafting emits a visible work effect at the station for everyone nearby', 
   const { srv } = world(); const s = client(srv, 'Worker', 'blacksmith'), watcher = client(srv, 'Watcher', 'warrior');
   const forge = getMap('town').points.find((p) => p.kind === 'forge'); s.teleport('town', forge.x + 1, forge.y); watcher.teleport('town', 60.5, 49.5);
   s.send('craft.start', { recipe: 'iron_ingot' }); srv.tick(); srv.lastSnap = 0; srv.tick();
-  assert.ok(watcher.all('snap').some((m) => m.ev.some((e) => e.t === 'work' && e.k === 'blacksmith')), 'the other player sees the anvil working');
+  assert.ok([...watcher.all('snap'), ...watcher.all('ev')].some((m) => (m.ev ?? []).some((e) => e.t === 'work' && e.k === 'blacksmith')), 'the other player sees the anvil working');
 });

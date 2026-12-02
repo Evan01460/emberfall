@@ -14,6 +14,8 @@ export const casts = new Map();                // who → { t, a, kind } (swing 
 const ZCOL = { acid: ['rgba(60,200,100,.28)', 'rgba(120,255,140,.28)', 'rgba(150,255,170,.9)', '#c8ffc0'], poison: ['rgba(110,200,60,.3)', 'rgba(170,230,90,.3)', 'rgba(190,240,110,.9)', '#e0ff9a'], fire: ['rgba(240,90,30,.3)', 'rgba(255,170,50,.3)', 'rgba(255,200,90,.9)', '#ffe36b'], arrows: ['rgba(220,200,150,.22)', 'rgba(255,240,200,.22)', 'rgba(255,240,200,.8)', '#ffffff'], holy: ['rgba(255,240,140,.22)', 'rgba(255,255,200,.28)', 'rgba(255,245,170,.9)', '#ffffff'], storm: ['rgba(100,150,255,.28)', 'rgba(170,200,255,.28)', 'rgba(190,220,255,.9)', '#ffffff'] };
 const list = [];                               // transient effects
 export const pushFx = (e) => { list.push(e); };
+// The swing starts on YOUR screen the instant you press the key (the server's own 'cast' event for it, a round trip later, is then ignored).
+export function predictCast(who, c) { const now = performance.now(); G.predAt = now; casts.set(who, { t: now, a: c.a, kind: c.kind, ty: c.ty, ms: c.ms }); sfx(c.kind === 'melee' ? 'swing' : c.kind === 'proj' ? 'shoot' : 'cast', 60); if ((c.ms ?? 0) >= 160) list.push({ k: 'charge', t0: now, dur: c.ms + 60, who, ty: c.ty, kind: c.kind }); }
 export const projs = new Map();                // id → projectile (extrapolated between snapshots)
 export const work = new Map();                 // "x,y" → { k, until } stations currently being worked
 
@@ -28,7 +30,7 @@ export function ingest(events) {
   const now = performance.now();
   for (const e of events ?? []) {
     switch (e.t) {
-      case 'cast': casts.set(e.who, { t: now, a: e.a, kind: e.kind, ty: e.ty, ms: e.ms }); if (e.who === G.id) sfx(e.kind === 'melee' ? 'swing' : e.kind === 'proj' ? 'shoot' : 'cast', 60);
+      case 'cast': if (e.who === G.id && now - (G.predAt ?? -1e9) < 600) { G.predAt = -1e9; break; } casts.set(e.who, { t: now, a: e.a, kind: e.kind, ty: e.ty, ms: e.ms }); if (e.who === G.id) sfx(e.kind === 'melee' ? 'swing' : e.kind === 'proj' ? 'shoot' : 'cast', 60);
         if ((e.ms ?? 0) >= 160 && !e.q) list.push({ k: 'charge', t0: now, dur: e.ms + 60, who: e.who, ty: e.ty, kind: e.kind }); break;
       case 'dust': for (let i = 0; i < 3; i++) list.push({ k: 'bit', t0: now, dur: 260 + rnd() * 160, x: e.x + (rnd() - 0.5) * 0.4, y: e.y, vx: (rnd() - 0.5) * 1.2, vy: e.up ? -1.2 - rnd() : -0.2 - rnd() * 0.6, col: e.cols[i % e.cols.length], g: e.up ? 3 : 1 }); break;
       case 'slash': { const p = posOf(e.who), me = { x: e.x, y: e.y }; list.push({ k: 'slash', t0: now, dur: e.big ? 440 : 300, ...e, ox: p ? e.x - p.x : 0, oy: p ? e.y - p.y : 0, follow: !!p }); void me; break; }

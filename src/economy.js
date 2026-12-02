@@ -68,7 +68,8 @@ export function valueOf(m, itemId, q) {
 
 export function listingValue(m, l) { return valueOf(m, l.itemId, l.q); }
 
-export function vendorSellPrice(itemId) { return VENDOR_STOCK.includes(itemId) ? Math.ceil(ITEMS[itemId].v * 1.6) : null; }
+export function vendorSellPrice(itemId) { return VENDOR_STOCK.includes(itemId) ? Math.ceil(ITEMS[itemId].v * (itemId === 'iron_ore' || itemId === 'coal' ? 3.2 : 1.6)) : null; }
+export const VENDOR_DAILY_CAP = { iron_ore: 40, coal: 40 };   // a town only has so much ore to sell you in a day
 export function vendorBuyPrice(itemId, q) {
   const it = ITEMS[itemId];
   if (it.k === 'quest') return Math.round(it.v * 0.5);

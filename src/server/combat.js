@@ -54,6 +54,18 @@ export const combatMethods = {
   },
 
   // enemies a player may hit right now (mobs on the map, plus a duel opponent)
+  // The position the player was at when they pressed the key (their screen showed them there), if it is where they could really be.
+  adoptPos(S, m) {
+    const x = +m.px, y = +m.py; if (!Number.isFinite(x) || !Number.isFinite(y) || S.rootUntil > this.now()) return; if (Number.isFinite(+m.rtt)) S.rtt = Math.max(0, Math.min(600, +m.rtt));
+    if (dist(x, y, S.x, S.y) < 2.4 && !blockedAt(getMap(S.map), x, y, 0.3)) { S.x = x; S.y = y; }
+  },
+  // LAG COMPENSATION: what the player aimed at was drawn where the creature WAS (their ping plus the smoothing delay ago). While `fn` runs, creatures stand where
+  // the player saw them, so a swing that lined up on screen lines up on the server; afterwards they go back (keeping any push the hit gave them).
+  withLag(S, fn) {
+    const ms = clamp((S.rtt ?? 0) / 2 + 60, 0, 380), slot = Math.min(4, Math.round(ms / 100)); if (slot < 1) return fn();
+    const moved = []; for (const m of this.mobs) { if (m.map !== S.map || m.deadUntil || !m.hist || dist(m.x, m.y, S.x, S.y) > 22) continue; const hx = m.hist[(slot - 1) * 2], hy = m.hist[(slot - 1) * 2 + 1]; if (hx === undefined) continue; moved.push([m, m.x, m.y, hx, hy]); m.x = hx; m.y = hy; }
+    try { return fn(); } finally { for (const [m, rx, ry, hx, hy] of moved) { const dx = m.x - hx, dy = m.y - hy; m.x = rx + dx; m.y = ry + dy; } }
+  },
   targetsFor(S) {
     const out = this.mobs.filter((m) => m.map === S.map && !m.deadUntil && m.hp > 0);
     for (const t of this.pvpTargets(S)) out.push(t);
@@ -63,7 +75,7 @@ export const combatMethods = {
   // ── player input ──────────────────────────────────────────────────────────
   canAct(S) { return !S.dead && S.stunUntil <= this.now() && this.now() >= S.dashLock; },
   on_atk(S, m) {
-    if (!this.canAct(S)) return;
+    if (!this.canAct(S)) return; this.adoptPos(S, m);
     const b = basicOf(S.P), now = this.now(), key = 'basic';
     if ((S.cds[key] ?? 0) > now) return;
     let sk = { ...b, id: 'basic', mp: 0, cast: b.kind === 'melee' ? 30 : 60 }, cd = b.cd;
@@ -93,7 +105,7 @@ export const combatMethods = {
     S.x = x; S.y = y; S.dashLock = this.now() + 90; S.conn.send({ t: 'dash', x, y, ms: 100 });
   },
   on_skill(S, m) {
-    if (!this.canAct(S)) return;
+    if (!this.canAct(S)) return; this.adoptPos(S, m);
     const sk = this.classSkills(S)[Math.floor(+m.i)]; if (!sk) return;
     const now = this.now();
     if ((S.cds[sk.id] ?? 0) > now) return;
@@ -156,7 +168,7 @@ export const combatMethods = {
       const n = sk.id === 'basic' ? 1 : sk.kind === 'proj' ? sk.count ?? 1 : 1; rolls = Array.from({ length: n }, () => this.rng.int(1, 6)); wait = sk.id === 'basic' ? 0 : 300;
       this.emit(S.map, { t: 'vfx', id: 'dice_roll', who: S.id, x: S.x, y: S.y, a, rolls, basic: sk.id === 'basic' ? 1 : 0 });
     }
-    this.later((sk.cast ?? 0) + wait, () => { if (!S.dead && this.sessions.get(S.id) === S) { this.resolveSkill(S, sk, a, tx, ty, rolls); this.postEffects(S, sk); } });
+    this.later((sk.cast ?? 0) + wait, () => { if (!S.dead && this.sessions.get(S.id) === S) { this.withLag(S, () => this.resolveSkill(S, sk, a, tx, ty, rolls)); this.postEffects(S, sk); } });
   },
   diceMult(sk, rolls, i = 0) { return rolls ? rolls[i % rolls.length] * (sk.id === 'basic' ? 0.3 : 0.28) : 1; },
   // Aim point for ground-targeted skills, clamped to range.

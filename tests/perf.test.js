@@ -64,3 +64,17 @@ test('after a player is moved (a waystone, a recall, even within the same region
   srv.travel(a.S, 'greenmeadow', m.spawn.x + 1, m.spawn.y); clock.t += 100; srv.broadcastSnaps(); const after = JSON.parse(a.conn.raws.at(-1)).mobs;
   assert.ok(after.length > 0 && after.every((x) => x.k), 'every entry carries its kind again (a client that cleared its list can draw them)'); void before;
 });
+
+test('lag compensation: a swing lines up with where the creature was DRAWN, effects go out the moment they happen, and the player\'s own position at the press is used', async () => {
+  const { GameServer } = await import('../src/server/gameserver.js'), { getMap } = await import('../src/world.js');
+  const clock = { t: 1_000_000 }, srv = new GameServer({ seed: 9, now: () => clock.t }), conn = { msgs: [], send(m) { this.msgs.push(m); }, session: null };
+  assert.ok(srv.join(conn, { name: 'Laggy', create: { classId: 'warrior' } }).ok); const S = conn.session; srv.travel(S, 'greenmeadow', 60.5, 60.5);
+  const mob = srv.mobs.find((m) => m.map === 'greenmeadow' && !m.deadUntil); mob.x = 61; mob.y = 60.5; mob.hist = new Float32Array([61, 60.5, 60.2, 60.5, 59.4, 60.5, 58.6, 60.5]);   // it is running away from the player
+  S.rtt = 0; let inside = null; srv.withLag(S, () => { inside = [mob.x, mob.y]; }); assert.deepEqual(inside, [61, 60.5], 'no ping, no rewind');
+  S.rtt = 260; srv.withLag(S, () => { inside = [mob.x, mob.y]; }); assert.ok(inside[0] < 61 && inside[0] > 58, `rewound to ${inside}`); assert.equal(mob.x, 61, 'and put back afterwards');
+  // the server takes the position the player pressed the key at, if it is plausible
+  const ox = S.x, oy = S.y; srv.adoptPos(S, { px: ox + 0.3, py: oy, rtt: 120 }); assert.ok(Math.abs(S.x - (ox + 0.3)) < 1e-9 || Math.abs(S.x - ox) < 1e-9); assert.equal(S.rtt, 120); const keep = S.x; srv.adoptPos(S, { px: keep + 20, py: oy }); assert.equal(S.x, keep, 'a far-away claim is ignored');
+  // events leave the server in the same tick as they happen
+  conn.msgs.length = 0; srv.emit('greenmeadow', { t: 'aura', x: 60, y: 60, r: 1, c: 'heal' }); clock.t += 50; srv.tick(); assert.ok(conn.msgs.some((m) => m.t === 'ev' && m.ev.some((e) => e.t === 'aura')), 'an ev message');
+  assert.ok(getMap('greenmeadow'));
+});

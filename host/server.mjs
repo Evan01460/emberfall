@@ -26,9 +26,17 @@ const writeJson = (f, o) => { const tmp = f + '.tmp'; writeFileSync(tmp, JSON.st
 // and restored automatically when the server starts with an empty disk.
 const GIST_ID = process.env.BACKUP_GIST_ID, GIST_TOKEN = process.env.BACKUP_GITHUB_TOKEN, GITHUB_API = process.env.GITHUB_API || 'https://api.github.com';
 const gh = async (path, opts = {}) => { const r = await fetch(GITHUB_API + path, { ...opts, headers: { authorization: `Bearer ${GIST_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'emberfall-server', 'content-type': 'application/json' } }); if (!r.ok) throw new Error(`GitHub answered ${r.status}`); return r.json(); };
+// What happened at start-up, for /health: 'off' (no backup configured), 'disk' (the disk already had the world), 'restored', 'empty' (the gist has nothing yet) or 'failed'.
+let backupState = GIST_ID && GIST_TOKEN ? 'disk' : 'off', remoteHadData = false;
 if (GIST_ID && GIST_TOKEN && !existsSync(WORLD_FILE)) {
-  try { const g = await gh(`/gists/${GIST_ID}`); let n = 0; for (const name of ['world.json', 'accounts.json']) { const f = g.files?.[name]; if (!f) continue; const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content; if (text) { writeFileSync(join(DATA, name), text); n++; } } console.log(n ? 'Restored the world from the gist backup' : 'The gist backup is empty — starting fresh'); }
-  catch (e) { console.error('Could not restore from the gist backup:', e.message); }
+  // A world that cannot be read back must never be replaced by an empty one (the next backup would overwrite the good copy). So: try several times, and if GitHub still will not answer,
+  // do NOT start (the host restarts the server and tries again) rather than serve, and then back up, an empty world.
+  let last = null;
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try { const g = await gh(`/gists/${GIST_ID}`); let n = 0; for (const name of ['world.json', 'accounts.json']) { const f = g.files?.[name]; if (!f) continue; const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content; if (text) { JSON.parse(text); writeFileSync(join(DATA, name), text); n++; } } remoteHadData = n > 0; backupState = n ? 'restored' : 'empty'; console.log(n ? 'Restored the world from the gist backup' : 'The gist backup is empty — starting fresh'); last = null; break; }
+    catch (e) { last = e; console.error(`Could not restore from the gist backup (try ${attempt}/6):`, e.message); await new Promise((r) => setTimeout(r, +(process.env.BACKUP_RETRY_MS || 4000) * attempt)); }
+  }
+  if (last) { backupState = 'failed'; console.error('REFUSING TO START: the backup is configured but cannot be read, and an empty world would overwrite it. Fix BACKUP_GIST_ID / BACKUP_GITHUB_TOKEN (or GitHub being down) and restart. Set BACKUP_ALLOW_EMPTY_START=1 to start anyway.'); if (!process.env.BACKUP_ALLOW_EMPTY_START) process.exit(1); }
 }
 const state = readJson(WORLD_FILE);
 const accounts = readJson(ACC_FILE) ?? {};
@@ -81,7 +89,7 @@ if (!existsSync(PAGE)) {
 let pageInfo = null;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, players: game.sessions.size, online: game.sessions.size, dropped: droppedSnaps, characters: game.players.size, day: game.markets.main.day })); }
+  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, players: game.sessions.size, online: game.sessions.size, dropped: droppedSnaps, characters: game.players.size, accounts: Object.keys(accounts).length, backup: backupState, day: game.markets.main.day })); }
   // what the desktop app asks before it starts: the protocol and the fingerprint of the game file this server hands out. A different fingerprint means a new version: the app downloads it by itself.
   if (url.pathname === '/version.json') { try { const st = statSync(PAGE); if (!pageInfo || pageInfo.mtime !== st.mtimeMs) pageInfo = { mtime: st.mtimeMs, bytes: st.size, build: createHash('sha256').update(readFileSync(PAGE)).digest('hex') }; res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ game: 'emberfall', protocol: PROTOCOL, build: pageInfo.build, bytes: pageInfo.bytes })); } catch { res.writeHead(503); return res.end('game file missing'); } }
   if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/emberfall.html') { res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-cache' }); return createReadStream(PAGE).pipe(res); }
@@ -142,6 +150,8 @@ setInterval(save, 30000);
 let lastBackup = '';
 async function backupToGist() {
   if (!GIST_ID || !GIST_TOKEN) return;
+  if (backupState === 'failed') return;                                                    // (started empty because the restore failed: never overwrite the backup)
+  if (remoteHadData && !Object.keys(accounts).length && !game.players.size) { console.error('gist backup skipped: this server has no accounts at all but the backup does'); return; }
   const world = JSON.stringify(game.exportState()), acc = JSON.stringify(accounts), sum = createHash('sha1').update(world).update(acc).digest('hex'); if (sum === lastBackup) return;
   await gh(`/gists/${GIST_ID}`, { method: 'PATCH', body: JSON.stringify({ files: { 'world.json': { content: world }, 'accounts.json': { content: acc } } }) }); lastBackup = sum;
 }

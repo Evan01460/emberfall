@@ -33,15 +33,18 @@ if (GIST_ID && GIST_TOKEN && !existsSync(WORLD_FILE)) {
   // do NOT start (the host restarts the server and tries again) rather than serve, and then back up, an empty world.
   let last = null;
   for (let attempt = 1; attempt <= 6; attempt++) {
-    try { const g = await gh(`/gists/${GIST_ID}`); let n = 0; for (const name of ['world.json', 'accounts.json']) { const f = g.files?.[name]; if (!f) continue; const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content; if (text) { JSON.parse(text); writeFileSync(join(DATA, name), text); n++; } } remoteHadData = n > 0; backupState = n ? 'restored' : 'empty'; console.log(n ? 'Restored the world from the gist backup' : 'The gist backup is empty — starting fresh'); last = null; break; }
+    try { const g = await gh(`/gists/${GIST_ID}`); let n = 0; for (const name of ['world.json', 'accounts.json']) { const f = g.files?.[name]; if (!f) continue; const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content; if (!text) continue;
+        let obj; try { obj = JSON.parse(text); } catch { if (text.trim().length < 40) continue; throw new Error(`${name} in the gist is not valid JSON`); }   // (a short non-JSON note is a placeholder; a long one is damage, and we refuse to start over it)
+        if (name === 'world.json' ? !(obj && typeof obj === 'object' && obj.players && typeof obj.players === 'object') : !(obj && typeof obj === 'object' && !Array.isArray(obj) && Object.keys(obj).length)) continue;   // an empty placeholder such as {} is not a saved world
+        writeFileSync(join(DATA, name), text); n++; } remoteHadData = n > 0; backupState = n ? 'restored' : 'empty'; console.log(n ? 'Restored the world from the gist backup' : 'The gist backup is empty — starting fresh'); last = null; break; }
     catch (e) { last = e; console.error(`Could not restore from the gist backup (try ${attempt}/6):`, e.message); await new Promise((r) => setTimeout(r, +(process.env.BACKUP_RETRY_MS || 4000) * attempt)); }
   }
   if (last) { backupState = 'failed'; console.error('REFUSING TO START: the backup is configured but cannot be read, and an empty world would overwrite it. Fix BACKUP_GIST_ID / BACKUP_GITHUB_TOKEN (or GitHub being down) and restart. Set BACKUP_ALLOW_EMPTY_START=1 to start anyway.'); if (!process.env.BACKUP_ALLOW_EMPTY_START) process.exit(1); }
 }
 const state = readJson(WORLD_FILE);
 const accounts = readJson(ACC_FILE) ?? {};
-const game = new GameServer({ state: state?.v === 2 ? state : null });
-console.log(state ? `Loaded world: ${Object.keys(state.players).length} characters` : 'Fresh world created');
+const game = new GameServer({ state: state?.v === 2 && state.players ? state : null });
+console.log(state?.v === 2 && state.players ? `Loaded world: ${Object.keys(state.players).length} characters` : 'Fresh world created');
 
 // ── the vault ───────────────────────────────────────────────────────────────
 // On free hosting the disk is wiped whenever the server sleeps or is redeployed. So every player's browser also keeps a copy of their

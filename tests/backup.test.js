@@ -47,3 +47,13 @@ test('a backup that cannot be read is never replaced by an empty world: the serv
     assert.equal(code, 1, `exit code ${code}`); assert.match(h.out, /REFUSING TO START/); assert.equal(gh.patches, 0, 'nothing was written over the backup'); assert.equal(gh.files['world.json'].content, '{"keep":"me"}');
   } finally { h.kill('SIGKILL'); gh.server.close(); rmSync(data, { recursive: true, force: true }); }
 });
+
+test('a placeholder gist (files such as {}) is not a saved world: the server starts fresh instead of crashing, and then backs itself up', async () => {
+  const gh = await fakeGithub(); gh.files = { 'world.json': { content: '{}' }, 'accounts.json': { content: '{}' } };
+  const data = mkdtempSync(join(tmpdir(), 'ef-bk-')); const h = host(data, gh.url, 8944, { BACKUP_EVERY_MS: '300' });
+  try {
+    const first = await up(8944); assert.equal(first.backup, 'empty'); assert.equal(first.characters, 0); assert.deepEqual(await login(8944, 'Placeholder', true), { ok: true });
+    for (let i = 0; i < 40 && !/Placeholder/.test(gh.files['world.json'].content); i++) await sleep(250);
+    assert.ok(/Placeholder/.test(gh.files['world.json'].content), 'the real world replaces the placeholder in the gist');
+  } finally { h.kill('SIGKILL'); gh.server.close(); rmSync(data, { recursive: true, force: true }); }
+});

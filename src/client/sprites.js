@@ -10,6 +10,7 @@ import { parseLook } from '../look.js';
 import { NEW_PROPS, NEW_NODES, tierNode } from './art.js';
 import { rockFamily } from '../rockstyle.js';
 import { LIFE_PROPS } from './life.js';
+import { withCrest } from './crests.js';
 import { designOf, wornHead, wornChest, wornLegs, wornBoot, wornWeapon, bodyColor } from './geardesign.js';
 
 const cache = new Map();
@@ -369,8 +370,8 @@ function person(cls, dir, frame, seed, color, opts = {}) {
       gear(clipHand(DH ? clipHead(p, hx, oy) : p, DW ? (side ? 11 : 13) : null, oy), cls, dir, oy, hx, skin, main, lt, trim, opts);
       if (DH) wornHead(p, DH, hx, oy, side, back, skin);
     }, { outline: null }), opts.small ? 10 : PERSON_W, opts.small ? 16 : PERSON_H), 0.45);
-    const held = opts.noGear ? null : parseLook(opts.look).weapon;
-    return held ? withHeld(body, designOf(held.id), dir, frame) : body;
+    const LK2 = opts.noGear ? {} : parseLook(opts.look), crested = !opts.small && LK2.head ? withCrest(body, designOf(LK2.head.id), dir) : body, held = LK2.weapon;
+    return held ? withHeld(crested, designOf(held.id), dir, frame) : crested;
   });
 }
 

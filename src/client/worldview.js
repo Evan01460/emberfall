@@ -329,7 +329,7 @@ export class WorldView {
   drawNpc(g, p, X, foot, t) {
     if (/Signpost/.test(p.name)) { blit(g, prop('sign'), X, foot); return; }
     const hidden = p.role === 'hidden', cls = NPC_CLS(p.id);
-    blit(g, shadowSprite(12), X, foot); blit(g, personSprite(cls, 'd', Math.floor(t / 700) % 2 ? 2 : 0, (p.x | 0) + 3, NPC_COLORS[p.role] ?? '#556', { noGear: p.id.includes('innkeeper') }), X, foot);
+    blit(g, shadowSprite(12), X, foot); blit(g, personSprite(cls, 'd', Math.floor(t / 700) % 2 ? 2 : 0, (p.x | 0) + 3, NPC_COLORS[p.role] ?? '#556', { noGear: p.id.includes('innkeeper'), ...(hidden || !this.life.attire ? {} : { attire: this.life.attire, attireHead: p.id.includes('innkeeper') }) }), X, foot);
     if (hidden) for (let i = 0; i < 4; i++) cellAt(g, X + Math.cos(t / 400 + i * 1.6) * 14, foot - 22 + Math.sin(t / 330 + i * 1.6) * 14, '#d9c2ff');
     { const dd = dist(G.pos.x, G.pos.y, p.x, p.y); if (dd < 4.2) this.poiTag(dd, () => {
       drawTag(g, p.name, X, foot - 46, hidden ? '#d9c2ff' : '#ffffff');

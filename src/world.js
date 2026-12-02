@@ -703,6 +703,18 @@ LM.islet = function (m, rng, x, y, L) {
   blob(m, x, y, 10, T.SAND, rng); return LM.ruin(m, rng, x, y, { w: 11, h: 8, chest: L.chest ?? 'Drowned Reliquary' });
 };
 
+// A dungeon's way back up lands you just below its cave mouth. Whatever else was built nearby (a ruin, a camp), that landing must be open ground you can walk away from:
+// if it is not, it moves to the nearest tile that is.
+function settleMouths(m) {
+  const keys = Object.keys(m).filter((k) => k.startsWith('mouth_')); if (!keys.length) return m;
+  const ok = reach(m, Math.floor(m.spawn.x), Math.floor(m.spawn.y));
+  for (const k of keys) {
+    const v = m[k], tx = Math.floor(v.x), ty = Math.floor(v.y); if (inb(m, tx, ty) && ok[ty * m.w + tx] && !blockedAt(m, v.x, v.y, 0.3)) continue;
+    let best = null, bd = 1e9; for (let j = -12; j <= 12; j++) for (let i = -12; i <= 12; i++) { const x = tx + i, y = ty + j; if (!inb(m, x, y) || !ok[y * m.w + x] || blockedAt(m, x + 0.5, y + 0.5, 0.3)) continue; const d = i * i + j * j + (j < 0 ? 8 : 0); if (d < bd) { bd = d; best = { x: x + 0.5, y: y + 0.5 }; } }
+    if (best) m[k] = best;
+  }
+  return m;
+}
 function genOutdoor(S) {
   const { id, name, w, h, theme, seed } = S, m = mk(id, name, w, h, S.ground, theme), rng = new Rng(seed);
   m.eliteSpawns = [];
@@ -753,7 +765,7 @@ function genOutdoor(S) {
   for (const o of lifeProps(m, rng, K, theme, [...mobAvoid, ...occ])) occ.push(o);
   stones(m, rng, Math.round(K * 26 * (['desert', 'volcano', 'bonewaste', 'brass'].includes(theme) ? 1.3 : 1)), { avoid: [...mobAvoid, ...occ] });
   ensureReach(m, rng);
-  return m;
+  return settleMouths(m);
 }
 
 // Everything the player is meant to reach must be reachable from the arrival point: carve a road from any pocket that is cut off.
@@ -767,6 +779,29 @@ function ensureReach(m, rng) {
       const ix = Math.floor(tx), iy = Math.floor(ty); if (ix < 0 || iy < 0 || ix >= m.w || iy >= m.h || seen[iy * m.w + ix]) continue;
       let best = null; for (let r = 1; r < 90 && !best; r++) { let bd = 1e9; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue; const x = ix + dx, y = iy + dy; if (x < 0 || y < 0 || x >= m.w || y >= m.h || !seen[y * m.w + x]) continue; const d = dx * dx + dy * dy; if (d < bd) { bd = d; best = { x, y }; } } }
       if (best) { road(m, rng, { x: ix, y: iy }, best, 3); fixed++; }
+    }
+    if (!fixed) break;
+  }
+  joinPockets(m, rng);
+}
+// Anything still cut off after that (a walled tower whose door opens onto a path that ends at the water) is joined by a road from the pocket it is trapped in: flood out of it,
+// find where it comes closest to the part of the map you can walk, and lay the road there.
+const crossesWall = (m, x0, y0, x1, y1) => { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)); for (let i = 1; i < n; i++) { const x = Math.round(x0 + ((x1 - x0) * i) / n), y = Math.round(y0 + ((y1 - y0) * i) / n); const t = m.tiles[y * m.w + x]; if (t === T.WALL || t === T.SHELF) return true; } return false; };   // (a road does not go through the wall of a building)
+function joinPockets(m, rng) {
+  const W = m.w, H = m.h, N = W * H;
+  for (let pass = 0; pass < 4; pass++) {
+    const main = reach(m, Math.floor(m.spawn.x), Math.floor(m.spawn.y)), done = new Uint8Array(N);
+    const targets = [...m.points.map((p) => [p.x, p.y]), ...m.mobSpawns.map((q) => [q.x + 0.5, q.y + 0.5]), ...(m.eliteSpawns ?? []).map((q) => [q.x + 0.5, q.y + 0.5]), ...(m.bossSpawn ? [[m.bossSpawn.x, m.bossSpawn.y]] : []), ...m.portals.map((p) => [p.x + p.w / 2, p.y + p.h / 2])];
+    let fixed = 0;
+    for (const [tx, ty] of targets) {
+      const ix = Math.floor(tx), iy = Math.floor(ty); if (ix < 0 || iy < 0 || ix >= W || iy >= H || done[iy * W + ix]) continue;
+      if ([[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => ix + dx >= 0 && iy + dy >= 0 && ix + dx < W && iy + dy < H && main[(iy + dy) * W + ix + dx])) continue;   // (a solid chest or sign stands on a tile you reach from beside it)
+      let from = null; for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (!from && ix + dx >= 0 && iy + dy >= 0 && ix + dx < W && iy + dy < H && !blockedAt(m, ix + dx + 0.5, iy + dy + 0.5)) from = [ix + dx, iy + dy];
+      if (!from) continue; const flood = reach(m, from[0], from[1]), pocket = []; for (let i = 0; i < N; i++) if (flood[i]) pocket.push([i % W, (i / W) | 0]);   // (reach() lets you through doors, as you can in the game)
+      if (!pocket.length) continue; for (const [x, y] of pocket) done[y * W + x] = 1; done[iy * W + ix] = 1;
+      let best = null, bd = 1e9; const stride = Math.max(1, Math.floor(pocket.length / 500));
+      for (let k = 0; k < pocket.length; k += stride) { const [x, y] = pocket[k]; for (let r = 1; r < 70 && r * r <= bd; r++) { let hit = false; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue; const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H || !main[ny * W + nx]) continue; const d = dx * dx + dy * dy; if (d < bd && !crossesWall(m, x, y, nx, ny)) { bd = d; best = { a: { x, y }, b: { x: nx, y: ny } }; hit = true; } } if (hit) break; } }
+      if (best) { road(m, rng, best.a, best.b, 3); fixed++; }
     }
     if (!fixed) break;
   }
@@ -833,10 +868,10 @@ function genCave(S) {
   for (const [type, n] of Object.entries(S.nodes ?? {})) for (const [x, y] of place(m, rng, n, { gap: 5, avoid: keep })) pt(m, 'node', `${type}${x}_${y}`, x, y, { node: type });
   for (const [x, y] of place(m, rng, S.mobs ?? 36, { gap: 5, avoid: keep })) m.mobSpawns.push({ x, y });
   for (const [x, y] of place(m, rng, S.elites ?? 4, { gap: 22, avoid: keep })) m.eliteSpawns.push({ x, y });
-  const far = place(m, rng, 1, { gap: 2, avoid: [[nodes[0].x, nodes[0].y, Math.round(Math.min(w, h) * 0.45)]] })[0]; if (far) { m.bossSpawn = { x: far[0], y: far[1] }; blob(m, far[0], far[1], 3, S.ground, rng); }
+  const far = place(m, rng, 1, { gap: 2, avoid: [[nodes[0].x, nodes[0].y, Math.round(Math.min(w, h) * 0.45)], ...nodes.slice(1).map((n) => [n.x, n.y, Math.round(Math.min(w, h) * 0.3)])] })[0]; if (far) { m.bossSpawn = { x: far[0], y: far[1] }; blob(m, far[0], far[1], 3, S.ground, rng); }
   chests(m, rng, S.chests ?? 6, { gap: 14, avoid: keep }, S.chestName ?? 'Chest');
   for (const [kind, n, opts] of S.deco ?? []) decoScatter(m, rng, kind, n, opts ?? {}, { gap: 3, avoid: keep });
-  for (const [x, y] of place(m, rng, S.waystones ?? 1, { gap: 30, avoid: [[far?.[0] ?? 0, far?.[1] ?? 0, 18]] })) pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' });
+  for (const [x, y] of place(m, rng, S.waystones ?? 1, { gap: 30, avoid: [[far?.[0] ?? 0, far?.[1] ?? 0, 18], ...nodes.map((n) => [n.x, n.y, 7])] })) pt(m, 'waystone', `waystone${x}`, x, y, { name: 'Waystone' });
   return m;
 }
 
@@ -1009,7 +1044,6 @@ link('greenmeadow', 'w', 0.55, 'saltmere', 'e', 0.5, '< To Saltmere Coast', 'To 
 link('sunscorch', 'e', 0.5, 'emberwaste', 'w', 0.5, 'To the Emberwaste >', '< To Sunscorch Dunes');
 link('emberwaste', 'n', 0.5, 'ruined_citadel', 's', 0.5, 'To the Ruined Citadel ^', 'To the Emberwaste v');
 link('frostpeak', 'n', 0.5, 'crystal_caverns', 's', 0.5, 'To the Crystal Caverns ^', 'To Frostpeak v');
-link('frostpeak', 'w', 0.7, 'ironhold', 'e', 0.45, '< To Ironhold Mines', 'To Frostpeak >');
 link('crystal_caverns', 'n', 0.5, 'moonspire', 's', 0.5, 'To Moonspire Heights ^', 'To the Crystal Caverns v');
 link('emberwaste', 'e', 0.5, 'cinder_foundry', 'w', 0.5, 'To the Cinder Foundry >', '< To the Emberwaste');
 link('ruined_citadel', 'n', 0.5, 'aether_reach', 's', 0.5, 'To Aether Reach ^', 'To the Ruined Citadel v');
@@ -1022,6 +1056,16 @@ link('ruined_citadel', 'n', 0.5, 'aether_reach', 's', 0.5, 'To Aether Reach ^', 
   for (const [a, b, d] of REALM_EDGES) link(a, d, 0.5, b, BACK[d], 0.5, lab(b, d), lab(a, BACK[d]));   // the five new realms
   // the Kingdom of Aurelia, west of Saltmere Coast (src/expansion.js)
   for (const [a, b, d] of KINGDOM_EDGES) { if (a === 'saltmere') link('saltmere', 'w', 0.5, b, 'e', 0.5, `< To ${E.get(b).name} (Lv ${E.get(b).lvl})`, 'To Saltmere Coast >'); else link(a, d, 0.5, b, BACK[d], 0.5, lab(b, d), lab(a, BACK[d])); }
+  // SEAMS. The world map lays the regions out on a grid, so two regions that sit side by side must really touch: wherever neighbours are close enough in level to walk between, a road joins
+  // them (the rest are divided by a mountain wall, which the map draws). Every link above already points the way the map says; these are the neighbours that had no road.
+  const nameOf = (id) => E.get(id)?.name ?? Z[id]?.name ?? id, lvlOf = (id) => E.get(id) ? ` (Lv ${E.get(id).lvl})` : '';
+  const SEAMS = [['emberwaste', 's', 'ironhold'], ['aurelia_vinewatch', 's', 'mistfen'], ['aurelia_hearthmoor', 'e', 'aurelia_highmarch'],
+    ['far_p02', 's', 'far_s00'], ['far_p03', 's', 'far_s01'], ['far_p05', 's', 'far_s02'], ['far_p07', 's', 'far_s03'], ['far_s05', 's', 'far_s04'], ['far_p27', 'e', 'far_p29'], ['far_p28', 'e', 'far_p27'],
+    ['rlm_reef_08', 'e', 'rlm_reef_06'], ['rlm_gear_01', 's', 'rlm_spore_07'], ['rlm_gear_07', 's', 'rlm_spore_03'], ['rlm_spore_06', 'e', 'rlm_spore_08'], ['rlm_spore_07', 'e', 'rlm_gear_07']];
+  for (const [a, d, b] of SEAMS) { if (!Z[a] || !Z[b]) throw new Error(`SEAM ${a} / ${b}: no such region`); const ar = ARROW[d], back = ARROW[BACK[d]]; link(a, d, 0.5, b, BACK[d], 0.5, d === 'w' ? `< To ${nameOf(b)}${lvlOf(b)}` : d === 'e' ? `To ${nameOf(b)}${lvlOf(b)} >` : `To ${nameOf(b)}${lvlOf(b)} ${ar}`, BACK[d] === 'w' ? `< To ${nameOf(a)}${lvlOf(a)}` : BACK[d] === 'e' ? `To ${nameOf(a)}${lvlOf(a)} >` : `To ${nameOf(a)}${lvlOf(a)} ${back}`); }
+  // the two hand-built neighbours (Whispering Quarry, Gloomwood) get their northern gates in openNewExits(); this is the road down to them
+  Z.sunscorch.portals.push({ side: 's', at: 0.5, label: 'To Whispering Quarry v', to: { map: 'quarry', ...edgeArrive('quarry', 'n', 36.5) } });
+  Z.saltmere.portals.push({ side: 's', at: 0.5, label: 'To Gloomwood v', to: { map: 'gloomwood', ...edgeArrive('gloomwood', 'n', 30.5) } });
   // a dangerous shortcut: from Moonspire Heights over the mountains straight into the western ring
   const wm = [...E.values()].find((e) => e.gx === 0 && e.gy === -5);
   link('moonspire', 'n', 0.5, wm.id, 's', 0.5, `Moonlit Pass: ${wm.name} (Lv ${wm.lvl}) ^`, 'To Moonspire Heights v');
@@ -1067,6 +1111,8 @@ function openNewExits(m) {
   if (m.id === 'town') { rect(m, 16, 0, 4, 10, T.PATH); portal(m, 16, 0, 4, 1, { map: 'greenmeadow', ...approach('greenmeadow', 's', 0.5) }, 'To Greenmeadow ^'); }
   if (m.id === 'quarry') { rect(m, 50, 26, 14, 5, T.PATH); portal(m, 63, 26, 1, 5, { map: 'ironhold', ...approach('ironhold', 'w', 0.5) }, 'To Ironhold Mines >'); }
   if (m.id === 'gloomwood') { rect(m, 0, 8, 8, 5, T.PATH); portal(m, 0, 8, 1, 5, { map: 'mistfen', ...approach('mistfen', 'e', 0.5) }, '< To Mistfen Marsh'); }
+  if (m.id === 'quarry') { rect(m, 34, 0, 5, 18, T.PATH); portal(m, 34, 0, 5, 1, { map: 'sunscorch', ...approach('sunscorch', 's', 0.5) }, 'To Sunscorch Dunes ^'); }   // north to the dunes
+  if (m.id === 'gloomwood') { rect(m, 28, 0, 5, 14, T.PATH); portal(m, 28, 0, 5, 1, { map: 'saltmere', ...approach('saltmere', 's', 0.5) }, 'To Saltmere Coast ^'); }   // north to the coast
 }
 
 // ── HIDDEN PLACES ────────────────────────────────────────────────────────────────────

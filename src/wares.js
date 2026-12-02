@@ -33,6 +33,16 @@ const STYLE = {
   star:    { gear: ['staff', 'cowl', 'locket'],        ux: ['spellweave', 'manawell', 'hexbound'], dr: [['Moonmilk', ['clarity', 'renewal']], ['Listener\'s Draught', ['arcane_surge', 'focus']]] },
   kingdom: { gear: ['sword', 'plate', 'wardring'],     ux: ['oathward', 'ironhide', 'warbound'], dr: [['Royal Reserve', ['mend', 'ironskin']], ['Court Tonic', ['focus', 'clarity']]] },
 };
+// WHAT EACH PLACE FIGHTS WITH. Towns of one culture do not all sell the same weapon: the nth town of a culture takes the nth weapon of its pool, so neighbours differ and the
+// pools follow how people live (harbours sell rapiers and pirates' revolvers, marsh-folk spears and bows, clockwork towns revolvers and hammers, smiths hammers and mauls, hill
+// farmers bows and spears...). The kingdom's five towns are listed one by one, each with the armour of its own trade.
+const WEAPONS = {
+  ashen: ['hammer', 'mace', 'sword'], frost: ['mace', 'spear', 'bow'], marsh: ['spear', 'bow'], dune: ['rapier', 'bow', 'spear'], sylvan: ['bow', 'spear', 'sword'], ruin: ['sword', 'mace', 'spear'],
+  bone: ['staff', 'wand', 'mace'], storm: ['bow', 'spear', 'rapier'], abyss: ['hammer', 'mace'], crystal: ['wand', 'staff'], sky: ['staff', 'staff', 'wand'], void: ['sword', 'spear', 'mace'],
+  reef: ['rapier', 'pistol', 'spear'], gear: ['pistol', 'hammer', 'pistol'], spore: ['wand', 'bow', 'staff'], wyrm: ['mace', 'spear', 'hammer'], star: ['staff', 'wand'],
+  kingdom: ['bow', 'sword', 'spear', 'mace', 'rapier'],
+};
+const ARMOURS = { kingdom: ['coat', 'plate', 'plate', 'mail', 'coat'] };
 // What town gear costs: hours of a typical player's gold income at that level (about 1150 gilt per level per hour of killing, see scripts/balance.mjs), so a piece is an evening's
 // saving rather than a few minutes' loot. The first piece is open to everybody, the second needs the town's trust (renown "Known"), the third its regard ("Trusted"), and each piece
 // can be bought once per real day. (They used to cost three to five minutes of income, and were stronger than the same metal crafted.)
@@ -40,10 +50,11 @@ export const RENOWN_NEED = [0, 150, 600];
 export const shopPrice = (level, n = 0) => Math.round((1150 * Math.max(6, level) * (1.2 + level * 0.018 + n * 0.35)) / 3 / 10) * 10;   // (the vendor then charges WARE_MARKUP x this, see economy.js)
 export function buildWares({ ITEMS, TIERS, ARCH, registerGear, VILLAGES, extra = {} }) {
   const tierFor = (L) => { let t = TIERS[0]; for (const x of TIERS) if (x.lvl <= L + 2) t = x; return t; };
-  const towns = { ...HAND_TOWNS, ...VILLAGES, ...extra };
+  const towns = { ...HAND_TOWNS, ...VILLAGES, ...extra }, nth = {};
   for (const [key, v] of Object.entries(towns)) {
-    const St = STYLE[v.culture] ?? STYLE.ruin, T = tierFor(v.level), ti = TIERS.indexOf(T), gear = [];
-    St.gear.forEach((ak, n) => {
+    const St = STYLE[v.culture] ?? STYLE.ruin, T = tierFor(v.level), ti = TIERS.indexOf(T), gear = [], i = nth[v.culture] = (nth[v.culture] ?? -1) + 1, wp = WEAPONS[v.culture], ap = ARMOURS[v.culture];
+    const kinds = [wp ? wp[i % wp.length] : St.gear[0], ap ? ap[i % ap.length] : St.gear[1], St.gear[2]];
+    kinds.forEach((ak, n) => {
       const A = ARCH[ak]; if (!A) return; const id = `w_${key}_${n}`, boost = 1.0;
       ITEMS[id] = { n: `${v.town} ${A.name}`, k: 'gear', slot: A.slot, icon: '', fits: A.fits, ware: key, ux: [St.ux[n % St.ux.length]], ...statBlock(T, A, boost, ti), q0: 0.7,
         desc: `Made in ${v.town}, and sold nowhere else. ${UX[St.ux[n % St.ux.length]].name}.` };

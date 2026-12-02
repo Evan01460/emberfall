@@ -7,6 +7,9 @@ import { blit, drawTag, drawText, cellAt, C, hash, q } from './px.js';
 import { personSprite, shadowSprite, prop } from './sprites.js';
 import { critterSprite, lifeProp } from './life.js';
 import { uiIcon } from './icons.js';
+import { attireFor } from './attire.js';
+import { WARES } from '../wares.js';
+import { regionKey, FAUNA, CRIT, WATER, GLOW } from './fauna.js';
 
 const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
 let fcKey = -1, fcMap = '', fcList = [];                      // the folk of a map are worked out once per frame, not once for drawing and again for every interaction check
@@ -15,13 +18,14 @@ export const srvTime = () => (G.snapNow != null ? G.snapNow + (performance.now()
 export const eventCtx = () => null;                                                                    // (the world-wide events are gone; villagers keep to their own day)
 
 // which animals live where: a few, in the open country, never in or near a village or a building
-const FAUNA = { main: ['sparrow', 'butterfly', 'rabbit', 'rabbit', 'deer', 'frog'], snow: ['rabbit', 'sparrow', 'deer'], desert: ['sparrow', 'frog'], swamp: ['frog', 'frog', 'sparrow', 'butterfly'], fungal: ['butterfly', 'frog'], coral: ['sparrow', 'butterfly', 'frog'], volcano: ['crow'], bonewaste: ['crow'], brass: ['sparrow'], astral: ['butterfly'] };
 const WALK = new Set([T.GRASS, T.SAND]);
 
 export class LifeView {
-  constructor() { this.critters = []; this.mapId = null; this.barkAt = new Map(); this.seed = 1; this.last = 0; this.bld = null; this.hubs = []; this.nextSpawn = 0; }
+  constructor() { this.critters = []; this.attire = null; this.theme = null; this.culture = null; this.region = 'main'; this.mapId = null; this.barkAt = new Map(); this.seed = 1; this.last = 0; this.bld = null; this.hubs = []; this.nextSpawn = 0; }
   setMap(id) {
     this.mapId = id; this.critters = []; this.barkAt.clear(); this.seed = 1; this.last = performance.now(); this.nextSpawn = 0; const m = getMap(id);
+    this.attire = attireFor(m.theme, WARES[id]?.culture ?? null);                       // what the people of this region wear (attire.js)
+    this.theme = m.theme; this.culture = WARES[id]?.culture ?? null; this.region = regionKey(id, m.theme);
     this.hubs = m.points.filter((p) => p.kind === 'npc' && (p.role === 'vendor' || p.role === 'tavern')).map((p) => [p.x, p.y]);
     // every tile within two of a building or a paved place is off limits to the animals
     const w = m.w, h = m.h, mark = new Uint8Array(w * h); this.bld = new Uint8Array(w * h);
@@ -33,19 +37,18 @@ export class LifeView {
   calm(m, x, y) { const tx = Math.floor(x), ty = Math.floor(y); if (tx < 2 || ty < 2 || tx >= m.w - 2 || ty >= m.h - 2) return false; const i = ty * m.w + tx; return WALK.has(m.tiles[i]) && !this.bld[i] && !blockedAt(m, x, y, 0.3); }
   // ── the animals: few, slow, and keeping to themselves ───────────────────────
   updateCritters(dt, m, now) {
-    if (!m.shape || m.cave) return; const px = G.pos.x, py = G.pos.y, night = (() => { const p = dayPhase(srvTime()); return p >= 0.5 && p < 0.95; })(), kinds = FAUNA[m.theme] ?? FAUNA.main, want = night ? 4 : 7;
-    this.critters = this.critters.filter((c) => dist(c.x, c.y, px, py) < 26 && !c.gone && !(night && c.kind !== 'firefly' && c.kind !== 'frog') && !(!night && c.kind === 'firefly'));
+    if (!m.shape || m.cave) return; const px = G.pos.x, py = G.pos.y, night = (() => { const p = dayPhase(srvTime()); return p >= 0.5 && p < 0.95; })(), F = FAUNA[this.region] ?? FAUNA.main, kinds = night ? F.night : F.day, want = night ? 4 : 7;
+    this.critters = this.critters.filter((c) => dist(c.x, c.y, px, py) < 26 && !c.gone && (night ? F.night : F.day).includes(c.kind));
     if (this.critters.length < want && now > this.nextSpawn) {                                                                  // at most one new animal every couple of seconds, out of sight
       this.nextSpawn = now + 2200 + this.rnd() * 2500;
       const a = this.rnd() * Math.PI * 2, r = 12 + this.rnd() * 10, x = px + Math.cos(a) * r, y = py + Math.sin(a) * r;
-      let kind = night ? (this.rnd() < 0.7 ? 'firefly' : 'frog') : kinds[Math.floor(this.rnd() * kinds.length)];
-      if (this.calm(m, x, y) && !this.hubs.some(([hx, hy]) => dist(hx, hy, x, y) < 16) && !this.critters.some((c) => dist(c.x, c.y, x, y) < 5) && (kind !== 'frog' || this.nearWater(m, x, y)) && (kind !== 'firefly' || this.nearWater(m, x, y))) {
-        this.critters.push({ kind, x, y, hx: x, hy: y, tx: x, ty: y, t: now + this.rnd() * 4000, z: kind === 'butterfly' || kind === 'firefly' ? 12 + this.rnd() * 10 : 0, fl: 0, flee: 0, ph: this.rnd() * 6.28, d: 1 });
+      const kind = kinds[Math.floor(this.rnd() * kinds.length)];
+      if (this.calm(m, x, y) && !this.hubs.some(([hx, hy]) => dist(hx, hy, x, y) < 16) && !this.critters.some((c) => dist(c.x, c.y, x, y) < 5) && (!WATER.has(kind) || this.nearWater(m, x, y))) {
+        this.critters.push({ kind, x, y, hx: x, hy: y, tx: x, ty: y, t: now + this.rnd() * 4000, z: CRIT[kind]?.[0] === 'fly' ? 12 + this.rnd() * 10 : 0, fl: 0, flee: 0, ph: this.rnd() * 6.28, d: 1 });
       }
     }
     for (const c of this.critters) {
-      const d = dist(c.x, c.y, px, py), fly = c.kind === 'butterfly' || c.kind === 'firefly', bird = c.kind === 'sparrow' || c.kind === 'crow';
-      const spd = fly ? 0.35 : c.kind === 'deer' ? 1.3 : c.kind === 'rabbit' ? 1.1 : bird ? 0.6 : 0.5, scare = bird ? 2.6 : c.kind === 'deer' ? 4 : c.kind === 'rabbit' ? 2.4 : c.kind === 'frog' ? 1.6 : 0;
+      const d = dist(c.x, c.y, px, py), [type, spd, scare] = CRIT[c.kind] ?? ['walk', 0.5, 0], fly = type === 'fly', bird = type === 'bird';
       if (scare && d < scare && !c.flee) { c.flee = now + 1800; const a = Math.atan2(c.y - py, c.x - px); c.tx = c.x + Math.cos(a) * 5; c.ty = c.y + Math.sin(a) * 5; if (bird) c.fl = 1; }
       if (c.flee && now > c.flee) { c.flee = 0; c.fl = 0; c.t = now + 4000; }
       if (!c.flee && now > c.t) { c.t = now + 4500 + this.rnd() * 8000; if (this.rnd() < 0.6) { const a = this.rnd() * 6.28, r = 0.8 + this.rnd() * (fly ? 3 : 2); c.tx = c.hx + Math.cos(a) * r; c.ty = c.hy + Math.sin(a) * r; } else { c.tx = c.x; c.ty = c.y; } }
@@ -58,11 +61,14 @@ export class LifeView {
   }
   nearWater(m, x, y) { for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (m.tiles[(Math.floor(y) + j) * m.w + Math.floor(x) + i] === T.WATER) return true; return false; }
   drawCritter(g, c, t) {
-    const fly = c.kind === 'butterfly' || c.kind === 'firefly', X = c.x * TS, Y = c.y * TS + (fly ? Math.sin(t / 900 + c.ph) * 4 : 0), z = c.z;
-    if (c.kind === 'firefly') { const on = Math.sin(t / 650 + c.ph * 3) > -0.2; if (on) { g.fillStyle = 'rgba(255,240,140,.22)'; g.fillRect(q(X - 6), q(Y - z - 6), 12, 12); blit(g, critterSprite('firefly', Math.floor(t / 300) % 2), X, Y - z); } return; }
+    const type = CRIT[c.kind]?.[0] ?? 'walk', fly = type === 'fly', X = c.x * TS, Y = c.y * TS + (fly ? Math.sin(t / 900 + c.ph) * 4 : 0), z = c.z, glow = GLOW[c.kind];
     if (fly || z > 0) blit(g, shadowSprite(6), X, Y + 4);
-    let f = 0, spr; switch (c.kind) { case 'butterfly': f = Math.floor(t / 130 + c.ph) % 4; break; case 'sparrow': case 'crow': f = c.fl ? Math.floor(t / 90) % 2 : 0; break; case 'rabbit': f = c.moving ? Math.floor(t / 110) % 2 : 0; break; case 'deer': f = c.moving ? Math.floor(t / 180) % 2 : 0; break; case 'frog': f = c.moving ? 1 : 0; break; default: break; }
-    spr = critterSprite(c.kind, f); if (c.d < 0) { g.save(); g.translate(q(X), 0); g.scale(-1, 1); blit(g, spr, 0, Y - z); g.restore(); } else blit(g, spr, X, Y - z);
+    let f = 0;
+    if (c.kind === 'butterfly') f = Math.floor(t / 130 + c.ph) % 4; else if (fly) f = Math.floor(t / 120 + c.ph) % 2; else if (type === 'bird') f = c.fl ? Math.floor(t / 90) % 2 : 0; else f = c.moving ? Math.floor(t / (c.kind === 'deer' || c.kind === 'reindeer' ? 180 : 130)) % 2 : 0;
+    if (c.kind === 'firefly') { const on = Math.sin(t / 650 + c.ph * 3) > -0.2; if (!on) return; f = Math.floor(t / 300) % 2; }
+    // lights glow in crisp pixels (a dim cross round the body), never a translucent smear
+    if (glow && (c.kind !== 'firefly' || f >= 0) && (c.kind !== 'salamander' || (Math.floor(t / 400) % 2))) { const gx = q(X), gy = q(Y - z - (c.kind === 'firefly' ? 0 : 6)); g.fillStyle = glow[1]; for (const [dx, dy] of [[-C * 2, 0], [C * 2, 0], [0, -C * 2], [0, C * 2]]) g.fillRect(gx + dx, gy + dy, C, C); }
+    const spr = critterSprite(c.kind, f); if (c.d < 0) { g.save(); g.translate(q(X), 0); g.scale(-1, 1); blit(g, spr, 0, Y - z); g.restore(); } else blit(g, spr, X, Y - z);
   }
 
   // ── people ────────────────────────────────────────────────────────────────
@@ -70,7 +76,7 @@ export class LifeView {
   drawFolkOne(g, f, p, t, now) {
     const X = q(p.x * TS), hop = p.mood === 'cheer' ? Math.abs(Math.sin(t / 240 + f.seed)) * 6 : 0, Y = q(p.y * TS + 8), moving = p.moving, fr = moving ? Math.floor(t / (p.mood === 'afraid' ? 90 : 160)) % 4 : 0;
     let dir = p.dir; const dd = dist(G.pos.x, G.pos.y, p.x, p.y); if (!moving && dd < 4 && p.mood !== 'sing') dir = Math.abs(G.pos.x - p.x) > Math.abs(G.pos.y - p.y) ? (G.pos.x > p.x ? 'r' : 'l') : G.pos.y > p.y ? 'd' : 'u';       // turns to look at you
-    const spr = personSprite(f.cls, dir, fr, f.seed, f.color, { noGear: true, small: f.small }); if (p.mood === 'camp') blit(g, prop('crates', 0), X + 30, Y); this.personAt(g, spr, X, Y, hop);
+    const spr = personSprite(f.cls, dir, fr, f.seed, f.color, { noGear: true, small: f.small, attire: this.attire ?? undefined }); if (p.mood === 'camp') blit(g, prop('crates', 0), X + 30, Y); this.personAt(g, spr, X, Y, hop);
     const top = Y - spr.height * C - 4 - hop;
     // only the person you are closest to is labelled (and may speak); the rest just go about their day. Markers: an elder who may have work for you, a peddler with wares.
     if (dd < 3.8) this.view.poiTag(dd, () => {

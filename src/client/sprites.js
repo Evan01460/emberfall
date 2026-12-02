@@ -11,6 +11,7 @@ import { NEW_PROPS, NEW_NODES, tierNode } from './art.js';
 import { rockFamily } from '../rockstyle.js';
 import { LIFE_PROPS } from './life.js';
 import { withCrest } from './crests.js';
+import { drawAttire } from './attire.js';
 import { designOf, wornHead, wornChest, wornLegs, wornBoot, wornWeapon, bodyColor } from './geardesign.js';
 
 const cache = new Map();
@@ -342,7 +343,7 @@ export const PERSON_W = 13, PERSON_H = 21;       // people are drawn at ~80% of 
 // Armour worn on the body (see look.js): the colour of each piece comes from its style (cloth / leather / chain / plate) and its metal tier.
 const armCol = (pc) => styleColor(pc.t, pc.s);
 function person(cls, dir, frame, seed, color, opts = {}) {
-  return memo(`P:${cls}:${dir}:${frame}:${seed}:${color}:${opts.glow ?? ''}:${opts.noGear ?? ''}:${opts.look ?? ''}:${opts.small ?? ''}`, () => {
+  return memo(`P:${cls}:${dir}:${frame}:${seed}:${color}:${opts.glow ?? ''}:${opts.noGear ?? ''}:${opts.look ?? ''}:${opts.small ?? ''}:${opts.attire ?? ''}:${opts.attireHead ?? ''}`, () => {
     if (dir === 'l') return flipped(person(cls, 'r', frame, seed, color, opts));
     const body = volumize(shrink(sprite(16, 26, (p) => {
       const LK = parseLook(opts.look), DH = LK.head && designOf(LK.head.id), DC = LK.chest && designOf(LK.chest.id), DL = LK.legs && designOf(LK.legs.id), DF = LK.feet && designOf(LK.feet.id), DW = LK.weapon && designOf(LK.weapon.id), skin = SKIN[seed % 4], hair = HAIR[(seed >> 2) % HAIR.length], main = DC ? bodyColor(DC) : color, dk = shade(main, 0.62), lt = tint(main, '#ffffff', 0.3);
@@ -365,6 +366,7 @@ function person(cls, dir, frame, seed, color, opts = {}) {
       if (back) { p.r(hx, oy - 1, 8, 8, hair); p.r(hx + 1, oy + 7, 6, 1, hair); }
       else if (side) { p.r(hx, oy - 1, 8, 4, hair); p.r(hx, oy + 2, 3, 5, hair); p.p(hx + 6, oy + 4, '#1c1224'); p.p(hx + 7, oy + 5, shade(skin, 0.8)); }
       else { p.r(hx, oy - 1, 8, 3, hair); p.r(hx, oy + 2, 1, 3, hair); p.r(hx + 7, oy + 2, 1, 3, hair); p.p(hx + 1, oy - 1, tint(hair, '#ffffff', 0.25)); p.p(hx + 2, oy + 4, '#1c1224'); p.p(hx + 5, oy + 4, '#1c1224'); p.p(hx + 3, oy + 6, shade(skin, 0.75)); p.p(hx + 4, oy + 6, shade(skin, 0.75)); }
+      if (opts.attire) drawAttire(p, opts.attire, { oy, hx, tx, tw, side, back, skin }, seed, opts.attireHead !== false);   // what the people of this region wear
       if (opts.noGear) { if (DH) wornHead(p, DH, hx, oy, side, back, skin); return; }
       // a worn helmet replaces the class's own hat: its drawing is kept off the head, and the helmet goes on top
       gear(clipHand(DH ? clipHead(p, hx, oy) : p, DW ? (side ? 11 : 13) : null, oy), cls, dir, oy, hx, skin, main, lt, trim, opts);

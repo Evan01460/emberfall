@@ -181,6 +181,10 @@ Eight more raids, one for every band of levels, each with its own bosses, its ow
 
 `desktop/` builds `Emberfall.exe` (Windows) and a Linux build: an installable window with an icon, splash screen and F11 full screen that keeps the game up to date by itself from the server (`/version.json` fingerprint, verified download). See DESKTOP.md.
 
+### Exchange: fast, searchable, and it keeps your place (protocol 17)
+
+The Exchange used to build a row (with an icon and a chart) for every one of ~1,900 tradeable items on every update, and the server sent a ~900 KB market snapshot on every trade. Now the item list is virtual (only the rows in view exist) and opens in about 0.1 s, the server sends a slim view (a supply summary for every item; full listings and price history only for the item you select, via `market.sel`), updates repaint only what changed, and there is a **search box** (type `iron sword`, `moonsilver`, `tonic`; Esc clears) plus a type-to-search item picker on the Orders tab. Every window now keeps its scroll position when the server refreshes it, instead of jumping back to the top.
+
 ## The five new realms
 
 Past the ring of the Far Reaches lie five realms with **45 more regions** (levels 51–100), each hung off a region of the ring (Hollowed Bastion, Shattered Cathedral, Gloam Bog, Celestial Reaches and Unwritten Fringe respectively) and reached by its own portals: **The Sporewilds** (from the east hub road; Lv 51–71), **The Clockwork Dominion** (Lv 63–84), **The Sunken Archipelago** (Lv 75–92), **The Dragonbone Wastes** (Lv 79–100) and **The Starfall Reaches** (Lv 96–100). Each has its own landscape palette and trees (palms, brass steam pylons, giant fungi, rib-bone arches, crystal spires), villages, camps, ruins, a lair boss, a waystone and dungeons.

@@ -6,6 +6,7 @@ import { WARES, shopPrice, RENOWN_NEED } from '../src/wares.js';
 import { VENDOR_DAILY_CAP } from '../src/economy.js';
 import { ITEMS, NODE_TYPES } from '../src/data.js';
 import * as R from '../src/rules.js';
+import { getMap } from '../src/world.js';
 
 const mk = () => { const clock = { t: 5 * 86400000 }, srv = new GameServer({ seed: 9, now: () => clock.t }), conn = { msgs: [], send(m) { this.msgs.push(m); }, session: null }; assert.ok(srv.join(conn, { name: 'Buyer', create: { classId: 'warrior' } }).ok); return { srv, S: conn.session, conn, clock }; };
 
@@ -39,4 +40,14 @@ test('shop gear: priced by the gold a level earns, gated by renown, one of each 
   srv.on_vendor_ware(S, { kind: 'gear', id: cheap }); assert.equal(S.P.gear.length, n0 + 1, 'only one a day'); assert.equal(srv.wareView(key, S.P).gear.find((g) => g.id === cheap).sold, true);
   clock.t += 86400000; assert.equal(srv.wareView(key, S.P).gear.find((g) => g.id === cheap).sold, false, 'tomorrow the shelf is full again');
   S.P.renown[key] = ITEMS[high].renownNeed; assert.equal(srv.wareView(key, S.P).gear.find((g) => g.id === high).locked, false); srv.on_vendor_ware(S, { kind: 'gear', id: high }); assert.equal(S.P.gear.length, n0 + 2, 'with enough renown the good piece sells');
+});
+
+test('the Exchange view is slim: a supply summary for every item, full listings and history only for the selected item and your own', () => {
+  const { srv, S, conn } = mk(); const board = getMap('town').points.find((p) => p.kind === 'exchange'); srv.travel(S, 'town', board.x + 1, board.y); srv.interact?.(S, { id: board.id }) ?? srv.handle(conn, { t: 'interact', id: board.id });
+  const v0 = srv.marketView(S, 'main'), bytes = JSON.stringify(v0).length; assert.ok(bytes < 260000, `the market view is ${bytes} bytes`); assert.equal(v0.sel, null); assert.equal(v0.hist, null); assert.ok(Object.keys(v0.sup).length > 100, 'a supply line for every item on sale');
+  assert.equal(v0.listings.filter((l) => !l.mine).length, 0, 'no other player\'s listings until an item is selected');
+  const itemWithStock = Object.keys(v0.sup)[0]; srv.handle(conn, { t: 'market.sel', id: itemWithStock }); const v1 = conn.msgs.filter((m) => m.t === 'market').at(-1).view;
+  assert.equal(v1.sel, itemWithStock); assert.ok(v1.listings.length > 0 && v1.listings.every((l) => l.itemId === itemWithStock || l.mine), 'only the selected item\'s listings'); assert.ok(Array.isArray(v1.hist) && v1.hist.length > 1);
+  assert.equal(v1.sup[itemWithStock][0], srv.markets.main.listings.filter((l) => l.itemId === itemWithStock).reduce((n, l) => n + l.qty, 0), 'the summary counts every unit for sale');
+  const before = conn.msgs.length; srv.handle(conn, { t: 'market.sel', id: 'not_an_item' }); assert.equal(conn.msgs.length, before, 'an unknown item is ignored');
 });

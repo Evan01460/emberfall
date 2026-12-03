@@ -476,14 +476,20 @@ export class GameServer {
   }
 
   // ── markets ───────────────────────────────────────────────────────────────
+  // What the Exchange window needs, and no more (it used to be ~900 KB, sent on every trade): prices to one decimal, a one-line summary of the supply of every item (units for sale, cheapest
+  // price), and the full listings only of the item the player has selected (S.market.sel, set by market.sel) and of their own. The price history is sent for the selected item only.
   marketView(S, mid) {
-    const m = this.markets[mid], P = S.P;
+    const m = this.markets[mid], P = S.P, sel = S.market?.sel ?? null, r1 = (x) => Math.round(x * 10) / 10, r2 = (x) => Math.round(x * 100) / 100, sup = {};
+    for (const l of m.listings) { const e = sup[l.itemId] ??= [0, l.price, 0]; e[0] += l.qty; if (l.price <= e[1]) { e[1] = l.price; e[2] = Math.round(listingValue(m, l) * 10) / 10; } }
     return {
-      id: mid, day: m.day, base: m.base, fair: m.fair, history: Object.fromEntries(Object.entries(m.history).map(([k, v]) => [k, v.slice(-24)])), trend: Object.fromEntries(Object.keys(m.fair).map((k) => [k, trend(m, k)])),
+      id: mid, day: m.day, sel, fair: Object.fromEntries(Object.entries(m.fair).map(([k, x]) => [k, r1(x)])), trend: Object.fromEntries(Object.keys(m.fair).map((k) => [k, r2(trend(m, k))])), sup,
+      hist: sel && m.history[sel] ? m.history[sel].slice(-24).map(r1) : null,
       orders: this.orders.map((o) => this.orderView(o, P)), hint: P.classId === 'broker' ? m.hint : null, events: m.events.map((e) => ({ id: e.id, days: e.days, bump: e.bump, text: e.text })), news: m.news, fee: R.feeRate(P),
-      listings: m.listings.map((l) => ({ id: l.id, seller: l.seller, bot: l.bot, mine: l.sellerId === P.id, itemId: l.itemId, qty: l.qty, price: l.price, q: l.q ?? null, affix: l.affix ?? null, x: l.x ?? null, age: l.age, val: Math.round(listingValue(m, l) * 10) / 10 })),
+      listings: m.listings.filter((l) => l.sellerId === P.id || l.itemId === sel).map((l) => ({ id: l.id, seller: l.seller, bot: l.bot, mine: l.sellerId === P.id, itemId: l.itemId, qty: l.qty, price: l.price, q: l.q ?? null, affix: l.affix ?? null, x: l.x ?? null, age: l.age, val: Math.round(listingValue(m, l) * 10) / 10 })),
     };
   }
+  // the player picked an item in the Exchange: from now on the view carries that item's listings and price history
+  on_market_sel(S, m) { if (!S.market || !this.marketOk(S, S.market.id) || !ITEMS[m?.id] || ITEMS[m.id].k === 'quest') return; S.market.sel = m.id; S.conn.send({ t: 'market', view: this.marketView(S, S.market.id) }); }
   pushMarket(mid) {
     for (const S of this.sessions.values()) if (S.market?.id === mid) S.conn.send({ t: 'market', view: this.marketView(S, mid) });
   }

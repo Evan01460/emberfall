@@ -39,13 +39,20 @@ export function openWindow(name, title, build, { wide = false, onClose = null, i
   const back = h('div', { class: 'win-back' }, el);
   back.addEventListener('mousedown', (e) => { if (e.target === back) closeWindow(name); });
   document.body.append(back); blockInput(1);
-  const w = { el: back, body, onClose, build }; w.render = () => { body.replaceChildren(build(w)); };
+  // Re-rendering a window (the server pushes fresh data all the time) must not throw the player back to the top: the scroll position of the window and of every scrolling box inside it
+  // (found by a data-scroll name, else by their place in the tree) is put back, as long as the same tab/filter is showing (a different tab starts at the top).
+  const sig = () => [...body.querySelectorAll('.btn.gold')].map((b) => b.textContent).join('|') + '#' + (body.querySelector('h2, h3')?.textContent ?? '');
+  const w = { el: back, body, onClose, build }; w.render = () => {
+    const keep = [], mark = (el, path) => { if (el.scrollTop > 0 || el.scrollLeft > 0) keep.push({ path, key: el.dataset?.scroll ?? null, top: el.scrollTop, left: el.scrollLeft }); [...el.children].forEach((c, i) => mark(c, `${path}/${i}`)); }, before = sig(); mark(body, '');
+    body.replaceChildren(build(w));
+    if (keep.length && sig() === before) { const find = (k) => (k.key ? body.querySelector(`[data-scroll="${k.key}"]`) : null) ?? (k.path ? k.path.split('/').slice(1).reduce((el, i) => el?.children?.[+i], body) : body); const put = () => { for (const k of keep) { const el = find(k); if (el) { el.scrollTop = k.top; el.scrollLeft = k.left; } } }; put(); requestAnimationFrame(put); }
+  };
   open[name] = w; w.render(); return w;
 }
 export function closeWindow(name) { const w = open[name]; if (!w) return; delete open[name]; w.el.remove(); blockInput(-1); w.onClose?.(); }
 export const isOpen = (n) => !!open[n];
 export const closeAll = () => Object.keys(open).forEach(closeWindow);
-export const refreshWindow = (n) => open[n]?.render();
+export const refreshWindow = (n, resetScroll = false) => { const w = open[n]; if (!w) return; w.render(); if (resetScroll) { w.body.scrollTop = 0; w.body.querySelectorAll('[data-scroll]').forEach((e) => { e.scrollTop = 0; }); } };
 export const topWindow = () => Object.keys(open).at(-1);
 
 const itemLabel = (id, n) => h('span', { class: 'item' }, I.item(id, 22), n != null ? `${n}x ` : '', ITEMS[id].n);
@@ -365,41 +372,76 @@ export function openExchange(view) {
   G.market = view; G.seen[view.id] = { fair: view.fair, day: view.day };
   openWindow('exchange', view.id === 'main' ? 'Lanternfall Exchange' : 'Shadow Bazaar', () => buildExchange(), { wide: true, onClose: () => { G.market = null; }, icon: 'scales' });
 }
-export function updateExchange(view) { G.market = view; G.seen[view.id] = { fair: view.fair, day: view.day }; if (isOpen('exchange') && !document.activeElement?.closest?.('.win-body input, .win-body select')) refreshWindow('exchange'); }
+export function updateExchange(view) {
+  G.market = view; G.seen[view.id] = { fair: view.fair, day: view.day };
+  if (!isOpen('exchange')) return;
+  const typing = !!document.activeElement?.closest?.('.win-body input, .win-body select');
+  if (exView === 'market' && exCtl && exSig(view) === exSigNow) return exCtl.update();       // the common case: prices or listings changed; repaint the visible rows and the detail card only
+  if (!typing) refreshWindow('exchange');
+}
 function buildExchange() {
   const v = G.market, me = G.me, other = v.id === 'main' ? 'hollow' : 'main', myOrders = v.orders.filter((o) => o.mine).length;
-  const nav = h('div', { class: 'row', style: { marginBottom: '8px' } }, [['market', 'Market'], ['orders', `Orders (${v.orders.length})`], ['mine', `My listings (${v.listings.filter((l) => l.mine).length})`]].map(([id, l]) => h('button', { class: `btn small ${exView === id ? 'gold' : ''}`, onclick: () => { exView = id; refreshWindow('exchange'); } }, l)),
+  const nav = h('div', { class: 'row', style: { marginBottom: '8px' } }, [['market', 'Market'], ['orders', `Orders (${v.orders.length})`], ['mine', `My listings (${v.listings.filter((l) => l.mine).length})`]].map(([id, l]) => h('button', { class: `btn small ${exView === id ? 'gold' : ''}`, onclick: () => { exView = id; refreshWindow('exchange', true); } }, l)),
     h('span', { style: { flex: 1 } }), h('span', { class: 'dim', style: { fontSize: '12px' } }, `Fee ${(v.fee * 100).toFixed(1)}% - Day ${v.day}${myOrders ? ` - ${myOrders} open order(s)` : ''}`));
   const head = h('div', { class: 'card', style: { marginBottom: '8px', padding: '8px 12px' } }, h('div', { class: 'row sb' }, h('div', {}, h('b', {}, 'News: '), v.news.join(' ')), h('div', { class: 'row' }, v.events.map((e) => h('span', { class: 'tag v', title: e.text }, `${e.bump > 0 ? 'UP' : 'DOWN'} ${e.id} (${e.days}d)`)))),
     v.id === 'hollow' ? h('div', { class: 'dim', style: { fontSize: '12px' } }, 'Everything is reflected here: mundane goods fetch a fortune, Shadowfell goods go cheap. Carry goods through the gate to profit.') : null);
+  exSigNow = exSig(v);
   return h('div', {}, head, nav, exView === 'mine' ? exMine(v) : exView === 'orders' ? exOrders(v, me) : exMarket(v, other, me));
 }
-function exMarket(v, other, me) {
+// ── the market tab ─────────────────────────────────────────────────────────────────────────────────────────────────
+// ~1,900 things can be traded, so the list is VIRTUAL: only the rows in view exist (icons are made as rows scroll into view), a click or a server update repaints those few rows and the detail
+// card instead of rebuilding the window, and the search box filters the list as you type.
+const EX_ROW = 30; let exQuery = ''; let exCtl = null, exSigNow = '';
+const exSig = (v) => `${v.day}|${v.orders.length}|${v.listings.filter((l) => l.mine).length}|${v.news.join('')}|${v.events.length}`;
+const norm = (s) => String(s).toLowerCase();
+const matchesQuery = (id, toks) => { if (!toks.length) return true; const hay = `${norm(ITEMS[id].n)} ${id.replace(/_/g, ' ')}`; return toks.every((t) => hay.includes(t)); };
+function exMarket(v0, other, me) {
   const filters = [['all', 'All'], ['mat', 'Materials'], ['inter', 'Refined'], ['gear', 'Gear'], ['cons', 'Potions'], ['key', 'Keys']];
-  const ids = TRADE_ITEMS.filter((id) => exFilter === 'all' || ITEMS[id].k === exFilter);
-  if (!ids.includes(exSel)) exSel = ids[0];
-  const supply = (id) => v.listings.filter((l) => l.itemId === id).reduce((n, l) => n + l.qty, 0), seenOther = G.seen[other];
-  const rows = ids.map((id) => {
-    const ls = v.listings.filter((l) => l.itemId === id).sort((a, b) => a.price - b.price), best = ls[0], ratio = best ? best.price / best.val : null, o = seenOther?.fair?.[id], gap = o ? o / v.fair[id] : null;
-    return h('tr', { class: `clk ${exSel === id ? 'sel' : ''}`, onclick: () => { exSel = id; refreshWindow('exchange'); } }, h('td', {}, itemLabel(id)), h('td', { class: 'row' }, `${Math.round(v.fair[id])}g`, trendArrow(v.trend[id])), h('td', {}, spark(v.history[id] ?? [v.fair[id]], 60, 16)), h('td', { class: 'dim' }, supply(id)),
-      h('td', {}, best ? h('span', { class: ratio < 0.9 ? 'green' : '' }, `${best.price}g`) : h('span', { class: 'dim' }, '-')),
-      h('td', { class: 'dim', title: `Last seen in the ${other === 'main' ? 'Exchange' : 'Shadow Bazaar'} (day ${seenOther?.day ?? '?'})` }, o ? h('span', { class: gap > 1.5 ? 'green' : gap < 0.67 ? 'red' : '' }, `${Math.round(o)}g`) : '-'),
-      v.hint ? h('td', {}, v.hint[id] > 0 ? I.ui('arrow_up', 14) : v.hint[id] < 0 ? I.ui('arrow_down', 14) : h('span', { class: 'dim' }, '-')) : null);
-  });
-  const it = ITEMS[exSel], ls = v.listings.filter((l) => l.itemId === exSel).sort((a, b) => a.price - b.price);
-  const detail = h('div', { class: 'card' }, h('h2', { class: 'row' }, I.item(exSel, 32), it.n),
-    h('div', { class: 'dim', style: { fontSize: '12px' } }, `Fair ${Math.round(v.fair[exSel])}g${it.k === 'gear' ? ' (50% quality)' : ''} - NPC vendor buys ${vendorBuyPrice(exSel)}g${vendorSellPrice(exSel) ? ` - sells ${vendorSellPrice(exSel)}g` : ''}`),
-    h('h3', { style: { marginTop: '8px' } }, 'Listings'),
-    ls.length ? h('table', {}, h('tr', {}, ['Seller', it.k === 'gear' ? 'Quality' : 'Qty', 'Price', 'vs fair', ''].map((x) => h('th', {}, x))), ...ls.slice(0, 9).map((l) => {
-      const r = l.price / l.val, gr = l.q != null ? gradeOf(l.q) : null;
-      return h('tr', {}, h('td', { class: l.mine ? 'gold' : l.bot ? '' : 'green' }, l.mine ? 'You' : l.seller + (l.bot ? '' : ' *')), h('td', {}, gr ? h('span', { style: { color: gr.color }, title: [l.x?.by ? `Forged by ${l.x.by}` : '', ...gearFxLines({ ...l.x })].filter(Boolean).join('\n') }, `${gr.name} ${Math.round(l.q * 100)}%`, l.x?.by ? h('span', { class: 'tag g', style: { marginLeft: '4px' } }, `by ${l.x.by}`) : null, (l.x?.fx?.length || l.x?.ench?.length) ? h('span', { class: 'tag v', style: { marginLeft: '4px' } }, 'fx') : null) : l.qty), h('td', {}, `${l.price}g`), h('td', { class: r < 0.9 ? 'green' : r > 1.15 ? 'red' : 'dim' }, `${r < 1 ? '' : '+'}${Math.round((r - 1) * 100)}%`),
-        h('td', {}, l.mine ? null : h('span', { class: 'row' }, h('button', { class: 'btn small', onclick: () => send({ t: 'market.buy', id: l.id, qty: 1 }) }, 'Buy'), l.qty > 1 ? h('button', { class: 'btn small ghost', onclick: () => send({ t: 'market.buy', id: l.id, qty: l.qty }) }, `All ${l.qty}`) : null)));
-    })) : h('div', { class: 'dim' }, 'No listings. Be the first.'),
-    h('div', { class: 'dim', style: { fontSize: '11px', marginTop: '4px' } }, '* = listed by another player'),
-    h('h3', { style: { marginTop: '10px' } }, 'Your stock'), sellPanel(v, exSel));
-  return h('div', { class: 'grid exgrid' },
-    h('div', {}, h('div', { class: 'row', style: { marginBottom: '6px' } }, filters.map(([f, l]) => h('button', { class: `btn small ${exFilter === f ? 'gold' : 'ghost'}`, onclick: () => { exFilter = f; refreshWindow('exchange'); } }, l))),
-      h('div', { class: 'card', style: { padding: '4px 8px', maxHeight: '52vh', overflow: 'auto' } }, h('table', {}, h('tr', {}, ['Item', 'Fair', 'Trend', 'Supply', 'Cheapest', other === 'main' ? 'Town' : 'Shadow', v.hint ? 'Tmrw' : null].filter(Boolean).map((x) => h('th', {}, x))), ...rows))), detail);
+  let ids = [], first = -1, last = -1;
+  const V = () => G.market, seenOther = G.seen[other];
+  const recompute = () => { const toks = norm(exQuery).split(/\s+/).filter(Boolean); ids = TRADE_ITEMS.filter((id) => (exFilter === 'all' || ITEMS[id].k === exFilter) && matchesQuery(id, toks)); if (!ids.length) first = last = -1; sizer.style.height = `${Math.max(1, ids.length) * EX_ROW}px`; count.textContent = `${ids.length} item${ids.length === 1 ? '' : 's'}`; empty.style.display = ids.length ? 'none' : 'block'; };
+  const row = (id, i) => {
+    const v = V(), s = v.sup?.[id], best = s ? s[1] : null, ratio = s && s[2] ? best / s[2] : null, o = seenOther?.fair?.[id], gap = o ? o / v.fair[id] : null;
+    const el = h('div', { class: `exrow clk ${exSel === id ? 'sel' : ''}`, style: { top: `${i * EX_ROW}px`, height: `${EX_ROW}px` }, onclick: () => select(id) },
+      h('span', { class: 'exc1' }, itemLabel(id)), h('span', { class: 'row' }, `${Math.round(v.fair[id])}g`, trendArrow(v.trend[id])), h('span', { class: 'dim' }, s ? s[0] : 0),
+      h('span', {}, best != null ? h('span', { class: ratio != null && ratio < 0.9 ? 'green' : '' }, `${best}g`) : h('span', { class: 'dim' }, '-')),
+      h('span', { class: 'dim', title: `Last seen in the ${other === 'main' ? 'Exchange' : 'Shadow Bazaar'} (day ${seenOther?.day ?? '?'})` }, o ? h('span', { class: gap > 1.5 ? 'green' : gap < 0.67 ? 'red' : '' }, `${Math.round(o)}g`) : '-'),
+      v.hint ? h('span', {}, v.hint[id] > 0 ? I.ui('arrow_up', 14) : v.hint[id] < 0 ? I.ui('arrow_down', 14) : h('span', { class: 'dim' }, '-')) : null);
+    return el;
+  };
+  const paint = () => {                                                                                  // the rows in view, and a few either side
+    const top = box.scrollTop, a = Math.max(0, Math.floor(top / EX_ROW) - 4), z = Math.min(ids.length - 1, Math.ceil((top + box.clientHeight) / EX_ROW) + 4); first = a; last = z;
+    sizer.replaceChildren(...(z >= a ? ids.slice(a, z + 1).map((id, k) => row(id, a + k)) : []));
+  };
+  let raf = 0; const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; const top = box.scrollTop, a = Math.max(0, Math.floor(top / EX_ROW) - 4); if (Math.abs(a - first) >= 2 || last < 0 || a + 4 > last) paint(); }); };
+  const detail = h('div', { class: 'card' }), renderDetail = () => {
+    const v = V(), it = ITEMS[exSel], ready = v.sel === exSel, ls = ready ? v.listings.filter((l) => l.itemId === exSel).sort((a, b) => a.price - b.price) : [];
+    detail.replaceChildren(...[h('h2', { class: 'row' }, I.item(exSel, 32), it.n),
+      h('div', { class: 'dim', style: { fontSize: '12px' } }, `Fair ${Math.round(v.fair[exSel])}g${it.k === 'gear' ? ' (50% quality)' : ''} - NPC vendor buys ${vendorBuyPrice(exSel)}g${vendorSellPrice(exSel) ? ` - sells ${vendorSellPrice(exSel)}g` : ''}`),
+      ready && v.hist && v.hist.length > 1 ? h('div', { class: 'row', style: { margin: '4px 0' } }, h('span', { class: 'dim', style: { fontSize: '12px' } }, 'Price, last days'), spark(v.hist, 150, 24)) : null,
+      h('h3', { style: { marginTop: '8px' } }, 'Listings'),
+      !ready ? h('div', { class: 'dim' }, 'Loading listings…') : ls.length ? h('table', {}, h('tr', {}, ['Seller', it.k === 'gear' ? 'Quality' : 'Qty', 'Price', 'vs fair', ''].map((x) => h('th', {}, x))), ...ls.slice(0, 9).map((l) => {
+        const r = l.price / l.val, gr = l.q != null ? gradeOf(l.q) : null;
+        return h('tr', {}, h('td', { class: l.mine ? 'gold' : l.bot ? '' : 'green' }, l.mine ? 'You' : l.seller + (l.bot ? '' : ' *')), h('td', {}, gr ? h('span', { style: { color: gr.color }, title: [l.x?.by ? `Forged by ${l.x.by}` : '', ...gearFxLines({ ...l.x })].filter(Boolean).join('\n') }, `${gr.name} ${Math.round(l.q * 100)}%`, l.x?.by ? h('span', { class: 'tag g', style: { marginLeft: '4px' } }, `by ${l.x.by}`) : null, (l.x?.fx?.length || l.x?.ench?.length) ? h('span', { class: 'tag v', style: { marginLeft: '4px' } }, 'fx') : null) : l.qty), h('td', {}, `${l.price}g`), h('td', { class: r < 0.9 ? 'green' : r > 1.15 ? 'red' : 'dim' }, `${r < 1 ? '' : '+'}${Math.round((r - 1) * 100)}%`),
+          h('td', {}, l.mine ? null : h('span', { class: 'row' }, h('button', { class: 'btn small', onclick: () => send({ t: 'market.buy', id: l.id, qty: 1 }) }, 'Buy'), l.qty > 1 ? h('button', { class: 'btn small ghost', onclick: () => send({ t: 'market.buy', id: l.id, qty: l.qty }) }, `All ${l.qty}`) : null)));
+      })) : h('div', { class: 'dim' }, 'No listings. Be the first.'),
+      ready && ls.length > 9 ? h('div', { class: 'dim', style: { fontSize: '11px' } }, `…and ${ls.length - 9} more, dearer`) : null,
+      h('div', { class: 'dim', style: { fontSize: '11px', marginTop: '4px' } }, '* = listed by another player'),
+      h('h3', { style: { marginTop: '10px' } }, 'Your stock'), sellPanel(v, exSel)].filter(Boolean));   // (replaceChildren would print a null as the word "null")
+  };
+  const select = (id) => { exSel = id; if (V().sel !== id) send({ t: 'market.sel', id }); paint(); renderDetail(); };
+  const sizer = h('div', { class: 'exsizer' }), empty = h('div', { class: 'dim', style: { padding: '10px', display: 'none' } }, 'Nothing matches that search.'), count = h('span', { class: 'dim', style: { fontSize: '12px', marginLeft: 'auto' } });
+  const box = h('div', { class: 'exlist', 'data-scroll': 'exlist' }, sizer, empty); box.addEventListener('scroll', schedule, { passive: true });
+  let t = 0; const search = h('input', { type: 'text', class: 'exsearch', placeholder: 'Search items…  (e.g. iron sword, moonsilver, tonic)', value: exQuery, maxlength: 40, oninput: (e) => { clearTimeout(t); t = setTimeout(() => { exQuery = e.target.value; recompute(); box.scrollTop = 0; paint(); }, 90); }, onkeydown: (e) => { if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.target.value = ''; exQuery = ''; recompute(); box.scrollTop = 0; paint(); } } });
+  const clear = h('button', { class: 'btn small ghost', title: 'Clear the search', onclick: () => { search.value = ''; exQuery = ''; recompute(); box.scrollTop = 0; paint(); search.focus(); } }, 'X');
+  const header = h('div', { class: 'exrow exhdr' }, ...['Item', 'Fair', 'Supply', 'Cheapest', other === 'main' ? 'Town' : 'Shadow', V().hint ? 'Tmrw' : null].filter(Boolean).map((x) => h('span', {}, x)));
+  if (!ids.length) recompute(); const v0n = V(); if (!TRADE_ITEMS.includes(exSel) || ITEMS[exSel].k === 'quest') exSel = TRADE_ITEMS[0];
+  // the selected item's listings come from the server: ask for them now if the view does not carry them yet
+  if (v0n.sel !== exSel) send({ t: 'market.sel', id: exSel });
+  exCtl = { update() { if (!box.isConnected) return; const inInput = document.activeElement?.closest?.('.win-body .exgrid input, .win-body .exgrid select') && document.activeElement !== search; paint(); if (!inInput) renderDetail(); } };
+  paint(); renderDetail(); requestAnimationFrame(() => { paint(); const k = ids.indexOf(exSel); if (k >= 0 && box.scrollTop === 0 && (k + 1) * EX_ROW > box.clientHeight) box.scrollTop = Math.max(0, k * EX_ROW - EX_ROW * 3); });
+  return h('div', { class: 'grid exgrid' }, h('div', {}, h('div', { class: 'row', style: { marginBottom: '6px', flexWrap: 'wrap' } }, filters.map(([f, l]) => h('button', { class: `btn small ${exFilter === f ? 'gold' : 'ghost'}`, onclick: () => { exFilter = f; refreshWindow('exchange', true); } }, l))), h('div', { class: 'row', style: { marginBottom: '6px', gap: '4px' } }, search, clear, count),
+    h('div', { class: 'card', style: { padding: '4px 8px' } }, header, box)), detail);
 }
 function sellPanel(v, id) {
   const it = ITEMS[id], me = G.me;
@@ -421,6 +463,16 @@ function exMine(v) {
     : h('p', { class: 'dim' }, 'Nothing listed. Pick an item and list it - real players browse this board too. Price too high and nobody bites; too low and sharp-eyed traders snap it up.'));
 }
 
+// Pick one of ~1,900 items by typing part of its name: a box with the current item, and a short list of matches under it (never a drop-down with every item in it).
+function itemPicker(current, onPick) {
+  const list = h('div', { class: 'pickres', style: { display: 'none' } }), input = h('input', { id: 'ord-item', type: 'text', class: 'pickin', placeholder: ITEMS[current]?.n ?? 'Search items…', maxlength: 40, autocomplete: 'off' });
+  const show = () => {
+    const toks = norm(input.value).split(/\s+/).filter(Boolean); if (!toks.length) { list.style.display = 'none'; return; }
+    const hits = TRADE_ITEMS.filter((id) => matchesQuery(id, toks)).slice(0, 30); list.replaceChildren(...(hits.length ? hits.map((id) => h('div', { class: 'pickrow clk', onclick: () => onPick(id) }, itemLabel(id))) : [h('div', { class: 'dim', style: { padding: '6px' } }, 'Nothing matches.')])); list.style.display = 'block';
+  };
+  let t = 0; input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(show, 80); }); input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { input.value = ''; list.style.display = 'none'; e.stopPropagation(); } });
+  return h('div', { class: 'pick' }, h('div', { class: 'row', style: { gap: '4px' } }, I.item(current, 22), input), list);
+}
 // The Orders board: how crafters' creations reach other players.
 function exOrders(v, me) {
   const crafter = isCrafter(me), merchant = me.classId === 'merchant' || me.classId === 'broker';
@@ -437,7 +489,7 @@ function exOrders(v, me) {
   if (!draft.price) draft.price = Math.round(v.fair[draft.itemId] ?? 50);
   const isGear = ITEMS[draft.itemId]?.k === 'gear';
   let postBtn = null; const updPost = () => { if (!postBtn) return; const t = draft.qty * draft.price; postBtn.textContent = `Post order (${fmt(t)}g escrow)`; postBtn.disabled = me.gilt < t; };
-  const sel = h('select', { id: 'ord-item', onchange: (e) => { draft.itemId = e.target.value; draft.price = Math.round(v.fair[draft.itemId] ?? 50); refreshWindow('exchange'); } }, TRADE_ITEMS.map((id) => h('option', { value: id, selected: id === draft.itemId }, ITEMS[id].n)));
+  const sel = itemPicker(draft.itemId, (id) => { draft.itemId = id; draft.price = Math.round(v.fair[id] ?? 50); refreshWindow('exchange'); });
   const qty = h('input', { id: 'ord-qty', type: 'number', min: 1, max: 50, value: draft.qty, style: { width: '58px' }, oninput: (e) => { draft.qty = Math.max(1, Math.min(50, Math.round(+e.target.value) || 1)); updPost(); } });
   const price = h('input', { id: 'ord-price', type: 'number', min: 1, value: draft.price, style: { width: '84px' }, oninput: (e) => { draft.price = Math.max(1, Math.round(+e.target.value) || 1); updPost(); } });
   const minq = h('input', { id: 'ord-minq', type: 'number', min: 0, max: 99, value: draft.minQ, style: { width: '58px' }, disabled: !isGear, oninput: (e) => { draft.minQ = Math.max(0, Math.min(99, +e.target.value || 0)); } });

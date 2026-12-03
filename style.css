@@ -255,3 +255,11 @@ body, button, input, select, textarea, canvas { font-variant-ligatures: none; fo
 #gearplate .gp-row img { image-rendering: pixelated; }
 #gearplate .gp-sl { color: var(--dim); width: 46px; font-size: 11px; }
 #gearplate .gp-nm { flex: 1; } #gearplate .gp-t { color: var(--dim); font-size: 11px; }
+
+/* exchange: a virtual item list, a search box and an item picker */
+.exlist { position: relative; height: 52vh; max-height: 52vh; overflow-y: auto; overflow-x: hidden; } .exsizer { position: relative; width: 100%; }
+.exrow { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr) minmax(0, .6fr) minmax(0, .9fr) minmax(0, .8fr) minmax(0, .45fr); align-items: center; gap: 6px; padding: 0 6px; font-size: 14px; box-sizing: border-box; }
+.exsizer .exrow { position: absolute; left: 0; right: 0; border-bottom: 1px solid #2c2040; } .exsizer .exrow.sel { background: #3a2d52; box-shadow: inset 2px 0 0 var(--gold); } .exsizer .exrow:hover { background: #2a2040; }
+.exrow > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .exc1 { min-width: 0; } .exhdr { color: var(--gold); font-size: 13px; height: 26px; border-bottom: 2px solid var(--line); }
+.exsearch { flex: 1; min-width: 0; } .pick { position: relative; } .pickin { width: 190px; }
+.pickres { position: absolute; z-index: 30; left: 0; top: 100%; min-width: 260px; max-height: 240px; overflow-y: auto; background: var(--panel2); box-shadow: inset 0 0 0 2px var(--line), 0 6px 0 #0008; } .pickrow { padding: 4px 8px; } .pickrow:hover { background: #3a2d52; }

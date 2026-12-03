@@ -130,7 +130,8 @@ test('markets: players list & buy from each other; seller is paid; fees apply; o
   const g0 = seller.P.gilt;
   seller.send('market.list', { itemId: 'iron_ore', qty: 10, price: 9 });
   assert.equal(R.count(seller.P, 'iron_ore'), 10); assert.ok(seller.P.gilt < g0, 'fee charged');
-  const l = buyer.last('market').view.listings.find((x) => x.seller === 'Seller'); assert.ok(l, 'buyer sees the new listing instantly');
+  assert.ok(buyer.last('market').view.sup.iron_ore[0] >= 10, 'the supply summary shows the new stock at once');
+  buyer.send('market.sel', { id: 'iron_ore' }); const l = buyer.last('market').view.listings.find((x) => x.seller === 'Seller'); assert.ok(l, 'buyer sees the listing as soon as the item is selected');
   seller.send('market.buy', { id: l.id, qty: 1 }); assert.ok(/own listing/.test(seller.last('toast').msg));
   buyer.P.gilt = 1000; const sg = seller.P.gilt;
   buyer.send('market.buy', { id: l.id, qty: 4 });

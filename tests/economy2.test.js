@@ -52,8 +52,8 @@ test('the Exchange view is slim: a supply summary for every item, full listings 
   const before = conn.msgs.length; srv.handle(conn, { t: 'market.sel', id: 'not_an_item' }); assert.equal(conn.msgs.length, before, 'an unknown item is ignored');
 });
 
-test('the Shadow Key: the gate keeper cuts one for any class (the solo world has no other Blacksmith), for materials and a fee', () => {
-  const { srv, S, conn } = mk(), gate = getMap('archive').points.find((p) => p.kind === 'gate'); assert.ok(gate, 'the Archive has its sealed gate');
+test('the Shadow Key: in a SOLO world the gate keeper cuts one for any class (no other Blacksmith to ask), for materials and a fee; never in multiplayer', () => {
+  const { srv, S, conn } = mk(); srv.solo = true; const gate = getMap('archive').points.find((p) => p.kind === 'gate'); assert.ok(gate, 'the Archive has its sealed gate');
   assert.notEqual(R.craftFamily(S.P), 'blacksmith', 'the test player is not a smith');
   srv.travel(S, 'archive', gate.x, gate.y + 1); S.P.items.hollow_key = 0; S.P.gilt = 1e6;
   srv.on_interact(S, { id: gate.id }); assert.equal(S.map, 'archive', 'no materials: the gate stays shut'); assert.equal(R.count(S.P, 'hollow_key'), 0);
@@ -64,4 +64,9 @@ test('the Shadow Key: the gate keeper cuts one for any class (the solo world has
   assert.equal(S.map, 'hollow_reach', 'with the materials and the fee the key is cut and the gate opens'); assert.equal(R.count(S.P, 'hollow_key'), 1, 'the key is kept');
   assert.equal(R.count(S.P, 'starmetal'), 0); assert.equal(R.count(S.P, 'iron_ingot'), 0); assert.equal(R.count(S.P, 'ink'), 0); assert.equal(S.P.gilt, 1000 - 400);
   srv.travel(S, 'archive', gate.x, gate.y + 1); srv.on_interact(S, { id: gate.id }); assert.equal(S.map, 'hollow_reach', 'with the key in the pack it is free'); assert.equal(S.P.gilt, 600);
+  // multiplayer (the online host and the P2P host never set `solo`): no keeper, whatever you carry
+  const o = mk(), og = gate; assert.equal(o.srv.solo, false, 'a GameServer is multiplayer unless it is told it is solo');
+  o.srv.travel(o.S, 'archive', og.x, og.y + 1); o.S.P.items.hollow_key = 0; o.S.P.gilt = 1e6; R.addItem(o.S.P, 'starmetal', 1); R.addItem(o.S.P, 'iron_ingot', 3); R.addItem(o.S.P, 'ink', 2);
+  o.srv.on_interact(o.S, { id: og.id }); assert.equal(o.S.map, 'archive', 'online: the gate stays shut'); assert.equal(R.count(o.S.P, 'hollow_key'), 0, 'no key is cut'); assert.equal(R.count(o.S.P, 'starmetal'), 1, 'nothing is taken'); assert.equal(o.S.P.gilt, 1e6);
+  assert.ok(o.conn.msgs.some((m) => m.t === 'toast' && /only a Blacksmith/.test(m.msg)));
 });

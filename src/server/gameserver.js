@@ -43,8 +43,8 @@ const POINTS = new Proxy({}, { get: (_, id) => (typeof id === 'string' && MAP_SE
 const trimName = (s) => String(s ?? '').replace(/[^\w \-'.]/g, '').trim().slice(0, 16);
 
 export class GameServer {
-  constructor({ state = null, seed = Date.now() >>> 0, now = () => Date.now(), dayMs = DAY_MS } = {}) {
-    this.now = now; this.dayMs = dayMs;
+  constructor({ state = null, seed = Date.now() >>> 0, now = () => Date.now(), dayMs = DAY_MS, solo = false } = {}) {
+    this.now = now; this.dayMs = dayMs; this.solo = solo === true;   // solo: the in-page single-player world (no other players, so no other Blacksmith to forge things for you)
     this.rng = new Rng(state?.rngS ?? seed);
     this.players = new Map();         // id → player record (online or offline)
     this.byName = new Map();
@@ -218,8 +218,8 @@ export class GameServer {
       }
       case 'gate': {
         if (R.count(P, 'hollow_key') < 1) {
-          // A Blacksmith forges the key. Everybody else (and a solo world has no other Blacksmith to ask) gets it from the gate's old keeper: the same materials a smith would use, plus his fee.
-          if (R.craftFamily(P) === 'blacksmith') return this.toast(S, 'The gate is sealed. Its lock is shaped like a key that no shop sells — you could forge one from fallen starmetal (Smithy: Shadow Key).', 'secret');
+          // A Blacksmith forges the key. In a SOLO world there is no other Blacksmith to ask, so the gate's old keeper cuts it for everybody else, for the same materials plus his fee. In multiplayer there is no keeper: a player Blacksmith has to forge it.
+          if (R.craftFamily(P) === 'blacksmith' || !this.solo) return this.toast(S, this.solo ? 'The gate is sealed. Its lock is shaped like a key that no shop sells — you could forge one from fallen starmetal (Smithy: Shadow Key).' : 'The gate is sealed. Its lock is shaped like a key that no shop sells — only a Blacksmith can forge one from fallen starmetal (Smithy: Shadow Key).', 'secret');
           const need = GATE_KEY.items, fee = GATE_KEY.fee, lack = Object.entries(need).filter(([id, n]) => R.count(P, id) < n).map(([id, n]) => `${n}× ${ITEMS[id].n} (you have ${R.count(P, id)})`);
           if (lack.length || P.gilt < fee) return this.toast(S, `The gate is sealed. Its old keeper squints at you: "I can cut you a key. Bring ${Object.entries(need).map(([id, n]) => `${n}× ${ITEMS[id].n}`).join(', ')} and ${fee}g for my trouble." ${lack.length ? `Still needed: ${lack.join(', ')}.` : ''}${P.gilt < fee ? ` You are ${fee - P.gilt}g short.` : ''} (A Starmetal Shard can be pried from the fallen star in the Whispering Quarry.)`, 'secret');
           for (const [id, n] of Object.entries(need)) R.removeItem(P, id, n); P.gilt -= fee; R.addItem(P, 'hollow_key', 1); P.stats.keysCut = (P.stats.keysCut ?? 0) + 1;

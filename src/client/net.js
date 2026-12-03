@@ -96,7 +96,7 @@ export function wipeSolo() { try { localStorage.removeItem(SOLO_KEY); } catch {}
 export function connectLocal({ name, create }) {
   return new Promise((resolve, reject) => {
     const state = loadSolo();
-    const srv = new GameServer({ state: state?.v === 2 ? state : null });
+    const srv = new GameServer({ state: state?.v === 2 ? state : null, solo: true });
     const net = new Net('solo');
     const clone = (o) => JSON.parse(JSON.stringify(o));
     const conn = { session: null, send: (m) => { const c = clone(m); queueMicrotask(() => { if (!net.closed) net.emit(c); }); } };

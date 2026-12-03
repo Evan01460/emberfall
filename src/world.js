@@ -1228,6 +1228,7 @@ function addHiddenSpots(m) {
     pt(m, 'secret', 'rootwell_door', 33, 16, { name: 'The Well Shaft', secret: 'q', q: 'apostle', qs: 'door' });
   }
   if (m.id === 'quarry') {
+    search(m, 'search_scorch', 29, 16, { q: 'starquest', qs: 'scorch' });          // a ring of scorched stones: the star-glass (solo quest)
     search(m, 'search_wall', 7, 34, { q: 'vault', qs: 'wall' });
     pt(m, 'secret', 'vault_door', 8, 34, { name: 'Cracked Wall', secret: 'q', q: 'vault', qs: 'door' });
   }

@@ -197,7 +197,7 @@ export const ITEMS = {
   steel_ingot: { n: 'Steel Ingot', k: 'inter', v: 52, icon: '' },
   leather: { n: 'Cured Leather', k: 'inter', v: 14, icon: '' },
   torn_page: { n: 'Torn Page', k: 'quest', v: 40, icon: '' },
-  starmetal: { n: 'Starmetal Shard', k: 'quest', v: 160, icon: '' },
+  starmetal: { n: 'Starmetal Shard', k: 'quest', v: 160, icon: '', desc: 'Metal from a fallen star. A Blacksmith with the Cold Forge pries it from the fallen star; the world boss and raids drop it; in a solo adventure anyone can wake the star in the Whispering Quarry.' },
   hollow_ichor: { n: 'Shadow Ichor', k: 'quest', v: 200, icon: '' },
   sunsteel_ore: { n: 'Sunsteel Ore', k: 'mat', v: 60, icon: '' },
   frostbloom: { n: 'Frostbloom', k: 'mat', v: 52, icon: '' },

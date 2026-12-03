@@ -62,6 +62,19 @@ export const QUESTS = {
     { id: 'tribute', search: 'vault', pay: 20000, claim: 'gilded', msg: 'You pay the tribute. The door opens.' },
   ] },
 
+
+  // ── The fallen star (SOLO worlds only) ──────────────────────────────────────────────────────────────
+  // Starmetal otherwise comes only from a Blacksmith's Cold Forge, the world boss and raids. A solo adventurer of any class gets a way in: this quest, then the fallen star itself.
+  starquest: { title: 'The Star That Fell Quiet', minLevel: 5, classes: null, solo: true, steps: [
+    { id: 'scorch', search: 'scorch', night: true, hintNo: 'Scorched stones, in a ring, and glass where the sand should be. But the sky is wrong for this: whatever fell here only shows itself at night.',
+      msg: 'In the ring of scorched stones the sand has fused to black glass. It is cold as a well. A stripe of glass runs north-east, towards the Cold Forge, and something in the quarry has been chewing it.', log: 'Scorched stones in the Whispering Quarry hide black glass that is cold to the touch. The trail runs north-east. A Slag Brute has been feeding on it.' },
+    { id: 'brute', kill: 'slag_brute',
+      msg: 'The Slag Brute splits like a clay pot and a lump of black glass rolls out, ringing like a bell. It is the same glass. A star fell here, and it is not dead: it is only very, very cold.', log: 'A Slag Brute had swallowed star-glass. The star itself lies by the Cold Forge, cold and silent. Perhaps fire would wake it: five coal.' },
+    { id: 'star', touchPoint: 'quarry.starfall', have: { coal: 5 }, consume: true, give: { starmetal: 2 }, flag: 'starSeen', reward: { gilt: 300, title: 'Star-Touched' },
+      hintNo: 'The glass here is dead cold and the star beneath it will not wake. Fire might: lay five coal on it.',
+      msg: 'You bank five coal against the glass. It cracks open like an egg and two shards of Starmetal fall into your palm, humming. The star is awake now: it will shed more, given time.', log: 'You woke the fallen star. It sheds Starmetal Shards now, one at a time.' },
+  ] },
+
   // ── Hidden skill quests (two, open to every class) ───────────────────────────────────────────────────
   vault: { title: 'The Weeping Wall', minLevel: 8, classes: null, steps: [
     { id: 'wall', search: 'wall', hintNo: null, msg: 'You rap on the wall. It answers with a hollow knock. A crack opens like a mouth.', log: 'A cracked wall in the south-west of the Quarry hides a passage.' },
@@ -80,13 +93,14 @@ export const QUESTS = {
 export const stepIndex = (P, qid) => P.quests?.[qid]?.step ?? 0;
 export const questDone = (P, qid) => !!P.quests?.[qid]?.done;
 export const classOk = (P, q) => !q.classes || q.classes.includes(P.classId);
-export const eligible = (P, q) => classOk(P, q) && P.level >= (q.minLevel ?? 1);
+// `solo` quests exist only in a single-player world: the caller says whether this is one (default no, so multiplayer never sees them)
+export const eligible = (P, q, solo = false) => classOk(P, q) && P.level >= (q.minLevel ?? 1) && (!q.solo || solo === true);
 
 // Index of the first step that needs a point with this `qs` (touch / seq); a point is visible once you are that far.
 export function firstStepFor(q, p) {
   return q.steps.findIndex((s) => (s.touch && s.touch === p.qs) || (s.seq && s.qs === p.qs) || (s.touchPoint && s.touchPoint === p.id));
 }
-export function questPointVisible(P, p) {
-  const q = QUESTS[p.q]; if (!q || !eligible(P, q)) return false;
+export function questPointVisible(P, p, solo = false) {
+  const q = QUESTS[p.q]; if (!q || !eligible(P, q, solo)) return false;
   const i = firstStepFor(q, p); return i >= 0 && stepIndex(P, p.q) >= i;
 }

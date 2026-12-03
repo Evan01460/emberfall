@@ -150,13 +150,13 @@ export const progressMethods = {
     S.conn.send({ t: 'search', found: false });
   },
   questSearch(S, p) {
-    const q = QUESTS[p.q]; if (!q || !eligible(S.P, q) || questDone(S.P, p.q)) return false;
+    const q = QUESTS[p.q]; if (!q || !eligible(S.P, q, this.solo) || questDone(S.P, p.q)) return false;
     const i = stepIndex(S.P, p.q), st = q.steps[i];
     return !!st && st.search === p.qs && this.tryStep(S, p.q, st, i);
   },
   // A touch on a quest point (kind 'secret', secret 'q').
   questTouch(S, p) {
-    const P = S.P, q = QUESTS[p.q]; if (!q || !eligible(P, q)) return this.toast(S, 'Nothing here for you.');
+    const P = S.P, q = QUESTS[p.q]; if (!q || !eligible(P, q, this.solo)) return this.toast(S, 'Nothing here for you.');
     const i = stepIndex(P, p.q), st = q.steps[i];
     if (st?.seq && p.qs === st.qs) return this.touchSeq(S, p, q, st, i);
     if (st?.touch === p.qs) return this.tryStep(S, p.q, st, i);
@@ -178,7 +178,7 @@ export const progressMethods = {
   // The quest step attached to a pre-existing point (e.g. the Cold Forge). Only acts when fully satisfied.
   questTouchPoint(S, p) {
     for (const [qid, q] of Object.entries(QUESTS)) {
-      if (!eligible(S.P, q) || questDone(S.P, qid)) continue;
+      if (!eligible(S.P, q, this.solo) || questDone(S.P, qid)) continue;
       const i = stepIndex(S.P, qid), st = q.steps[i];
       if (st?.touchPoint === p.id && this.stepReady(S, st)) return this.tryStep(S, qid, st, i);
     }
@@ -227,7 +227,7 @@ export const progressMethods = {
   },
   questKill(S, mob) {
     for (const [qid, q] of Object.entries(QUESTS)) {
-      if (!eligible(S.P, q) || questDone(S.P, qid)) continue;
+      if (!eligible(S.P, q, this.solo) || questDone(S.P, qid)) continue;
       const i = stepIndex(S.P, qid), st = q.steps[i];
       if (st?.kill === mob.key) this.completeStep(S, qid, i, st);
     }

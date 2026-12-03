@@ -19,7 +19,7 @@ import { pvpMethods } from './pvp.js';
 import { requestMethods } from './requests.js';
 import { PROTOCOL } from '../version.js';
 import { ensureSkillState, eligibleTomes } from '../loadout.js';
-import { questPointVisible } from '../quests.js';
+import { questPointVisible, QUESTS, stepIndex, questDone, eligible } from '../quests.js';
 import { ITEMS, CLASSES, ZONES, NODE_TYPES, RECIPES, RUMORS, BASE_CLASSES, ENEMIES, TOMES, MAX_LEVEL } from '../data.js';
 import { getMap, MAP_IDS, blockedAt, portalAt, portalDest, inSafeZone, stepMove, dist, PLAYER_SPEED, realmOf, TOWN_HOME } from '../world.js';
 import { createMarket, tickMarket, listItem, cancelListing, takeFromListing, valueOf, listingValue, trend, gearFactor, GOLD_RATE, WARE_MARKUP, VENDOR_DAILY_CAP } from '../economy.js';
@@ -32,6 +32,8 @@ import { gimmickMethods } from './gimmicks.js';
 
 export const DAY_MS = 60000;
 // what the keeper of the sealed gate asks for a Shadow Key from everyone who is not a Blacksmith (the same materials as the Smithy recipe)
+// heard at the tavern in a solo world only (the starquest quest)
+const STAR_RUMOR = 'A quarryman, three ales in: "A star came down in the Quarry, and went quiet. Ring of scorched stones, glass where the sand was. It only shows itself in the dark. The slag brutes have been eating it."';
 const GATE_KEY = { items: { starmetal: 1, iron_ingot: 3, ink: 2 }, fee: 400 };
 const SNAP_MS = 80, ME_MS = 120, SNAP_REACH_X = 34, SNAP_REACH_Y = 22;   // the screen shows ~20 x 12 tiles; creatures are sent from well beyond that so nothing pops in
 const AGGRO = 5.2, CHASE_SPEED = 2.9, WANDER_SPEED = 1.0, LEASH = 14, CONTACT = 0.95;
@@ -152,11 +154,13 @@ export class GameServer {
     for (const p of getMap(S.map).points) if (p.kind !== 'search' && (p.hidden || p.secret) && this.pointVisible(S.P, p)) out.push(p.id);
     return out;
   }
+  // The fallen star sheds starmetal for a Blacksmith who has found the Cold Forge, and in a SOLO world for whoever has woken it (the starquest quest)
+  starfallOpen(P) { return (R.craftFamily(P) === 'blacksmith' && !!P.flags.coldForge) || (this.solo && !!P.flags.starSeen); }
   pointVisible(P, p) {
-    if (p.secret === 'q') return questPointVisible(P, p);
+    if (p.secret === 'q') return questPointVisible(P, p, this.solo);
     if (p.hidden) return R.hiddenVisible(P, p.id);
     if (p.secret === 'coldforge') return R.craftFamily(P) === 'blacksmith' && (P.stats.ingots >= 6 || !!P.flags.coldForge);
-    if (p.secret === 'starfall') return R.craftFamily(P) === 'blacksmith' && !!P.flags.coldForge;
+    if (p.secret === 'starfall') return this.starfallOpen(P) || (this.solo && !questDone(P, 'starquest') && stepIndex(P, 'starquest') >= 2 && eligible(P, QUESTS.starquest, true));   // in a solo world the quest's last step needs it too
     return true;
   }
 
@@ -221,7 +225,7 @@ export class GameServer {
           // A Blacksmith forges the key. In a SOLO world there is no other Blacksmith to ask, so the gate's old keeper cuts it for everybody else, for the same materials plus his fee. In multiplayer there is no keeper: a player Blacksmith has to forge it.
           if (R.craftFamily(P) === 'blacksmith' || !this.solo) return this.toast(S, this.solo ? 'The gate is sealed. Its lock is shaped like a key that no shop sells — you could forge one from fallen starmetal (Smithy: Shadow Key).' : 'The gate is sealed. Its lock is shaped like a key that no shop sells — only a Blacksmith can forge one from fallen starmetal (Smithy: Shadow Key).', 'secret');
           const need = GATE_KEY.items, fee = GATE_KEY.fee, lack = Object.entries(need).filter(([id, n]) => R.count(P, id) < n).map(([id, n]) => `${n}× ${ITEMS[id].n} (you have ${R.count(P, id)})`);
-          if (lack.length || P.gilt < fee) return this.toast(S, `The gate is sealed. Its old keeper squints at you: "I can cut you a key. Bring ${Object.entries(need).map(([id, n]) => `${n}× ${ITEMS[id].n}`).join(', ')} and ${fee}g for my trouble." ${lack.length ? `Still needed: ${lack.join(', ')}.` : ''}${P.gilt < fee ? ` You are ${fee - P.gilt}g short.` : ''} (A Starmetal Shard can be pried from the fallen star in the Whispering Quarry.)`, 'secret');
+          if (lack.length || P.gilt < fee) return this.toast(S, `The gate is sealed. Its old keeper squints at you: "I can cut you a key. Bring ${Object.entries(need).map(([id, n]) => `${n}× ${ITEMS[id].n}`).join(', ')} and ${fee}g for my trouble." ${lack.length ? `Still needed: ${lack.join(', ')}.` : ''}${P.gilt < fee ? ` You are ${fee - P.gilt}g short.` : ''} (Starmetal falls from the sky. The quarrymen of the Whispering Quarry talk of a star that fell there and went quiet — look for scorched stones, by night.)`, 'secret');
           for (const [id, n] of Object.entries(need)) R.removeItem(P, id, n); P.gilt -= fee; R.addItem(P, 'hollow_key', 1); P.stats.keysCut = (P.stats.keysCut ?? 0) + 1;
           this.toast(S, ` The keeper melts your materials into a key and presses it into your hand. -${fee}g.`, 'secret'); this.afterChange(S);
         }
@@ -298,6 +302,8 @@ export class GameServer {
       return this.toast(S, 'The Cold Forge is silent. It wants starmetal.');
     }
     if (p.secret === 'starfall') {
+      if (this.questTouchPoint(S, p)) return;                                   // solo: the quest's last step (lay coal on the glass)
+      if (!this.starfallOpen(P)) return this.toast(S, QUESTS.starquest.steps[2].hintNo, 'secret');   // …and until it is awake there is nothing to pry
       const cd = P.cooldowns.starfall ?? 0;
       if (now < cd) return this.toast(S, `Only dust and cold glass. (${Math.ceil((cd - now) / 1000)}s)`);
       P.cooldowns.starfall = now + 240000; R.addItem(P, 'starmetal', 1); P.stats.starmetalFound++;
@@ -383,7 +389,7 @@ export class GameServer {
   on_tavern_rumor(S) {
     if (!this.near(S, S.tavern)) return;
     const P = S.P; if (P.gilt < 15) return this.toast(S, 'A round of drinks costs 15g.', 'bad');
-    P.gilt -= 15; const r = RUMORS[P.rumorsHeard % RUMORS.length]; P.rumorsHeard++;
+    P.gilt -= 15; const pool = this.solo ? [...RUMORS, STAR_RUMOR] : RUMORS, r = pool[P.rumorsHeard % pool.length]; P.rumorsHeard++;
     S.conn.send({ t: 'ui', panel: 'dialog', name: 'Tavern rumour', icon: '', lines: [r] }); this.touch(S);
   }
   on_inv_equip(S, m) { if (S.dead || this.inCombat(S)) return this.toast(S, 'Not in the heat of battle.', 'bad'); R.equip(S.P, +m.uid); this.recalc(S); this.touch(S); }

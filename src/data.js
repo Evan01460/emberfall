@@ -230,7 +230,7 @@ export const ITEMS = {
   calm_tonic: { n: 'Calm Tonic', k: 'cons', v: 30, icon: '', desc: 'Restore 20 Mana. (key 6)' },
   light_vial: { n: 'Lamp Oil Vial', k: 'cons', v: 34, icon: '', desc: 'Restore 3 Light (Archivists).' },
   // ── The Shadowfell (second realm) ──
-  hollow_key: { n: 'Shadow Key', k: 'key', v: 320, icon: '', desc: 'Carry it to the sealed gate in the Drowned Archive. Not consumed.' },
+  hollow_key: { n: 'Shadow Key', k: 'key', v: 320, icon: '', desc: 'Carry it to the sealed gate in the Drowned Archive. Not consumed. A Blacksmith forges it; anyone else can have the gate\'s keeper cut one for starmetal, 3 iron ingots, 2 ink and 400g.' },
   hollow_ore: { n: 'Shadow Ore', k: 'mat', v: 40, icon: '', tier: 'hollow' },
   ghostbloom: { n: 'Ghostbloom', k: 'mat', v: 36, icon: '', tier: 'hollow' },
   echo_shard: { n: 'Echo Shard', k: 'mat', v: 55, icon: '', tier: 'hollow' },
@@ -494,7 +494,7 @@ export const HINTS = [
   { id: 'h_broker1', text: 'Your margins are noticed. Someone in the Exchange has been watching your sales.', cond: (p) => p.stats.profit >= 250 },
   { id: 'h_broker2', text: 'A veiled figure waits in the Exchange hall for those who both profit and persuade.', cond: (p) => p.stats.profit >= 500 && p.stats.haggleWins >= 5 },
   { id: 'h_brew1', text: 'A perfect batch fills five bottles. The cauldron hums as if it wants to be asked for more.', cond: (p) => p.stats.perfectBrews >= 1 },
-  { id: 'h_hollow1', text: 'Starmetal, a gate that will not open for anyone, and a key no one has ever made. The Archive\'s northern door is sealed — but a Blacksmith could cut a key.', cond: (p) => p.flags.coldForge || p.stats.starmetalFound >= 1 },
+  { id: 'h_hollow1', text: 'Starmetal, a gate that will not open for anyone, and a key no one has ever made. The Archive\'s northern door is sealed — but a Blacksmith could cut a key - or the gate\'s old keeper, for a price.', cond: (p) => p.flags.coldForge || p.stats.starmetalFound >= 1 },
   { id: 'h_hollow2', text: 'You stepped through the gate. The Shadowfell mirrors Lanternfall the way a pond mirrors a face: close, wet, and wrong. Your mana drains a little every few seconds you stay.', cond: (p) => p.stats.hollowVisits >= 1 },
   { id: 'h_hollow3', text: 'Something here wears your face. Shades fight as you do — only a little better.', cond: (p) => p.stats.reflectionsSlain >= 1 },
   { id: 'h_titan', text: 'The Cold Forge hums when you pass now, the way an old dog does when a familiar boot walks by. It wants more shards than you carry — and a great deal more skill.', cond: (p) => ['blacksmith', 'soulsmith'].includes(p.classId) && p.stats.masterworks >= 12 },

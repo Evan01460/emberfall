@@ -51,3 +51,17 @@ test('the Exchange view is slim: a supply summary for every item, full listings 
   assert.equal(v1.sup[itemWithStock][0], srv.markets.main.listings.filter((l) => l.itemId === itemWithStock).reduce((n, l) => n + l.qty, 0), 'the summary counts every unit for sale');
   const before = conn.msgs.length; srv.handle(conn, { t: 'market.sel', id: 'not_an_item' }); assert.equal(conn.msgs.length, before, 'an unknown item is ignored');
 });
+
+test('the Shadow Key: the gate keeper cuts one for any class (the solo world has no other Blacksmith), for materials and a fee', () => {
+  const { srv, S, conn } = mk(), gate = getMap('archive').points.find((p) => p.kind === 'gate'); assert.ok(gate, 'the Archive has its sealed gate');
+  assert.notEqual(R.craftFamily(S.P), 'blacksmith', 'the test player is not a smith');
+  srv.travel(S, 'archive', gate.x, gate.y + 1); S.P.items.hollow_key = 0; S.P.gilt = 1e6;
+  srv.on_interact(S, { id: gate.id }); assert.equal(S.map, 'archive', 'no materials: the gate stays shut'); assert.equal(R.count(S.P, 'hollow_key'), 0);
+  assert.ok(conn.msgs.some((m) => m.t === 'toast' && /old keeper/.test(m.msg) && /Starmetal/.test(m.msg)), 'the keeper says what he needs');
+  R.addItem(S.P, 'starmetal', 1); R.addItem(S.P, 'iron_ingot', 3); R.addItem(S.P, 'ink', 2); S.P.gilt = 100;
+  srv.on_interact(S, { id: gate.id }); assert.equal(S.map, 'archive', 'materials but no fee: still shut'); assert.equal(R.count(S.P, 'starmetal'), 1, 'nothing is taken until he can be paid');
+  S.P.gilt = 1000; srv.on_interact(S, { id: gate.id });
+  assert.equal(S.map, 'hollow_reach', 'with the materials and the fee the key is cut and the gate opens'); assert.equal(R.count(S.P, 'hollow_key'), 1, 'the key is kept');
+  assert.equal(R.count(S.P, 'starmetal'), 0); assert.equal(R.count(S.P, 'iron_ingot'), 0); assert.equal(R.count(S.P, 'ink'), 0); assert.equal(S.P.gilt, 1000 - 400);
+  srv.travel(S, 'archive', gate.x, gate.y + 1); srv.on_interact(S, { id: gate.id }); assert.equal(S.map, 'hollow_reach', 'with the key in the pack it is free'); assert.equal(S.P.gilt, 600);
+});

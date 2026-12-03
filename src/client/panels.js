@@ -396,14 +396,15 @@ const exSig = (v) => `${v.day}|${v.orders.length}|${v.listings.filter((l) => l.m
 const norm = (s) => String(s).toLowerCase();
 const matchesQuery = (id, toks) => { if (!toks.length) return true; const hay = `${norm(ITEMS[id].n)} ${id.replace(/_/g, ' ')}`; return toks.every((t) => hay.includes(t)); };
 function exMarket(v0, other, me) {
-  const filters = [['all', 'All'], ['mat', 'Materials'], ['inter', 'Refined'], ['gear', 'Gear'], ['cons', 'Potions'], ['key', 'Keys']];
+  const filters = [['all', 'All'], ['fit', 'Fits my class'], ['mat', 'Materials'], ['inter', 'Refined'], ['gear', 'Gear'], ['cons', 'Potions'], ['key', 'Keys']];
+  const fitsMe = (id) => ITEMS[id].k === 'gear' && fitsOf(id).includes(me.classId);          // gear made for your class: +10% stats on it
   let ids = [], first = -1, last = -1;
   const V = () => G.market, seenOther = G.seen[other];
-  const recompute = () => { const toks = norm(exQuery).split(/\s+/).filter(Boolean); ids = TRADE_ITEMS.filter((id) => (exFilter === 'all' || ITEMS[id].k === exFilter) && matchesQuery(id, toks)); if (!ids.length) first = last = -1; sizer.style.height = `${Math.max(1, ids.length) * EX_ROW}px`; count.textContent = `${ids.length} item${ids.length === 1 ? '' : 's'}`; empty.style.display = ids.length ? 'none' : 'block'; };
+  const recompute = () => { const toks = norm(exQuery).split(/\s+/).filter(Boolean); ids = TRADE_ITEMS.filter((id) => (exFilter === 'all' || (exFilter === 'fit' ? fitsMe(id) : ITEMS[id].k === exFilter)) && matchesQuery(id, toks)); if (!ids.length) first = last = -1; sizer.style.height = `${Math.max(1, ids.length) * EX_ROW}px`; count.textContent = `${ids.length} item${ids.length === 1 ? '' : 's'}`; empty.style.display = ids.length ? 'none' : 'block'; };
   const row = (id, i) => {
     const v = V(), s = v.sup?.[id], best = s ? s[1] : null, ratio = s && s[2] ? best / s[2] : null, o = seenOther?.fair?.[id], gap = o ? o / v.fair[id] : null;
     const el = h('div', { class: `exrow clk ${exSel === id ? 'sel' : ''}`, style: { top: `${i * EX_ROW}px`, height: `${EX_ROW}px` }, onclick: () => select(id) },
-      h('span', { class: 'exc1' }, itemLabel(id)), h('span', { class: 'row' }, `${Math.round(v.fair[id])}g`, trendArrow(v.trend[id])), h('span', { class: 'dim' }, s ? s[0] : 0),
+      h('span', { class: 'exc1' }, itemLabel(id), fitsMe(id) ? h('span', { class: 'tag g', style: { marginLeft: '5px' }, title: `Made for your class: +${Math.round(FIT_BONUS * 100)}% stats` }, 'FIT') : null), h('span', { class: 'row' }, `${Math.round(v.fair[id])}g`, trendArrow(v.trend[id])), h('span', { class: 'dim' }, s ? s[0] : 0),
       h('span', {}, best != null ? h('span', { class: ratio != null && ratio < 0.9 ? 'green' : '' }, `${best}g`) : h('span', { class: 'dim' }, '-')),
       h('span', { class: 'dim', title: `Last seen in the ${other === 'main' ? 'Exchange' : 'Shadow Bazaar'} (day ${seenOther?.day ?? '?'})` }, o ? h('span', { class: gap > 1.5 ? 'green' : gap < 0.67 ? 'red' : '' }, `${Math.round(o)}g`) : '-'),
       v.hint ? h('span', {}, v.hint[id] > 0 ? I.ui('arrow_up', 14) : v.hint[id] < 0 ? I.ui('arrow_down', 14) : h('span', { class: 'dim' }, '-')) : null);
@@ -418,6 +419,7 @@ function exMarket(v0, other, me) {
     const v = V(), it = ITEMS[exSel], ready = v.sel === exSel, ls = ready ? v.listings.filter((l) => l.itemId === exSel).sort((a, b) => a.price - b.price) : [];
     detail.replaceChildren(...[h('h2', { class: 'row' }, I.item(exSel, 32), it.n),
       h('div', { class: 'dim', style: { fontSize: '12px' } }, `Fair ${Math.round(v.fair[exSel])}g${it.k === 'gear' ? ' (50% quality)' : ''} - NPC vendor buys ${vendorBuyPrice(exSel)}g${vendorSellPrice(exSel) ? ` - sells ${vendorSellPrice(exSel)}g` : ''}`),
+      it.k === 'gear' && fitsOf(exSel).length ? h('div', { class: fitsMe(exSel) ? 'green' : 'dim', style: { fontSize: '12px', margin: '3px 0' } }, `Made for: ${fitsOf(exSel).map((c) => CLASSES[c]?.name ?? c).join(', ')}${fitsMe(exSel) ? ` — SUITS YOUR CLASS (+${Math.round(FIT_BONUS * 100)}% stats)` : ''}`) : null,
       ready && v.hist && v.hist.length > 1 ? h('div', { class: 'row', style: { margin: '4px 0' } }, h('span', { class: 'dim', style: { fontSize: '12px' } }, 'Price, last days'), spark(v.hist, 150, 24)) : null,
       h('h3', { style: { marginTop: '8px' } }, 'Listings'),
       !ready ? h('div', { class: 'dim' }, 'Loading listings…') : ls.length ? h('table', {}, h('tr', {}, ['Seller', it.k === 'gear' ? 'Quality' : 'Qty', 'Price', 'vs fair', ''].map((x) => h('th', {}, x))), ...ls.slice(0, 9).map((l) => {

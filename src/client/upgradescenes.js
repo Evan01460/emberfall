@@ -5,6 +5,7 @@
 // canvas is shown at a whole-number multiple with hard pixels, every shape is made of pixels from the game's own primitives (no smooth curves, no
 // gradients, no anti-aliasing), text is the game's 3×5 bitmap font, and the piece itself is its normal pixel icon at its normal size.
 import { itemIcon } from './icons.js';
+import { artBounds } from './px.js';
 import { prop } from './sprites.js';
 import { C, q, drawText, drawTag, pdisc, pring, pline, prect } from './px.js';
 import { upColor } from '../upgrade.js';
@@ -19,8 +20,11 @@ function canvas(h = H) {
   const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; return [cv, g];
 }
 const px = (g, x, y, c, w = C, h = C) => { g.fillStyle = c; g.fillRect(q(x), q(y), w, h); };
-const icon = (g, id, x, y, tintCol = null, a = 0) => {                      // the piece: its normal icon at the game's normal scale (1 art pixel = 2 canvas pixels)
-  const ic = itemIcon(id), w = ic.width * C, h = ic.height * C;
+// the piece set ON a surface: centred on cx by what is drawn, its lowest drawn pixel resting on faceY (the icon's own box has empty margins, different for every item)
+// at the SAME size as the forge scene's piece (a 26² gear icon is already 2 canvas px per art pixel, so it goes down 1:1; plain 16² items at 2×), so it sits on the anvil instead of swamping it
+const iconOn = (g, id, cx, faceY, tintCol = null, a = 0) => { const ic = itemIcon(id), bb = artBounds(ic), k = ic.width > 20 ? 1 : C; icon(g, id, cx - (bb.minx + bb.maxx + 1) * k / 2, faceY - (bb.maxy + 1) * k + 1, tintCol, a, k); };
+const icon = (g, id, x, y, tintCol = null, a = 0, k = C) => {                      // the piece: its normal icon at the game's normal scale (1 art pixel = 2 canvas pixels)
+  const ic = itemIcon(id), w = ic.width * k, h = ic.height * k;
   if (tintCol && a > 0) { const t = document.createElement('canvas'); t.width = ic.width; t.height = ic.height; const tg = t.getContext('2d'); tg.drawImage(ic, 0, 0); tg.globalCompositeOperation = 'source-atop'; tg.globalAlpha = a; tg.fillStyle = tintCol; tg.fillRect(0, 0, t.width, t.height); g.drawImage(t, q(x), q(y), w, h); }
   else g.drawImage(ic, q(x), q(y), w, h);
 };
@@ -142,13 +146,13 @@ export function createRevealScene(itemId, res) {
     const settle = clamp((t - SWEEP) / HOLD, 0, 1), roll = clamp(t / SWEEP, 0, 1), marker = res.roll * (1 - Math.pow(1 - roll, 3));   // the marker decelerates onto the roll
     const cx = W / 2, shake = t < SWEEP ? Math.round(Math.sin(t / 25) * (1 - roll) * 2) : 0;
     g.drawImage(an, q(cx - an.width), q(36), an.width * C, an.height * C);                                              // the anvil, 2×, like the forge scene
-    if (res.ok && settle > 0) pdisc(g, cx, 22, 24 + Math.sin(t / 140) * 3, 'rgba(255,230,150,.5)', 1);
-    icon(g, itemId, cx - 18 + shake, 4, settle > 0 ? (res.ok ? '#fff2b0' : '#000000') : null, settle > 0 ? 0.5 : 0);
-    if (settle >= 1 && !burst) { burst = true; const SX = res.steps ?? 1; for (let i = 0; i < (res.ok ? 50 + (SX - 1) * 40 : 20); i++) sparks.push({ x: cx, y: 20, vx: (rnd() - 0.5) * 150, vy: -30 - rnd() * 100, life: 0.8 + rnd() * 0.7, age: 0, c: res.ok ? (i % 3 ? '#ffd36a' : '#ffffff') : '#6a6072', g: res.ok ? 150 : 40 }); if (res.ok) for (let i = 0; i < 3 + (SX - 1) * 3; i++) rings.push({ r: 4, d: i * 140 }); }
-    for (let i = rings.length - 1; i >= 0; i--) { const r = rings[i]; if (r.d > 0) { r.d -= dt * 1000; continue; } r.r += 80 * dt; if (r.r > 70) { rings.splice(i, 1); continue; } pring(g, cx, 20, r.r, 2, r.r < 40 ? '#ffe9a8' : '#a8884a'); }
+    if (res.ok && settle > 0) pdisc(g, cx, 32, 24 + Math.sin(t / 140) * 3, 'rgba(255,230,150,.5)', 1);
+    iconOn(g, itemId, cx + shake, q(36) + 12, settle > 0 ? (res.ok ? '#fff2b0' : '#000000') : null, settle > 0 ? 0.5 : 0);   // on the anvil's face (the anvil is drawn at y 36, its top plate 12px below that)
+    if (settle >= 1 && !burst) { burst = true; const SX = res.steps ?? 1; for (let i = 0; i < (res.ok ? 50 + (SX - 1) * 40 : 20); i++) sparks.push({ x: cx, y: 30, vx: (rnd() - 0.5) * 150, vy: -30 - rnd() * 100, life: 0.8 + rnd() * 0.7, age: 0, c: res.ok ? (i % 3 ? '#ffd36a' : '#ffffff') : '#6a6072', g: res.ok ? 150 : 40 }); if (res.ok) for (let i = 0; i < 3 + (SX - 1) * 3; i++) rings.push({ r: 4, d: i * 140 }); }
+    for (let i = rings.length - 1; i >= 0; i--) { const r = rings[i]; if (r.d > 0) { r.d -= dt * 1000; continue; } r.r += 80 * dt; if (r.r > 70) { rings.splice(i, 1); continue; } pring(g, cx, 30, r.r, 2, r.r < 40 ? '#ffe9a8' : '#a8884a'); }
     for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.age += dt; if (s.age > s.life) { sparks.splice(i, 1); continue; } s.vy += s.g * dt; s.x += s.vx * dt; s.y += s.vy * dt; spark(g, s); }
-    if (!res.ok && settle > 0) { pline(g, cx - 8, 8, cx - 2, 20, '#0c0814', 1); pline(g, cx - 2, 20, cx - 8, 32, '#0c0814', 1); pline(g, cx - 2, 20, cx + 8, 28, '#0c0814', 1); }
-    if (settle >= 1) { drawTag(g, res.ok ? `+${res.to}` : 'FAILED', cx, 88, res.ok ? col : '#ff9a8c', { scale: 1 }); if (!res.ok) drawText(g, res.dropped ? `DOWN TO +${res.to}` : 'NO CHANGE', cx, 95, '#c8bcd8', { align: 'center' }); }
+    if (!res.ok && settle > 0) { pline(g, cx - 8, 18, cx - 2, 30, '#0c0814', 1); pline(g, cx - 2, 30, cx - 8, 42, '#0c0814', 1); pline(g, cx - 2, 30, cx + 8, 38, '#0c0814', 1); }
+    if (settle >= 1) { drawTag(g, res.ok ? `+${res.to}` : 'FAILED', cx, 94, res.ok ? col : '#ff9a8c', { scale: 1 }); if (!res.ok) drawText(g, res.dropped ? `DOWN TO +${res.to}` : 'NO CHANGE', cx, 102, '#c8bcd8', { align: 'center' }); }
     if (res.ok && (res.steps ?? 1) > 1 && settle >= 1) drawTag(g, res.steps === 2 ? 'CRITICAL FORGE X2' : 'CRITICAL FORGE X3', cx, 110, res.steps === 3 ? '#ff9aff' : '#ffe36b', { scale: 1 });
     // the chance bar and the roll marker
     const bx = 14, bw = 148, by = 132; px(g, bx - 2, by - 2, '#3a2d52', bw + 4, 14); px(g, bx, by, '#5a2a30', bw, 10); px(g, bx, by, '#3d9a4e', q(bw * res.chance), 10); px(g, bx, by, '#8cffa0', q(bw * res.chance), C);

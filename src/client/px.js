@@ -189,3 +189,14 @@ export function vignette(g, W, H, color, strength, key) {
   }
   g.save(); g.globalAlpha = strength; g.imageSmoothingEnabled = false; g.drawImage(vig[k], 0, 0, w * cell, h * cell); g.restore();
 }
+
+// The box an icon's drawn pixels really occupy ({minx, miny, maxx, maxy}, in the icon's own pixels), so that a piece can be set ON something by its lowest drawn pixel and centred by
+// what is drawn, not by its (often empty-margined) square. Cached per canvas.
+const bboxCache = new WeakMap();
+export function artBounds(cv) {
+  let b = bboxCache.get(cv); if (b) return b;
+  const d = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height).data; b = { minx: cv.width, miny: cv.height, maxx: -1, maxy: -1 };
+  for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) if (d[(y * cv.width + x) * 4 + 3] > 40) { if (x < b.minx) b.minx = x; if (x > b.maxx) b.maxx = x; if (y < b.miny) b.miny = y; if (y > b.maxy) b.maxy = y; }
+  if (b.maxx < 0) b = { minx: 0, miny: 0, maxx: cv.width - 1, maxy: cv.height - 1 };
+  bboxCache.set(cv, b); return b;
+}

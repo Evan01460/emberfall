@@ -1,7 +1,7 @@
 // The forge scene for the blacksmithing minigame, drawn in pixels: a brick wall lit by the furnace, a big anvil, a glowing billet
 // that changes colour with its temperature, a smith whose arm swings a proper hammer, flying sparks, steam for the quench.
 import { prop, personSprite } from './sprites.js';
-import { shade } from './px.js';
+import { shade, artBounds } from './px.js';
 const W = 176, H = 108;
 const HOT = ['#3a3238', '#6a2a22', '#a8321a', '#e0451e', '#ff7a2e', '#ffc24a', '#fff2b0'];
 const hotColor = (heat, i = 0) => HOT[Math.max(0, Math.min(HOT.length - 1, Math.round(heat * (HOT.length - 1) - (i > 0 ? 1 : 0))))];
@@ -54,8 +54,11 @@ export function createForgeStage(opts = {}) {
     // anvil (2x) with the billet on top
     const an = prop('anvil', 0); g.drawImage(an, ANV.x - an.width, ANV.y - 6, an.width * 2, an.height * 2);
     if (opts.icon) {   // an upgrade: the piece itself lies on the anvil, glowing with its heat
-      tg.clearRect(0, 0, 18, 18); tg.drawImage(opts.icon, 0, 0); tg.globalCompositeOperation = 'source-atop'; tg.globalAlpha = Math.min(0.85, st.heat * 0.9); tg.fillStyle = hotColor(st.heat); tg.fillRect(0, 0, 18, 18); tg.globalAlpha = 1; tg.globalCompositeOperation = 'source-over';
-      g.globalAlpha = 0.25 + st.heat * 0.35; g.fillStyle = hotColor(st.heat); g.beginPath(); g.ellipse(BIL.x, BIL.y - 1, 18, 4, 0, 0, 6.3); g.fill(); g.globalAlpha = 1; g.drawImage(tmp, Math.round(BIL.x - 18), Math.round(BIL.y - 32 + st.flatten * 0.3), 36, 36);   // the piece's normal icon at the scene's 2x
+      const ic = opts.icon, iw = ic.width, ih = ic.height, k = iw > 20 ? 1 : 2;   // gear icons are already drawn at 2 canvas px per art pixel (26²); plain items are 16² and need the scene's 2x
+      if (tmp.width !== iw || tmp.height !== ih) { tmp.width = iw; tmp.height = ih; tg.imageSmoothingEnabled = false; }
+      tg.clearRect(0, 0, iw, ih); tg.drawImage(ic, 0, 0); tg.globalCompositeOperation = 'source-atop'; tg.globalAlpha = Math.min(0.85, st.heat * 0.9); tg.fillStyle = hotColor(st.heat); tg.fillRect(0, 0, iw, ih); tg.globalAlpha = 1; tg.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 0.25 + st.heat * 0.35; g.fillStyle = hotColor(st.heat); g.beginPath(); g.ellipse(BIL.x, BIL.y - 1, 18, 4, 0, 0, 6.3); g.fill(); g.globalAlpha = 1;
+      { const bb = artBounds(ic); g.drawImage(tmp, Math.round(BIL.x - (bb.minx + bb.maxx + 1) * k / 2), Math.round(BIL.y + 1 - (bb.maxy + 1) * k + st.flatten * 0.3), iw * k, ih * k); }   // centred on the anvil by what is DRAWN, resting on its face by its lowest pixel
     } else {
     const len = 22 + st.flatten * 1.6, th = Math.max(2, 5 - Math.floor(st.flatten * 0.45)), bx = BIL.x - len / 2, by = BIL.y - th;
     for (let i = 0; i < len; i++) { const e = Math.abs(i - len / 2) / (len / 2), h2 = st.heat * (1 - e * 0.35); for (let j = 0; j < th; j++) px(bx + i, by + j, hotColor(h2 + (j === 0 ? 0.08 : j === th - 1 ? -0.12 : 0))); }

@@ -31,6 +31,8 @@ import { helpMethods } from './help.js';
 import { gimmickMethods } from './gimmicks.js';
 
 export const DAY_MS = 60000;
+// what the keeper of the sealed gate asks for a Shadow Key from everyone who is not a Blacksmith (the same materials as the Smithy recipe)
+const GATE_KEY = { items: { starmetal: 1, iron_ingot: 3, ink: 2 }, fee: 400 };
 const SNAP_MS = 80, ME_MS = 120, SNAP_REACH_X = 34, SNAP_REACH_Y = 22;   // the screen shows ~20 x 12 tiles; creatures are sent from well beyond that so nothing pops in
 const AGGRO = 5.2, CHASE_SPEED = 2.9, WANDER_SPEED = 1.0, LEASH = 14, CONTACT = 0.95;
 const ROUND_MS = 60000, TICKET_MS = 120000;
@@ -215,7 +217,14 @@ export class GameServer {
         return this.toast(S, ' You rest by the fire. Health and mana restored.', 'good');
       }
       case 'gate': {
-        if (R.count(P, 'hollow_key') < 1) return this.toast(S, 'The gate is sealed. Its lock is shaped like a key that no shop sells — a Blacksmith could forge one from fallen starmetal.', 'secret');
+        if (R.count(P, 'hollow_key') < 1) {
+          // A Blacksmith forges the key. Everybody else (and a solo world has no other Blacksmith to ask) gets it from the gate's old keeper: the same materials a smith would use, plus his fee.
+          if (R.craftFamily(P) === 'blacksmith') return this.toast(S, 'The gate is sealed. Its lock is shaped like a key that no shop sells — you could forge one from fallen starmetal (Smithy: Shadow Key).', 'secret');
+          const need = GATE_KEY.items, fee = GATE_KEY.fee, lack = Object.entries(need).filter(([id, n]) => R.count(P, id) < n).map(([id, n]) => `${n}× ${ITEMS[id].n} (you have ${R.count(P, id)})`);
+          if (lack.length || P.gilt < fee) return this.toast(S, `The gate is sealed. Its old keeper squints at you: "I can cut you a key. Bring ${Object.entries(need).map(([id, n]) => `${n}× ${ITEMS[id].n}`).join(', ')} and ${fee}g for my trouble." ${lack.length ? `Still needed: ${lack.join(', ')}.` : ''}${P.gilt < fee ? ` You are ${fee - P.gilt}g short.` : ''} (A Starmetal Shard can be pried from the fallen star in the Whispering Quarry.)`, 'secret');
+          for (const [id, n] of Object.entries(need)) R.removeItem(P, id, n); P.gilt -= fee; R.addItem(P, 'hollow_key', 1); P.stats.keysCut = (P.stats.keysCut ?? 0) + 1;
+          this.toast(S, ` The keeper melts your materials into a key and presses it into your hand. -${fee}g.`, 'secret'); this.afterChange(S);
+        }
         this.toast(S, ' The key hums. The gate remembers you.', 'secret');
         return this.travel(S, 'hollow_reach', 32.5, 40.5);
       }

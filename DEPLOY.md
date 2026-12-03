@@ -9,8 +9,7 @@ One server for everybody: anyone who opens your Render URL and picks **Online ·
 3. Share that URL. Done. `GET /health` shows how many players are online.
 
 ## What to expect on the free plan
-* The server **sleeps after ~15 minutes with nobody online**; the first visitor waits ~30–60 s for it to wake. A free uptime pinger
-  (e.g. UptimeRobot hitting `/health` every 5 minutes) keeps it awake. This repo ships `.github/workflows/keepwarm.yml`, which does exactly that from GitHub Actions every 10 minutes (it starts working once it is on the default branch). Independently of that, the game now wakes the server the moment the title screen shows and a login waits for it (up to 3 minutes) instead of failing after 8 seconds.
+* The free plan **sleeps a service after ~15 minutes without a request**, and waking takes ~30–60 s. The server keeps itself awake by asking for its own `/health` every 9 minutes (see `uptime` in `/health`), and `.github/workflows/keepwarm.yml` pings it from GitHub Actions every 5 minutes as a safety net (it works once it is on the default branch). Being awake all month uses ~744 of the 750 free instance-hours, so keep it the only free service in your Render workspace. Independently of that, the game now wakes the server the moment the title screen shows and a login waits for it (up to 3 minutes) instead of failing after 8 seconds.
 * Its disk is **wiped whenever it restarts**, so the *world itself* (market prices, guilds, who holds a mythic class) starts fresh.
   **Characters are not lost:** every player's browser keeps a copy signed by your server's `VAULT_SECRET`, and logging in again
   restores it (passphrase-checked, impossible to forge or edit). Keep `VAULT_SECRET` the same across redeploys.

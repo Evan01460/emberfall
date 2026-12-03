@@ -1,10 +1,11 @@
 // EMBERFALL DESKTOP — a small native window around the game. It keeps the game file up to date by itself (updater.mjs): the player installs this once, and every time the
 // server is updated the new version is fetched on the next start (or while playing, with a prompt to restart).
-import { app, BrowserWindow, Menu, dialog, shell, session, screen } from 'electron';
+import { app, BrowserWindow, Menu, dialog, shell, session, screen, ipcMain } from 'electron';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { prepare, watch } from './updater.mjs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { prepare, watch, serverFileOf } from './updater.mjs';
+import { createLanHost } from './lanhost.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SERVER = (process.env.EMBERFALL_SERVER || 'https://emberfall-s1ff.onrender.com').replace(/\/+$/, '');
@@ -15,7 +16,18 @@ const dataDir = () => join(app.getPath('userData'), 'game');
 const prefsFile = () => join(app.getPath('userData'), 'window.json');
 const loadPrefs = () => { try { return JSON.parse(readFileSync(prefsFile(), 'utf8')); } catch { return {}; } };
 const savePrefs = (p) => { try { writeFileSync(prefsFile(), JSON.stringify(p)); } catch { /* read-only disk */ } };
-let splash = null, win = null, watcher = null, current = null;
+let splash = null, win = null, watcher = null, current = null, lan = null;
+
+// "Host a world for friends": the game's own server runs on this computer (the app itself, started as plain Node), data in the app's folder, accounts shared with the Public world.
+function serverProgram() {
+  const got = serverFileOf(dataDir()); if (got) return got;
+  const bundled = join(HERE, 'server-bundled.mjs'); if (!existsSync(bundled)) return null;
+  try { const out = join(dataDir(), 'server-bundled.mjs'); mkdirSync(dataDir(), { recursive: true }); writeFileSync(out, readFileSync(bundled)); return out; } catch { return null; }   // (copied out of the app's archive: a separate program cannot run from inside it)
+}
+const lanHost = () => (lan ??= createLanHost({ runtime: process.execPath, asNode: true, serverFile: serverProgram(), pageFile: current?.file, dataDir: join(app.getPath('userData'), 'lan-world'), authority: SERVER }));
+ipcMain.handle('lan:start', async () => { try { if (lan?.status().running) return { ok: true, ...lan.status() }; lan = null; return await lanHost().start(); } catch (e) { return { ok: false, error: e.message }; } });
+ipcMain.handle('lan:stop', () => { lan?.stop(); return true; });
+ipcMain.handle('lan:status', () => (lan ? lan.status() : { running: false }));
 
 function showSplash() {
   splash = new BrowserWindow({ width: 480, height: 270, frame: false, resizable: false, show: false, center: true, backgroundColor: '#120d1c', icon: join(HERE, 'assets', 'icon.png'), webPreferences: { contextIsolation: true, sandbox: true } });
@@ -26,7 +38,7 @@ const say = (t) => { try { splash?.webContents.executeJavaScript(`window.setMsg(
 function openGame(file) {
   const prefs = loadPrefs(), wa = screen.getPrimaryDisplay().workAreaSize, first = prefs.w === undefined;            // (the title screen needs about 800 px of height: the first start uses the whole desktop on a small screen)
   win = new BrowserWindow({ width: prefs.w ?? Math.min(1600, wa.width), height: prefs.h ?? Math.min(900, wa.height), minWidth: 960, minHeight: 540, x: prefs.x, y: prefs.y, show: false, title: 'Emberfall', backgroundColor: '#05030a', autoHideMenuBar: true, icon: join(HERE, 'assets', 'icon.png'),
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false, spellcheck: false } });
+    webPreferences: { preload: join(HERE, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false, spellcheck: false } });
   if (prefs.max || (first && wa.height < 860)) win.maximize(); if (prefs.full) win.setFullScreen(true);
   win.once('ready-to-show', () => { win.show(); splash?.close(); splash = null; });
   win.on('page-title-updated', (e) => e.preventDefault());
@@ -57,4 +69,5 @@ async function start() {
 }
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => { lan?.stop(); });
 app.whenReady().then(start);

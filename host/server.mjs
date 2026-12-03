@@ -5,6 +5,7 @@ import http from 'node:http';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, statSync, createReadStream } from 'node:fs';
 import { join, extname, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { networkInterfaces } from 'node:os';
 import { scryptSync, randomBytes, timingSafeEqual, createHmac, createHash } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { GameServer } from '../src/server/gameserver.js';
@@ -42,7 +43,7 @@ if (GIST_ID && GIST_TOKEN && !existsSync(WORLD_FILE)) {
   if (last) { backupState = 'failed'; console.error('REFUSING TO START: the backup is configured but cannot be read, and an empty world would overwrite it. Fix BACKUP_GIST_ID / BACKUP_GITHUB_TOKEN (or GitHub being down) and restart. Set BACKUP_ALLOW_EMPTY_START=1 to start anyway.'); if (!process.env.BACKUP_ALLOW_EMPTY_START) process.exit(1); }
 }
 const state = readJson(WORLD_FILE);
-const accounts = readJson(ACC_FILE) ?? {};
+const accounts = Object.assign(Object.create(null), readJson(ACC_FILE) ?? {});   // (no prototype: a name such as __proto__ is then just a name)
 const game = new GameServer({ state: state?.v === 2 && state.players ? state : null });
 console.log(state?.v === 2 && state.players ? `Loaded world: ${Object.keys(state.players).length} characters` : 'Fresh world created');
 
@@ -67,26 +68,58 @@ function restoreFromVault(name, pass, v) {
 }
 
 // ── accounts ─────────────────────────────────────────────────────────────────
+// ONE name + passphrase works on the Public world and on every LAN / own server, but each world keeps its own characters, economy and monsters. The Public world is the
+// authority: a server started with ACCOUNT_AUTHORITY=<public address> (the desktop app's "host a world" does this) asks it whether a name + passphrase is right, and
+// registers new accounts there. If the authority cannot be reached it falls back to its own list, so a LAN party never depends on the internet.
+// (The solo world has no account at all: it lives in the player's browser.)
 const hash = (pass, salt) => scryptSync(String(pass), salt, 32);
-function checkAccount(name, pass, create) {
-  const key = name.toLowerCase();
-  const acc = accounts[key];
+const sameHash = (acc, pass) => { try { return timingSafeEqual(hash(pass, Buffer.from(acc.salt, 'hex')), Buffer.from(acc.hash, 'hex')); } catch { return false; } };
+const setAccount = (key, pass) => { const salt = randomBytes(16); accounts[key] = { salt: salt.toString('hex'), hash: hash(pass, salt).toString('hex') }; writeJson(ACC_FILE, accounts); };
+const NO_CHAR = 'No character with this name in this world yet. Press "Create character & enter" (your name and passphrase carry over).';
+// → { error } or { error: null, fresh } (fresh: the account was created by this very check, so a failed join can take it back)
+function checkLocal(name, pass, create) {
+  const key = name.toLowerCase(), acc = accounts[key], hasChar = game.byName.has(key);
   if (create) {
-    if (acc || game.byName.has(key)) return 'That name is taken.';
-    const salt = randomBytes(16); accounts[key] = { salt: salt.toString('hex'), hash: hash(pass, salt).toString('hex') }; writeJson(ACC_FILE, accounts); return null;
+    if (hasChar) return { error: 'That name is taken.' };
+    if (acc) return sameHash(acc, pass) ? { error: null, fresh: false } : { error: 'That name is taken.' };   // an account that has no character in this world yet (made on the Public world or another server): its owner may create one here
+    setAccount(key, pass); return { error: null, fresh: true };
   }
-  if (!acc) return 'No such character. Check the name, or create one.';
-  const ok = timingSafeEqual(hash(pass, Buffer.from(acc.salt, 'hex')), Buffer.from(acc.hash, 'hex'));
-  return ok ? null : 'Wrong passphrase.';
+  if (!acc) return { error: 'No such character. Check the name, or create one.' };
+  if (!sameHash(acc, pass)) return { error: 'Wrong passphrase.' };
+  return hasChar ? { error: null, fresh: false } : { error: NO_CHAR };
+}
+const rawAuthority = (process.env.ACCOUNT_AUTHORITY || '').trim().replace(/\/+$/, '');
+const AUTHORITY = process.env.RENDER || /^(none|self|off)$/i.test(rawAuthority) || !/^https?:\/\//.test(rawAuthority) ? '' : rawAuthority;   // (the Public world itself, on Render, is the authority: it asks nobody)
+async function askAuthority(name, pass, register) {
+  try {
+    const r = await fetch(`${AUTHORITY}/account`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, pass, register: !!register }), signal: AbortSignal.timeout(+(process.env.AUTHORITY_TIMEOUT_MS || 9000)) });
+    const j = await r.json(); if (r.ok && j && ['match', 'wrong', 'none', 'created'].includes(j.state)) return j;
+  } catch { /* asleep, offline, or too slow: the local list decides */ }
+  return { state: 'down' };
+}
+async function checkAccount(name, pass, create) {
+  if (!AUTHORITY) return checkLocal(name, pass, create);
+  const key = name.toLowerCase(), loc = accounts[key], a = await askAuthority(name, pass, false);
+  if (a.state === 'wrong') return loc && sameHash(loc, pass) ? checkLocal(name, pass, create) : { error: 'That name already has a different passphrase on the Public world. Use that passphrase here too.' };   // (a character made here with its own passphrase stays protected by it)
+  if (a.state === 'match') {
+    if (loc && !sameHash(loc, pass)) { if (game.byName.has(key)) return { error: 'A character with that name already exists on this server with another passphrase.' }; }
+    if (!loc || !sameHash(loc, pass)) setAccount(key, pass);   // the shared account becomes this server's account too
+    return checkLocal(name, pass, create);
+  }
+  const r = checkLocal(name, pass, create);                                          // 'none' (new to the Public world) or 'down'
+  if (!r.error && a.state === 'none') askAuthority(name, pass, true);                // make it a shared account (not waited for)
+  return r;
 }
 
 // ── HTTP (static) ────────────────────────────────────────────────────────────
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml' };
-const PAGE = join(ROOT, 'dist', 'emberfall.html');
+const PAGE = process.env.PAGE_FILE ? resolve(process.env.PAGE_FILE) : join(ROOT, 'dist', 'emberfall.html');   // (PAGE_FILE: the desktop app hosting a LAN world serves the game file it already has)
+const SERVER_BUNDLE = join(ROOT, 'dist', 'emberfall-server.mjs');
 // The page is the self-contained bundle (the game imports npm packages, so the raw source files cannot run in a browser as-is).
 // Build it on first start if it is missing.
 if (!existsSync(PAGE)) {
-  try { const cwd = process.cwd(); process.chdir(ROOT); await import('../build.mjs'); process.chdir(cwd); console.log('Built dist/emberfall.html'); }
+  const BUILD_SCRIPT = '../build.mjs';   // (kept in a variable so the single-file server bundle does not try to pull the build tool into itself)
+  try { const cwd = process.cwd(); process.chdir(ROOT); await import(BUILD_SCRIPT); process.chdir(cwd); console.log('Built dist/emberfall.html'); }
   catch (e) { console.error('Could not build the game page. Run `npm install && npm run build` first.', e.message); process.exit(1); }
 }
 // The game page this server hands out, with THIS server's address written into it (a copy that lives on a player's computer, such as the desktop app's, has no web address of its own to
@@ -99,12 +132,44 @@ function servedPage(req) {
   let buf = readFileSync(PAGE); if (ws) buf = Buffer.from(buf.toString('utf8').replace('<head>', () => `<head><script>window.__EMBERFALL_WS__=${JSON.stringify(ws)}</script>`), 'utf8');
   return (pageCache = { mtime: st.mtimeMs, ws, buf, build: createHash('sha256').update(buf).digest('hex') });
 }
+
+// the one-file server program (dist/emberfall-server.mjs, made by build.mjs) and its fingerprint
+let bundleCache = null;
+function serverBundle() {
+  try { const st = statSync(SERVER_BUNDLE); if (bundleCache && bundleCache.mtime === st.mtimeMs) return bundleCache; const buf = readFileSync(SERVER_BUNDLE); return (bundleCache = { mtime: st.mtimeMs, buf, build: createHash('sha256').update(buf).digest('hex') }); } catch { return null; }
+}
+// POST /account  { name, pass, register? }  →  { state: 'match' | 'wrong' | 'none' | 'created' }
+const acctTries = new Map();   // per address: how many checks in the last minute, and how many were wrong
+setInterval(() => acctTries.clear(), 60000).unref?.();
+function accountCheck(req, res) {
+  const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '?').toString().split(',')[0].trim();
+  const say = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const t = acctTries.get(ip) ?? { n: 0, bad: 0 }; acctTries.set(ip, t);
+  if (++t.n > 90 || t.bad > 12) return say(429, { error: 'slow down' });
+  let body = '', dead = false;
+  req.on('data', (c) => { body += c; if (body.length > 2048 && !dead) { dead = true; say(413, { error: 'too big' }); req.destroy(); } });
+  req.on('end', () => {
+    if (dead) return;
+    let m; try { m = JSON.parse(body); } catch { return say(400, { error: 'bad request' }); }
+    const name = String(m?.name ?? '').replace(/[^\w \-'.]/g, '').trim().slice(0, 16), pass = String(m?.pass ?? ''), key = name.toLowerCase();
+    if (name.length < 2 || pass.length < 4) return say(400, { error: 'bad name or passphrase' });
+    const acc = accounts[key];
+    if (acc) { const ok = sameHash(acc, pass); if (!ok) t.bad++; return say(200, { state: ok ? 'match' : 'wrong' }); }
+    if (game.byName.has(key)) { t.bad++; return say(200, { state: 'wrong' }); }              // a character that has no account record: never hand it to a stranger
+    if (m.register) { setAccount(key, pass); return say(200, { state: 'created' }); }
+    say(200, { state: 'none' });
+  });
+}
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, players: game.sessions.size, online: game.sessions.size, dropped: droppedSnaps, characters: game.players.size, accounts: Object.keys(accounts).length, backup: backupState, day: game.markets.main.day })); }
+  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, players: game.sessions.size, online: game.sessions.size, dropped: droppedSnaps, characters: game.players.size, accounts: Object.keys(accounts).length, backup: backupState, day: game.markets.main.day, uptime: Math.round(process.uptime()), authority: AUTHORITY ? 'remote' : 'self' })); }
   // what the desktop app asks before it starts: the protocol and the fingerprint of the game file this server hands out. A different fingerprint means a new version: the app downloads it by itself.
-  if (url.pathname === '/version.json') { try { const pg = servedPage(); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ game: 'emberfall', protocol: PROTOCOL, build: pg.build, bytes: pg.buf.length })); } catch { res.writeHead(503); return res.end('game file missing'); } }
+  if (url.pathname === '/version.json') { try { const pg = servedPage(); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ game: 'emberfall', protocol: PROTOCOL, build: pg.build, bytes: pg.buf.length, ...(serverBundle() ? { server: serverBundle().build } : {}) })); } catch { res.writeHead(503); return res.end('game file missing'); } }
   if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/emberfall.html') { try { const pg = servedPage(req); res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-cache' }); return res.end(pg.buf); } catch { res.writeHead(503); return res.end('game file missing'); } }
+  // the server program itself, as one file: the desktop app downloads it so "host a world" always runs the same version as the game file it shows
+  if (url.pathname === '/lan-server.mjs') { const b = serverBundle(); if (!b) { res.writeHead(404); return res.end('not available'); } res.writeHead(200, { 'content-type': MIME['.mjs'], 'cache-control': 'no-cache' }); return res.end(b.buf); }
+  // the shared account: another server (a LAN world) asks whether a name + passphrase is right. Only the Public world answers; it never tells which half was wrong beyond "no such / wrong".
+  if (url.pathname === '/account' && req.method === 'POST' && !AUTHORITY) return accountCheck(req, res);
   res.writeHead(404); res.end('not found');
 });
 
@@ -120,22 +185,27 @@ wss.on('connection', (ws, req) => {
   const out = (str, droppable) => { if (ws.readyState !== 1) return; const q = ws.bufferedAmount; if (q > 6 * 1024 * 1024) { try { ws.terminate(); } catch {} return; } if (droppable && q > 256 * 1024) { droppedSnaps++; return; } try { ws.send(str, () => {}); } catch {} };
   const conn = { session: null, send(o) { out(JSON.stringify(o), false); }, raw(str) { out(str, true); } };
   ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; });
-  let loginTries = 0;
-  ws.on('message', (raw) => {
+  let loginTries = 0, logging = false;
+  ws.on('message', async (raw) => {
     let msg; try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (!conn.session) {
-      if (msg.t !== 'login') return;
+      if (msg.t !== 'login' || logging) return;
       if (++loginTries > 8) { ws.close(1008, 'too many attempts'); return; }
       if (msg.ver !== PROTOCOL) return conn.send({ t: 'login.error', error: `This server runs Emberfall v${PROTOCOL} but your game file is ${msg.ver === undefined ? 'older' : 'v' + msg.ver}. Their maps differ, so please download the latest emberfall.html.` });
       const name = String(msg.name ?? '').replace(/[^\w \-'.]/g, '').trim().slice(0, 16), pass = String(msg.pass ?? '');
       if (pass.length < 4) return conn.send({ t: 'login.error', error: 'Passphrase needs at least 4 characters.' });
       if (name.length < 2) return conn.send({ t: 'login.error', error: 'Names need at least 2 letters.' });
-      if (!msg.create && msg.restore && !game.byName.has(name.toLowerCase())) { if (restoreFromVault(name, pass, msg.restore)) console.log('Restored', name, 'from its signed vault copy'); }
-      const err = checkAccount(name, pass, !!msg.create);
-      if (err) return conn.send({ t: 'login.error', error: err });
-      const r = game.join(conn, { name, create: msg.create ? { classId: msg.create.classId } : null });
-      if (r.ok) { if (msg.create) save(); const S0 = conn.session; if (S0) conn.send({ t: 'vault', ...vaultFor(S0) }); }   // a brand-new character is on disk at once, and the player's own signed copy goes out straight away (not 20 s later)
-      if (!r.ok) { if (msg.create) { delete accounts[name.toLowerCase()]; writeJson(ACC_FILE, accounts); } conn.send({ t: 'login.error', error: r.error }); }
+      logging = true;
+      try {
+        if (!msg.create && msg.restore && !game.byName.has(name.toLowerCase())) { if (restoreFromVault(name, pass, msg.restore)) console.log('Restored', name, 'from its signed vault copy'); }
+        const chk = await checkAccount(name, pass, !!msg.create);
+        if (ws.readyState !== 1) { if (chk.fresh) { delete accounts[name.toLowerCase()]; writeJson(ACC_FILE, accounts); } return; }   // (they gave up while the shared account was being checked)
+        if (chk.error) return conn.send({ t: 'login.error', error: chk.error });
+        const r = game.join(conn, { name, create: msg.create ? { classId: msg.create.classId } : null });
+        if (r.ok) { if (msg.create) save(); const S0 = conn.session; if (S0) conn.send({ t: 'vault', ...vaultFor(S0) }); }   // a brand-new character is on disk at once, and the player's own signed copy goes out straight away (not 20 s later)
+        if (!r.ok) { if (chk.fresh) { delete accounts[name.toLowerCase()]; writeJson(ACC_FILE, accounts); } conn.send({ t: 'login.error', error: r.error }); }
+      } catch (e) { console.error('login failed', e); try { conn.send({ t: 'login.error', error: 'Something went wrong on the server. Try again.' }); } catch {} }
+      finally { logging = false; }
       return;
     }
     game.handle(conn, msg);
@@ -172,8 +242,25 @@ if (GIST_ID && GIST_TOKEN) { console.log('Gist backup is ON'); setInterval(() =>
 setInterval(() => { for (const S of game.sessions.values()) { try { S.conn.send({ t: 'vault', ...vaultFor(S) }); } catch {} } }, 20000);
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { console.log(`\n${sig}: saving world…`); save(); try { await Promise.race([backupToGist(), new Promise((r) => setTimeout(r, 8000))]); } catch (e) { console.error('final gist backup failed:', e.message); } process.exit(0); });
 
+// ── always awake (Render free plan) ──────────────────────────────────────────────────────────────────────────────────────────
+// The free plan puts a service to sleep after ~15 minutes without a request from outside. A request to our own public address comes from outside as far as Render can tell, so asking
+// for /health every 9 minutes keeps this server awake around the clock (one free service awake 24/7 is ~744 of the 750 free hours a month). /health shows `uptime` to prove it.
+const SELF_URL = (process.env.KEEP_AWAKE_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+if (SELF_URL && process.env.KEEP_AWAKE !== '0') {
+  setInterval(() => { fetch(`${SELF_URL}/health`, { signal: AbortSignal.timeout(30000), headers: { 'user-agent': 'emberfall-keepawake' } }).catch((e) => console.warn('keep-awake ping failed:', e.message)); }, +(process.env.KEEP_AWAKE_EVERY_MS || 9 * 60 * 1000)).unref?.();
+  console.log(`Keep-awake is on: pinging ${SELF_URL}/health every ${Math.round(+(process.env.KEEP_AWAKE_EVERY_MS || 540000) / 60000)} min`);
+}
+// this computer's addresses on its network(s), the likeliest-to-be-right first (home Wi-Fi is nearly always 192.168.x.x)
+function lanAddresses() {
+  const out = []; try { for (const list of Object.values(networkInterfaces())) for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) out.push(a.address); } catch { /* none */ }
+  const rank = (ip) => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : 3);
+  return out.sort((a, b) => rank(a) - rank(b));
+}
+
 server.listen(PORT, () => {
   console.log(`Emberfall online → http://localhost:${PORT}   (ws path /ws, data in ${DATA})`);
+  const lan = lanAddresses(); if (lan.length) console.log(`Friends on the same Wi-Fi / network: open http://${lan[0]}:${PORT}  — or type ${lan[0]}${PORT === 8080 ? '' : ':' + PORT} under "My own server" in the game.`);
+  if (AUTHORITY) { console.log(`Accounts are shared with ${AUTHORITY}`); fetch(`${AUTHORITY}/health`, { signal: AbortSignal.timeout(60000) }).catch(() => {}); }   // (wake the Public world now so the first login is quick)
   // The server is up and answering already; now build the regions people start in, one at a time with a breath in between so logins are never held up for long.
   const warm = ['town', 'quarry', 'greenmeadow', 'gloomwood', 'ironhold', 'mistfen', 'saltmere', 'sunscorch', 'frostpeak', 'archive'], t0 = Date.now();
   (function next() { const id = warm.shift(); if (!id) { console.log(`Starting regions ready in ${Date.now() - t0} ms`); return; } try { game.warmMap(id); } catch (e) { console.error('warm-up failed for', id, e.message); } setTimeout(next, 25); })();

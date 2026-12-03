@@ -22,9 +22,10 @@ export function warmUp(url) {
   let w = warm.get(url);
   if (w && (w.state === 'failed' || (w.state === 'ready' && Date.now() - w.readyAt > 45000))) { warm.delete(url); w = null; }
   if (w) return w;
-  w = { state: 'waking', t0: Date.now(), readyAt: 0, tries: 0, done: null }; warm.set(url, w);
+  w = { state: 'waking', t0: Date.now(), readyAt: 0, tries: 0, done: null, lan: /^ws:/i.test(url) }; warm.set(url, w);   // (a plain ws:// address is a home / LAN world: it answers at once or it is not there, so give up after 25 s; a hosted wss:// one may be asleep for a minute)
+  const limit = w.lan ? 25000 : 180000;
   w.done = new Promise((resolve) => {
-    const next = () => { if (Date.now() - w.t0 > 180000) { w.state = 'failed'; resolve(false); } else setTimeout(attempt, 1000); };
+    const next = () => { if (Date.now() - w.t0 > limit) { w.state = 'failed'; resolve(false); } else setTimeout(attempt, 1000); };
     const attempt = () => {
       w.tries++; let ws, fin = false;
       const t = setTimeout(() => { if (fin) return; fin = true; try { ws.close(); } catch {} next(); }, 9000);
@@ -41,9 +42,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function connectWs(url, login, { onStatus } = {}) {
   let w = warmUp(url), tick = null;
-  if (onStatus) { const say = () => { if (w.state === 'waking') onStatus(`Waking the server… ${warmSecs(w)}s — you will be let in the moment it answers.`); else if (w.state === 'ready') onStatus('Server is up — logging in…'); }; say(); tick = setInterval(say, 500); }
+  if (onStatus) { const say = () => { if (w.state === 'waking') onStatus(w.lan ? `Looking for the world… ${warmSecs(w)}s` : `Waking the server… ${warmSecs(w)}s — you will be let in the moment it answers.`); else if (w.state === 'ready') onStatus('Server is up — logging in…'); }; say(); tick = setInterval(say, 500); }
   try {
-    if (!(await w.done)) throw new Error('The server did not wake up within 3 minutes. Try again in a moment, or play the Solo world meanwhile.');
+    if (!(await w.done)) throw new Error(w.lan ? 'Could not find a world at that address. Check the numbers, that the host has started their world, and that you are on the same Wi-Fi / network.' : 'The server did not wake up within 3 minutes. Try again in a moment, or play the Solo world meanwhile.');
     let last;
     for (let i = 0; i < 3; i++) {
       try { return await connectWsOnce(url, login); } catch (e) {

@@ -14,7 +14,8 @@ const WS = process.env.EMBERFALL_GLOBAL_WS || SERVER.replace(/^http/, 'ws') + '/
 const VERSION = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8')).version;
 
 console.log('building the game file…'); execFileSync('node', ['build.mjs'], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, EMBERFALL_GLOBAL_WS: WS } });
-copyFileSync(join(ROOT, 'dist', 'emberfall.html'), join(HERE, 'game-bundled.html'));          // the copy shipped inside the app (used only if the very first start is offline)
+copyFileSync(join(ROOT, 'dist', 'emberfall.html'), join(HERE, 'game-bundled.html'));
+copyFileSync(join(ROOT, 'dist', 'emberfall-server.mjs'), join(HERE, 'server-bundled.mjs'));      // (and the world program for "Host a world for friends", used until the updater has fetched the current one)          // the copy shipped inside the app (used only if the very first start is offline)
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 
 // the Windows executable gets the game's icon and proper file properties (no Wine needed: the resources are edited directly)
@@ -40,4 +41,4 @@ for (const [platform, label] of [['win32', 'Windows'], ['linux', 'Linux']]) {
     : 'EMBERFALL\n\nRun ./Emberfall (you may need: chmod +x Emberfall). The game updates itself. F11 toggles full screen.\n');
   const name = `Emberfall-${label}.zip`; execFileSync('zip', ['-qr9', join(OUT, name), dir.split('/').pop()], { cwd: OUT }); console.log('  →', join('desktop/out', name));
 }
-rmSync(join(HERE, 'game-bundled.html'), { force: true });
+rmSync(join(HERE, 'game-bundled.html'), { force: true }); rmSync(join(HERE, 'server-bundled.mjs'), { force: true });

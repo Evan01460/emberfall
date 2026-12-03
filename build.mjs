@@ -18,3 +18,6 @@ console.log(`dist/emberfall.html  ${(html.length / 1024).toFixed(0)} KB`);
 const art = `<title>Emberfall</title>\n<style>${css}</style>\n<div id="app"></div>\n<script>${js.outputFiles[0].text.replace(/<\/script>/g, '<\\/script>')}</script>\n`;
 writeFileSync('dist/artifact.html', art);
 console.log(`dist/artifact.html       ${(art.length / 1024).toFixed(0)} KB`);
+
+// The server program as one file (the desktop app runs it to host a world for friends; the Public server hands it out).
+const { buildServerBundle } = await import('./buildserver.mjs'); await buildServerBundle(); console.log('dist/emberfall-server.mjs built');

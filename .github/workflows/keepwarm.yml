@@ -1,13 +1,13 @@
-# Keeps the free Render server awake so players are let in immediately instead of waiting ~1 minute for a cold start.
-# Render's free plan sleeps after 15 idle minutes; this pings /health every 10 minutes. (GitHub may delay scheduled runs a few minutes.)
+# Safety net for the always-awake Public server. The server already pings its own address every 9 minutes (host/server.mjs) so Render's free plan never puts it to sleep;
+# this job pings it from outside every 5 minutes as well, which also wakes it straight away if it was ever restarted or stopped. (GitHub may run scheduled jobs a few minutes late.)
 # Change the URL if your service has another address. A free plan has ~750 instance-hours a month: enough for one service awake 24/7.
 name: keep-warm
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - run: curl -fsS --max-time 60 --retry 3 --retry-delay 10 https://emberfall-s1ff.onrender.com/health || true
+      - run: curl -fsS --max-time 90 --retry 3 --retry-delay 15 https://emberfall-s1ff.onrender.com/health || true

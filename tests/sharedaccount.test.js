@@ -67,3 +67,13 @@ test('the keep-awake ping and the single-file server', async (t) => {
     const { createHash } = await import('node:crypto'); assert.equal(info.server, createHash('sha256').update(buf).digest('hex'), 'the fingerprint is of exactly the bytes that are handed out');
   } finally { p.kill('SIGKILL'); rmSync(d, { recursive: true, force: true }); }
 });
+
+import http from 'node:http';
+test('a player this server already knows goes straight in even when the Public server is not answering', async () => {
+  const hang = http.createServer(() => { /* never answers */ }); await new Promise((r) => hang.listen(8956, '127.0.0.1', r));
+  const d = mkdtempSync(join(tmpdir(), 'ef-sa-')), lan = host(d, 8957, { ACCOUNT_AUTHORITY: 'http://127.0.0.1:8956', AUTHORITY_TIMEOUT_MS: '4000' });
+  try {
+    await up(8957); let t = Date.now(); assert.deepEqual(await login(8957, 'Quick', 'pass1234', true), { ok: true }); const first = Date.now() - t; assert.ok(first >= 3500, `a brand-new account waits for the Public world (${first} ms), then falls back`);
+    t = Date.now(); assert.deepEqual(await login(8957, 'Quick', 'pass1234', false), { ok: true }); const again = Date.now() - t; assert.ok(again < 1500, `a known player does not wait (${again} ms)`);
+  } finally { lan.kill('SIGKILL'); hang.closeAllConnections?.(); hang.close(); rmSync(d, { recursive: true, force: true }); }
+});

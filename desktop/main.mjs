@@ -5,7 +5,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { prepare, watch, serverFileOf } from './updater.mjs';
-import { createLanHost } from './lanhost.mjs';
+import { createLanHost, lanAddresses } from './lanhost.mjs';
+import { announce, discover } from './discovery.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SERVER = (process.env.EMBERFALL_SERVER || 'https://emberfall-s1ff.onrender.com').replace(/\/+$/, '');
@@ -25,8 +26,22 @@ function serverProgram() {
   try { const out = join(dataDir(), 'server-bundled.mjs'); mkdirSync(dataDir(), { recursive: true }); writeFileSync(out, readFileSync(bundled)); return out; } catch { return null; }   // (copied out of the app's archive: a separate program cannot run from inside it)
 }
 const lanHost = () => (lan ??= createLanHost({ runtime: process.execPath, asNode: true, serverFile: serverProgram(), pageFile: current?.file, dataDir: join(app.getPath('userData'), 'lan-world'), authority: SERVER }));
-ipcMain.handle('lan:start', async () => { try { if (lan?.status().running) return { ok: true, ...lan.status() }; lan = null; return await lanHost().start(); } catch (e) { return { ok: false, error: e.message }; } });
-ipcMain.handle('lan:stop', () => { lan?.stop(); return true; });
+let shout = null, hear = null;                                                    // announcing our own world / listening for friends' worlds on the network
+const stopShouting = () => { shout?.stop(); shout = null; };
+ipcMain.handle('lan:start', async (_e, opts) => {
+  try {
+    if (!lan?.status().running) { lan = null; const r = await lanHost().start(); if (!r.ok) return r; }
+    const st = lan.status(), who = String(opts?.name ?? '').replace(/[^\w \-'.]/g, '').trim().slice(0, 16);
+    stopShouting(); shout = announce({ name: who ? `${who}'s world` : 'A friend\'s world', port: st.port });
+    return { ok: true, port: st.port, addresses: st.addresses };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('lan:stop', () => { stopShouting(); lan?.stop(); return true; });
+// the worlds heard on the network (not our own)
+ipcMain.handle('lan:find', () => {
+  hear ??= discover(); const mine = new Set([...lanAddresses(), '127.0.0.1']), st = lan?.status();
+  return hear.list().filter((w) => !(st?.running && w.port === st.port && mine.has(w.host)));
+});
 ipcMain.handle('lan:status', () => (lan ? lan.status() : { running: false }));
 
 function showSplash() {
@@ -69,5 +84,5 @@ async function start() {
 }
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => { lan?.stop(); });
+app.on('before-quit', () => { stopShouting(); hear?.stop(); lan?.stop(); });
 app.whenReady().then(start);

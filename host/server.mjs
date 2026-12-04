@@ -92,14 +92,17 @@ const rawAuthority = (process.env.ACCOUNT_AUTHORITY || '').trim().replace(/\/+$/
 const AUTHORITY = process.env.RENDER || /^(none|self|off)$/i.test(rawAuthority) || !/^https?:\/\//.test(rawAuthority) ? '' : rawAuthority;   // (the Public world itself, on Render, is the authority: it asks nobody)
 async function askAuthority(name, pass, register) {
   try {
-    const r = await fetch(`${AUTHORITY}/account`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, pass, register: !!register }), signal: AbortSignal.timeout(+(process.env.AUTHORITY_TIMEOUT_MS || 9000)) });
+    const r = await fetch(`${AUTHORITY}/account`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, pass, register: !!register }), signal: AbortSignal.timeout(+(process.env.AUTHORITY_TIMEOUT_MS || 3000)) });
     const j = await r.json(); if (r.ok && j && ['match', 'wrong', 'none', 'created'].includes(j.state)) return j;
   } catch { /* asleep, offline, or too slow: the local list decides */ }
   return { state: 'down' };
 }
 async function checkAccount(name, pass, create) {
   if (!AUTHORITY) return checkLocal(name, pass, create);
-  const key = name.toLowerCase(), loc = accounts[key], a = await askAuthority(name, pass, false);
+  const key = name.toLowerCase(), loc = accounts[key];
+  // A player this server already knows, with the right passphrase, goes straight in: nobody waits for the Public server on every login. (Their account is quietly made sure of there, in the background.)
+  if (loc && sameHash(loc, pass)) { const r = checkLocal(name, pass, create); if (!r.error) askAuthority(name, pass, true); return r; }
+  const a = await askAuthority(name, pass, false);
   if (a.state === 'wrong') return loc && sameHash(loc, pass) ? checkLocal(name, pass, create) : { error: 'That name already has a different passphrase on the Public world. Use that passphrase here too.' };   // (a character made here with its own passphrase stays protected by it)
   if (a.state === 'match') {
     if (loc && !sameHash(loc, pass)) { if (game.byName.has(key)) return { error: 'A character with that name already exists on this server with another passphrase.' }; }

@@ -35,11 +35,12 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 // ── login screen ────────────────────────────────────────────────────────────
 function showLogin(notice = '') {
   stopGame(); startTitleScene(); playTrack('title');
-  let mode = ['solo', 'public', 'server'].includes(lsGet('emberfall.mode', 'solo')) ? lsGet('emberfall.mode', 'solo') : 'solo', cls = 'warrior';
+  const fromFriend = /^https?:$/.test(location.protocol) && !!location.host && location.host !== 'null' && location.host !== publicHost();   // (this page was opened from a friend's address, so that world is the one to join)
+  let mode = fromFriend ? 'server' : ['solo', 'public', 'server'].includes(lsGet('emberfall.mode', 'solo')) ? lsGet('emberfall.mode', 'solo') : 'solo', cls = 'warrior';
   const nameKey = (m) => (m === 'solo' ? LS_NAME_SOLO : LS_NAME_ONLINE);
   const name = h('input', { id: 'login-name', value: lsGet(nameKey(mode), lsGet(LS_NAME, '')), maxlength: 16, placeholder: 'Character name', autocomplete: 'off' });
   const pass = h('input', { id: 'login-pass', type: 'password', placeholder: 'Passphrase (4+ letters)', autocomplete: 'current-password' });
-  const pageHosted = /^https?:$/.test(location.protocol) && location.host && location.host !== 'null' && location.host !== publicHost();   // (opened from a friend's world: its address is already filled in)
+  const pageHosted = fromFriend;                                                       // (its address is already filled in)
   const url = h('input', { id: 'login-url', value: lsGet(LS_URL, pageHosted ? location.host : ''), placeholder: 'e.g. 192.168.1.23', style: { width: '210px' }, spellcheck: false, autocomplete: 'off' });
   const room = h('input', { id: 'login-room', value: lsGet('emberfall.room', 'public'), maxlength: 24, style: { width: '140px' } });
   const err = h('div', { class: 'login-err' }, notice);
@@ -48,28 +49,48 @@ function showLogin(notice = '') {
     const card = (c) => { const d = CLASSES[c]; return h('button', { class: `choice ${cls === c ? 'on' : ''}`, onclick: () => { cls = c; paint(); } }, h('div', { class: 'big' }, I.cls(c, 40)), h('b', {}, d.name), h('p', {}, d.role ?? d.desc)); };
     clsBox.replaceChildren(h('h3', {}, 'Fighters — hunt, gather, level'), h('div', { class: 'choice-row' }, ['warrior', 'mage', 'archer'].map(card)), h('h3', {}, 'Trade classes — craft, brew, trade (they hire blades to fight)'), h('div', { class: 'choice-row' }, ['blacksmith', 'alchemist', 'merchant'].map(card)));
     const mb = (id, label) => h('button', { class: `btn ${mode === id ? 'gold' : ''}`, onclick: () => { const was = mode; if (was !== id) { lsSet(nameKey(was), name.value.trim()); mode = id; if (nameKey(was) !== nameKey(id)) name.value = lsGet(nameKey(id), lsGet(LS_NAME, '')); } lsSet('emberfall.mode', id); paint(); warmCurrent(); } }, label);
-    pass.style.display = mode === 'solo' ? 'none' : '';                                    // (the solo world has no passphrase: nothing to share)
+    pass.style.display = mode === 'solo' ? 'none' : ''; if (ui.row) ui.row.style.display = mode === 'server' ? 'none' : '';                                    // (the solo world has no passphrase: nothing to share)
     const note = (t) => h('div', { class: 'dim', style: { fontSize: '12px', marginTop: '4px', maxWidth: '520px', marginInline: 'auto' } }, t);
     modeBox.replaceChildren(h('div', { class: 'row', style: { justifyContent: 'center', marginBottom: '8px' } }, mb('solo', 'Solo world'), mb('public', 'Online · Public world'), mb('server', 'Online · My own server')),
       mode === 'public' ? h('div', { style: { textAlign: 'center' } }, note('The big shared world, always open. Your name and passphrase are your account: they also work on friends\' servers.'))
-      : mode === 'server' ? h('div', { style: { textAlign: 'center' } }, note('Play with friends in a world of your own. Host one with a click, or type a friend\'s address. Same account as the Public world, but its own world and economy.'), lanPanel())
+      : mode === 'server' ? h('div', { style: { textAlign: 'center' } }, note('Play with friends on your Wi-Fi in a world of your own. Same account as the Public world, but a separate world and economy.'), lanPanel())
       : h('div', { style: { textAlign: 'center' } }, note('Play on your own, even offline. Saved on this device and separate from your online account.')));
   };
-  // "My own server": hosting (desktop app) and joining (anyone). The address is just the host's number, e.g. 192.168.1.23
-  let lan = null;                                                                             // { port, addresses } while this app is hosting a world
+  // "My own server": one click to host and play, one click to join a world found on the network. (Typing the host's number still works.)
+  const ui = {};                                                                         // (the log-in buttons, made further down: hidden on the server tab, where the panel has its own)
+  let lan = null, busy = false, worldsKey = '', worldsTimer = null;                      // lan: { port, addresses } while this app is hosting a world
+  const worldsBox = h('div', { style: { marginTop: '6px' } });
   const lanLine = (t) => h('div', { class: 'dim', style: { fontSize: '12px', marginTop: '6px' } }, t);
+  const creds = () => { err.textContent = ''; if (name.value.trim().length < 2) { err.textContent = 'Type a name first (2+ letters).'; return false; } if (pass.value.length < 4) { err.textContent = 'Type a passphrase first (4+ letters). It is your account on every online world.'; return false; } return true; };
+  const refreshWorlds = async () => {
+    const bridge = window.emberfallLan; if (!bridge?.find || lan) return;
+    let list = []; try { list = (await bridge.find()) ?? []; } catch { /* none */ }
+    const key = JSON.stringify(list); if (key === worldsKey) return; worldsKey = key;
+    worldsBox.replaceChildren(...(list.length ? list.map((w) => h('div', { style: { marginTop: '6px' } }, h('button', { class: 'btn primary', style: { padding: '8px 18px' }, onclick: () => { if (busy || !creds()) return; url.value = `${w.host}:${w.port}`; go('auto'); } }, `Join ${w.name}`), h('span', { class: 'dim', style: { fontSize: '11px', marginLeft: '8px' } }, w.host)))
+      : [lanLine('Looking for friends\' worlds on your network… (they appear here the moment a friend presses "Host a world & play")')]));
+  };
+  const startWorlds = () => { clearInterval(worldsTimer); worldsKey = ''; if (!window.emberfallLan?.find) return; refreshWorlds(); worldsTimer = setInterval(() => { if (!worldsBox.isConnected) { clearInterval(worldsTimer); return; } refreshWorlds(); }, 1500); };
   const lanPanel = () => {
     const bridge = window.emberfallLan, rows = [];
-    if (bridge && lan) {
+    const big = (label, fn, id) => h('button', { class: 'btn primary', id, style: { fontSize: '16px', padding: '10px 26px', marginTop: '8px' }, onclick: () => { if (!busy) fn(); } }, label);
+    const addr = h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '8px' } }, h('span', { class: 'dim' }, bridge ? 'Or type a friend\'s address' : 'Friend\'s address'), url);
+    if (fromFriend) {                                                                    // opened from a friend's address in a browser: just play
+      rows.push(lanLine(`You are joining ${location.host}.`), big('Play', () => { if (creds()) go('auto'); }, 'play-lan'));
+    } else if (bridge && lan) {
       const a = lan.addresses[0] ? `${lan.addresses[0]}${lan.port === 8080 ? '' : ':' + lan.port}` : '';
-      rows.push(h('div', { class: 'row', style: { justifyContent: 'center', gap: '8px', marginTop: '8px' } }, h('span', { style: { color: '#7ed67e' } }, '● Your world is open.'), a ? h('span', {}, 'Friends type: ', h('b', { style: { color: '#f0d890' } }, a)) : null,
-        a ? h('button', { class: 'btn small', onclick: (e) => { try { navigator.clipboard.writeText(a); e.target.textContent = 'Copied'; } catch { /* no clipboard */ } } }, 'Copy') : null,
-        h('button', { class: 'btn small ghost', onclick: async () => { try { await bridge.stop(); } catch {} lan = null; url.value = ''; paint(); } }, 'Stop hosting')));
-      rows.push(lanLine(a ? 'Log in below to play in it. If Windows asks about the firewall, choose Allow. Friends must be on the same Wi-Fi / network.' : 'No network found: only this computer can join.'));
+      rows.push(h('div', { class: 'row', style: { justifyContent: 'center', gap: '8px', marginTop: '8px' } }, h('span', { style: { color: '#7ed67e' } }, '● Your world is open.'), h('button', { class: 'btn small ghost', onclick: async () => { try { await bridge.stop(); } catch {} lan = null; url.value = ''; paint(); startWorlds(); } }, 'Stop hosting')),
+        big('Play', () => { if (creds()) { url.value = `127.0.0.1:${lan.port}`; go('auto'); } }, 'play-lan'),
+        lanLine(a ? `Friends on your network see your world on their screen automatically (or they can type ${a}). If Windows asks about the firewall, choose Allow.` : 'No network found: only this computer can join.'));
     } else if (bridge) {
-      rows.push(h('div', { style: { marginTop: '8px' } }, h('button', { class: 'btn primary', id: 'host-lan', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Starting…'; err.textContent = ''; try { const r = await bridge.start(); if (!r?.ok) throw new Error(r?.error || 'Could not start'); lan = { port: r.port, addresses: r.addresses ?? [] }; url.value = `127.0.0.1:${r.port}`; paint(); } catch (er) { err.textContent = `Could not host: ${er.message}`; paint(); } } }, 'Host a world for friends')));
-    } else rows.push(lanLine('To host a world, use the latest desktop app (or run `npm start` on a computer). To join one, type its address.'));
-    rows.push(h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '8px' } }, h('span', { class: 'dim' }, lan ? 'World address' : 'Join a friend\'s world'), url));
+      rows.push(big('Host a world & play', async () => {
+        if (!creds()) return; busy = true; err.textContent = ''; const b = document.getElementById('host-lan'); if (b) { b.disabled = true; b.textContent = 'Opening your world…'; }
+        try { const r = await bridge.start({ name: name.value.trim() }); if (!r?.ok) throw new Error(r?.error || 'Could not start'); lan = { port: r.port, addresses: r.addresses ?? [] }; url.value = `127.0.0.1:${r.port}`; busy = false; await go('auto'); }   // (a failed login leaves the world open and shows the reason)
+        catch (er) { busy = false; err.textContent = `Could not host: ${er.message}`; paint(); }
+      }, 'host-lan'), h('div', { style: { marginTop: '10px' } }, h('div', { class: 'dim', style: { fontSize: '12px' } }, 'Or join a friend:'), worldsBox), addr);
+      startWorlds();
+    } else {
+      rows.push(addr, big('Join & play', () => { if (creds()) go('auto'); }, 'play-lan'), lanLine('To host a world, use the latest desktop app (or run `npm start` on a computer).'));
+    }
     return h('div', {}, ...rows);
   };
   paint();
@@ -99,7 +120,7 @@ function showLogin(notice = '') {
       const wsUrl = normalizeServer(url.value); if (!wsUrl) { err.textContent = 'Type the host\'s address first (for example 192.168.1.23).'; return; }
       if (blocked(wsUrl)) { err.textContent = `This page is secure (https), so your browser blocks joining a home world from it. Open ${pageUrlOf(wsUrl)} in your browser instead — or use the desktop app.`; return; }
     }
-    lsSet(nameKey(mode), n); lsSet('emberfall.mode', mode); btns.forEach((b) => (b.disabled = true)); const onStatus = (t) => { status.textContent = t; };
+    lsSet(nameKey(mode), n); if (!fromFriend) lsSet('emberfall.mode', mode); busy = true; btns.forEach((b) => (b.disabled = true)); const onStatus = (t) => { status.textContent = t; };
     try {
       let r;
       lastWs = null;
@@ -108,19 +129,26 @@ function showLogin(notice = '') {
         const login = { name: n, pass: pass.value, create: create ? { classId: cls } : null }, ded = await dedicatedServer();
         r = ded ? await connectWs(ded, login, { onStatus }) : await connectPublic(login); lastWs = ded ? { url: ded, name: n, pass: pass.value } : null;
       }
-      else { const wsUrl = normalizeServer(url.value); if (!/^127\.|^localhost/i.test(url.value.trim())) lsSet(LS_URL, url.value.trim()); r = await connectWs(wsUrl, { name: n, pass: pass.value, create: create ? { classId: cls } : null }, { onStatus }); lastWs = { url: wsUrl, name: n, pass: pass.value }; }
+      else {
+        const wsUrl = normalizeServer(url.value); if (!/^127\.|^localhost/i.test(url.value.trim())) lsSet(LS_URL, url.value.trim());
+        const attempt = (c) => connectWs(wsUrl, { name: n, pass: pass.value, create: c ? { classId: cls } : null }, { onStatus });
+        if (create === 'auto') { try { r = await attempt(false); } catch (e) { if (/No such character|No character with this name/.test(e.message)) r = await attempt(true); else throw e; } }   // (log in if the character exists here, otherwise make it: nobody has to know which)
+        else r = await attempt(!!create);
+        lastWs = { url: wsUrl, name: n, pass: pass.value };
+      }
       enter(r);
-    } catch (e) { err.textContent = e.message; btns.forEach((b) => (b.disabled = false)); warmCurrent(); }
+    } catch (e) { busy = false; err.textContent = e.message; btns.forEach((b) => (b.disabled = false)); warmCurrent(); if (mode === 'server') paint(); }
   };
   url.addEventListener('change', () => { if (mode === 'server') warmCurrent(); });
   window.emberfallLan?.status?.().then((r) => { if (r?.running && !lan) { lan = { port: r.port, addresses: r.addresses ?? [] }; url.value = `127.0.0.1:${r.port}`; paint(); } }).catch(() => {});
   const bNew = h('button', { class: 'btn primary', style: { fontSize: '16px', padding: '10px 26px' }, onclick: () => go(true) }, 'Create character & enter');
   const bLog = h('button', { class: 'btn', style: { padding: '10px 22px' }, onclick: () => go(false) }, 'Log in as existing');
   const btns = [bNew, bLog];
+  ui.row = h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '8px', display: mode === 'server' ? 'none' : '' } }, bNew, bLog);
   app.replaceChildren(h('div', { class: 'title' },
     h('h1', {}, 'EMBERFALL'), h('div', { class: 'sub' }, 'A living world of steel, craft and trade — with another world folded inside it.'),
     modeBox, h('div', { class: 'row', style: { justifyContent: 'center', margin: '8px 0' } }, name, h('span', { class: 'dim' }, ''), pass), clsBox,
-    status, h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '8px' } }, bNew, bLog), err,
+    status, ui.row, err,
     saved.length ? h('div', { class: 'dim', style: { marginTop: '14px' } }, 'Solo characters on this device: ', saved.map((s) => h('button', { class: 'btn small ghost', onclick: () => { name.value = s.name; mode = 'solo'; paint(); go(false); } }, `${s.name} Lv${s.level}`)), h('button', { class: 'btn small ghost', style: { marginLeft: '8px' }, onclick: () => { if (confirm_('Erase ALL solo characters on this device?')) { wipeSolo(); showLogin(); } } }, 'erase all')) : null));
   warmCurrent();
 }

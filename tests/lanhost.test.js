@@ -62,3 +62,18 @@ test('the updater fetches the world program next to the game file, checks it, an
     const got2 = await syncServer(url, { server: sha(S.buf) }, dir); assert.notEqual(got2, got); assert.equal(serverFileOf(dir), got2); assert.deepEqual(readdirSync(dir).filter((f) => /^server-/.test(f)), [got2.split('/').pop()], 'the old one is removed');
   } finally { srv.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+import { announce, discover, broadcastTargets } from '../desktop/discovery.mjs';
+test('a hosted world is found by friends on the network without typing anything', async () => {
+  const hear = discover({ udpPort: 41999, ttlMs: 1500 }); await sleep(100);
+  const shout = announce({ name: "Sam's world", port: 8080, targets: ['127.0.0.1'], everyMs: 200, udpPort: 41999 });
+  try {
+    let list = []; for (let i = 0; i < 30 && !list.length; i++) { await sleep(100); list = hear.list(); }
+    assert.deepEqual(list, [{ name: "Sam's world", host: '127.0.0.1', port: 8080 }]);
+    shout.stop(); await sleep(1800); assert.deepEqual(hear.list(), [], 'a world that stopped hosting disappears from the list');
+    // junk on the same port is ignored
+    const { createSocket } = await import('node:dgram'); const j = createSocket('udp4'); await new Promise((r) => j.send('{"hello":1}', 41999, '127.0.0.1', r)); await new Promise((r) => j.send('nonsense', 41999, '127.0.0.1', r)); await new Promise((r) => j.send(JSON.stringify({ emberfall: 1, name: 'x', port: 99999 }), 41999, '127.0.0.1', r)); j.close(); await sleep(200); assert.deepEqual(hear.list(), []);
+  } finally { shout.stop(); hear.stop(); }
+  const t = broadcastTargets({ wifi: [{ family: 'IPv4', address: '192.168.1.23', netmask: '255.255.255.0', internal: false }], lo: [{ family: 'IPv4', address: '127.0.0.1', netmask: '255.0.0.0', internal: true }], big: [{ family: 'IPv4', address: '10.1.2.3', netmask: '255.255.0.0', internal: false }] });
+  assert.deepEqual(t.sort(), ['10.1.255.255', '192.168.1.255', '255.255.255.255']);
+});

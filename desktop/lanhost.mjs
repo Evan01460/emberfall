@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
+import net from 'node:net';
 
 // this computer's addresses on its network(s), the likeliest-to-be-right first (home Wi-Fi is nearly always 192.168.x.x)
 export function lanAddresses(list = networkInterfaces()) {
@@ -12,7 +13,8 @@ export function lanAddresses(list = networkInterfaces()) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const isEmberfall = async (port) => { try { const r = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500) }); const j = await r.json(); return r.ok && typeof j.players === 'number'; } catch { return false; } };
-const portFree = async (port) => { try { await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(800) }); return false; } catch (e) { return e?.cause?.code === 'ECONNREFUSED' || /refused|ECONNREFUSED/i.test(String(e?.cause?.message ?? e?.message)); } };
+// is anything listening on this port? (a refused connection is answered at once, so asking is quick)
+const portFree = (port) => new Promise((resolve) => { const s = net.connect({ port, host: '127.0.0.1' }); const done = (free) => { s.destroy(); resolve(free); }; s.once('connect', () => done(false)); s.once('error', (e) => done(e.code === 'ECONNREFUSED')); s.setTimeout(500, () => done(false)); });
 
 export function createLanHost({ runtime = process.execPath, asNode = true, serverFile, pageFile, dataDir, authority = '', firstPort = 8080, readyMs = 30000 }) {
   let child = null, info = null, starting = null, tail = '';
@@ -29,7 +31,7 @@ export function createLanHost({ runtime = process.execPath, asNode = true, serve
         tail = ''; child = spawn(runtime, [serverFile], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
         const keep = (d) => { tail = (tail + d).slice(-2000); }; child.stdout.on('data', keep); child.stderr.on('data', keep);
         const dead = new Promise((r) => child.once('exit', (c) => r(c)));
-        for (let t0 = Date.now(); Date.now() - t0 < readyMs;) { if (await isEmberfall(port)) { info = { port, addresses: lanAddresses() }; return { ok: true, ...info }; } if (child.exitCode !== null) break; await Promise.race([sleep(250), dead]); }
+        for (let t0 = Date.now(); Date.now() - t0 < readyMs;) { if (await isEmberfall(port)) { info = { port, addresses: lanAddresses() }; return { ok: true, ...info }; } if (child.exitCode !== null) break; await Promise.race([sleep(40), dead]); }
         const why = tail.trim().split('\n').pop() || 'it did not start'; stop(); return { ok: false, error: why };
       } catch (e) { stop(); return { ok: false, error: e.message }; } finally { starting = null; }
     })());

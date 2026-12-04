@@ -61,7 +61,7 @@ test('a LAN server with no internet (or an asleep Public world) still lets its p
 
 test('the keep-awake ping and the single-file server', async (t) => {
   const d = mkdtempSync(join(tmpdir(), 'ef-sa-')); const p = host(d, 8955, { KEEP_AWAKE_URL: 'http://127.0.0.1:8955', KEEP_AWAKE_EVERY_MS: '300' });
-  try { const h = await up(8955); assert.equal(typeof h.uptime, 'number'); assert.equal(h.authority, 'self'); await sleep(1200); assert.match(p.out, /Keep-awake is on/); assert.doesNotMatch(p.out, /keep-awake ping failed/);
+  try { const h = await up(8955); assert.equal(typeof h.uptime, 'number'); assert.ok(h.perf.regionsTotal > 100, 'the server reports how it is keeping up'); assert.equal(h.authority, 'self'); await sleep(1200); assert.match(p.out, /Keep-awake is on/); assert.doesNotMatch(p.out, /keep-awake ping failed/);
     if (!existsSync(new URL('../dist/emberfall-server.mjs', import.meta.url))) return t.skip('dist/emberfall-server.mjs is not built');
     const info = await (await fetch('http://127.0.0.1:8955/version.json')).json(); const buf = Buffer.from(await (await fetch('http://127.0.0.1:8955/lan-server.mjs')).arrayBuffer());
     const { createHash } = await import('node:crypto'); assert.equal(info.server, createHash('sha256').update(buf).digest('hex'), 'the fingerprint is of exactly the bytes that are handed out');

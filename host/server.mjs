@@ -6,10 +6,13 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, statSyn
 import { join, extname, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { writeFile } from 'node:fs/promises';
 import { scryptSync, randomBytes, timingSafeEqual, createHmac, createHash } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { GameServer } from '../src/server/gameserver.js';
 import { PROTOCOL } from '../src/version.js';
+import { WORLD_POS } from '../src/world.js';
 import { installRestored, heldFor, applyHeld } from '../src/server/restore.js';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -165,7 +168,7 @@ function accountCheck(req, res) {
 }
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, players: game.sessions.size, online: game.sessions.size, dropped: droppedSnaps, characters: game.players.size, accounts: Object.keys(accounts).length, backup: backupState, day: game.markets.main.day, uptime: Math.round(process.uptime()), authority: AUTHORITY ? 'remote' : 'self' })); }
+  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, players: game.sessions.size, online: game.sessions.size, dropped: droppedSnaps, characters: game.players.size, accounts: Object.keys(accounts).length, backup: backupState, day: game.markets.main.day, uptime: Math.round(process.uptime()), authority: AUTHORITY ? 'remote' : 'self', perf: { ...(perf.last ?? {}), saveMs: perf.saveMs, saveKB: Math.round(perf.saveBytes / 1024), regionsReady: perf.warm, regionsTotal: Object.keys(WORLD_POS).length, regionsMs: perf.warmMs } })); }
   // what the desktop app asks before it starts: the protocol and the fingerprint of the game file this server hands out. A different fingerprint means a new version: the app downloads it by itself.
   if (url.pathname === '/version.json') { try { const pg = servedPage(); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ game: 'emberfall', protocol: PROTOCOL, build: pg.build, bytes: pg.buf.length, ...(serverBundle() ? { server: serverBundle().build } : {}) })); } catch { res.writeHead(503); return res.end('game file missing'); } }
   if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/emberfall.html') { try { const pg = servedPage(req); res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-cache' }); return res.end(pg.buf); } catch { res.writeHead(503); return res.end('game file missing'); } }
@@ -223,21 +226,37 @@ setInterval(() => { for (const ws of wss.clients) { if (!ws.isAlive) { ws.termin
 // ── loops & persistence ──────────────────────────────────────────────────────
 // The world's heartbeat: every 50 ms, but never stacked up behind itself (a slow tick pushes the next one back instead of queueing another), and one bad tick can not stop the world.
 let slowTicks = 0;
+// What /health reports about how the server is keeping up (measured over the last full minute): the time a tick takes, how late the event loop runs (everything waits when it is late, which is what a player feels as lag),
+// and what the last save cost. A free Render instance has a fraction of a CPU, so anything long and synchronous shows up here at once.
+const loopLag = monitorEventLoopDelay({ resolution: 10 }); loopLag.enable();
+const perf = { win: { tickSum: 0, ticks: 0, tickMax: 0 }, last: null, saveMs: 0, saveBytes: 0, saves: 0, warm: 0, warmMs: 0 };
+setInterval(() => { const w = perf.win; perf.last = { ticks: w.ticks, tickAvgMs: w.ticks ? +(w.tickSum / w.ticks).toFixed(2) : 0, tickMaxMs: +w.tickMax.toFixed(1), loopLagP99Ms: +(loopLag.percentile(99) / 1e6).toFixed(1), loopLagMaxMs: +(loopLag.max / 1e6).toFixed(1) }; perf.win = { tickSum: 0, ticks: 0, tickMax: 0 }; loopLag.reset(); }, 60000).unref?.();
 (function loop() {
-  const t0 = Date.now(); try { game.tick(); } catch (e) { console.error('tick error', e); }
+  const t0 = Date.now(), h0 = performance.now(); try { game.tick(); } catch (e) { console.error('tick error', e); }
+  const spent = performance.now() - h0; perf.win.tickSum += spent; perf.win.ticks++; if (spent > perf.win.tickMax) perf.win.tickMax = spent;
   const took = Date.now() - t0; if (took > 200 && ++slowTicks <= 20) console.warn(`slow tick: ${took} ms`);
   setTimeout(loop, Math.max(1, 50 - took));
 })();
 process.on('uncaughtException', (e) => console.error('uncaught exception (the world carries on):', e));
 process.on('unhandledRejection', (e) => console.error('unhandled rejection (the world carries on):', e));
-const save = () => { try { writeJson(WORLD_FILE, game.exportState()); } catch (e) { console.error('save failed', e.message); } };
-setInterval(save, 30000);
+// Saving the world means turning ~2 MB of state into text, which stops everything for a moment (tens of ms on a fast computer, several times that on a free host). So it is done once per
+// round, the text is shared with the off-site backup instead of being made again, and the file is written without holding the world up.
+let worldText = { json: '', at: 0 }, saving = false;
+function worldJson() { const t = performance.now(); const json = JSON.stringify(game.exportState()); worldText = { json, at: Date.now() }; perf.saveMs = +(performance.now() - t).toFixed(1); perf.saveBytes = json.length; perf.saves++; return json; }
+const save = (sync = true) => {
+  try {
+    const json = worldJson(), tmp = WORLD_FILE + '.tmp';
+    if (sync) { writeFileSync(tmp, json); renameSync(tmp, WORLD_FILE); return; }
+    if (saving) return; saving = true; writeFile(tmp, json).then(() => renameSync(tmp, WORLD_FILE)).catch((e) => console.error('save failed', e.message)).finally(() => { saving = false; });
+  } catch (e) { console.error('save failed', e.message); }
+};
+setInterval(() => save(false), +(process.env.SAVE_EVERY_MS || 60000));
 let lastBackup = '';
 async function backupToGist() {
   if (!GIST_ID || !GIST_TOKEN) return;
   if (backupState === 'failed') return;                                                    // (started empty because the restore failed: never overwrite the backup)
   if (remoteHadData && !Object.keys(accounts).length && !game.players.size) { console.error('gist backup skipped: this server has no accounts at all but the backup does'); return; }
-  const world = JSON.stringify(game.exportState()), acc = JSON.stringify(accounts), sum = createHash('sha1').update(world).update(acc).digest('hex'); if (sum === lastBackup) return;
+  const world = Date.now() - worldText.at < 70000 ? worldText.json : worldJson(), acc = JSON.stringify(accounts), sum = createHash('sha1').update(world).update(acc).digest('hex'); if (sum === lastBackup) return;
   await gh(`/gists/${GIST_ID}`, { method: 'PATCH', body: JSON.stringify({ files: { 'world.json': { content: world }, 'accounts.json': { content: acc } } }) }); lastBackup = sum;
 }
 if (GIST_ID && GIST_TOKEN) { console.log('Gist backup is ON'); setInterval(() => backupToGist().catch((e) => console.error('gist backup failed:', e.message)), +(process.env.BACKUP_EVERY_MS || 90000)); }
@@ -264,7 +283,13 @@ server.listen(PORT, () => {
   console.log(`Emberfall online → http://localhost:${PORT}   (ws path /ws, data in ${DATA})`);
   const lan = lanAddresses(); if (lan.length) console.log(`Friends on the same Wi-Fi / network: open http://${lan[0]}:${PORT}  — or type ${lan[0]}${PORT === 8080 ? '' : ':' + PORT} under "My own server" in the game.`);
   if (AUTHORITY) { console.log(`Accounts are shared with ${AUTHORITY}`); fetch(`${AUTHORITY}/health`, { signal: AbortSignal.timeout(60000) }).catch(() => {}); }   // (wake the Public world now so the first login is quick)
-  // The server is up and answering already; now build the regions people start in, one at a time with a breath in between so logins are never held up for long.
-  const warm = ['town', 'quarry', 'greenmeadow', 'gloomwood', 'ironhold', 'mistfen', 'saltmere', 'sunscorch', 'frostpeak', 'archive'], t0 = Date.now();
-  (function next() { const id = warm.shift(); if (!id) { console.log(`Starting regions ready in ${Date.now() - t0} ms`); return; } try { game.warmMap(id); } catch (e) { console.error('warm-up failed for', id, e.message); } setTimeout(next, 25); })();
+  // The server is up and answering already; now build every region ahead of its first visitor (building one on the spot stops the whole world for a moment, longer than that on a free host).
+  // The regions people start in come first; one at a time, with a rest after each that is longer while people are playing, so logins and movement are never held up for long.
+  const first = ['town', 'quarry', 'greenmeadow', 'gloomwood', 'ironhold', 'mistfen', 'saltmere', 'sunscorch', 'frostpeak', 'archive'], warm = [...new Set([...first, ...Object.keys(WORLD_POS)])], t0 = Date.now();
+  (function next() {
+    const id = warm.shift(); if (!id) { console.log(`All ${perf.warm} regions ready in ${Date.now() - t0} ms`); return; }
+    const a = Date.now(); try { game.warmMap(id); } catch (e) { console.error('warm-up failed for', id, e.message); }
+    const took = Date.now() - a; perf.warm++; perf.warmMs = Date.now() - t0; if (perf.warm === first.length) console.log(`Starting regions ready in ${Date.now() - t0} ms`);
+    setTimeout(next, Math.max(25, took * (game.sessions.size ? 8 : 3)));
+  })();
 });

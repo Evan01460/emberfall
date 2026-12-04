@@ -48,10 +48,12 @@ test('gear balance: late-game flat bonuses scale with the metal, old tiers do no
   assert.equal(scaledText('+160 max HP', 'iron_sword'), '+160 max HP'); assert.ok(/\+\d+ max HP/.test(scaledText('+160 max HP', 'worldsteel_plate')) && parseInt(scaledText('+160 max HP', 'worldsteel_plate').slice(1)) > 500);
   const old = gearBonuses([{ id: 'sun_aegis', q: 1, affix: 'lively' }]), expH = 110 * 1.5 + 15; assert.ok(Math.abs(old.hp - expH) < 1, 'old tier: affix unscaled');
   const nw = gearBonuses([{ id: 'worldsteel_plate', q: 1, affix: 'lively' }]); assert.ok(Math.abs(nw.hp - (1069 * 1.5 + 15 * flatScale('worldsteel_plate'))) < 1 && flatScale('worldsteel_plate') > 4, 'late tier: affix scales');
-  for (const [p, a, d] of [[10, 6, 3], [10, 40, 10], [20, 68, 100], [5, 70, 0]]) assert.equal(mobHit(p, a, d), calcDamage(p, a, d), 'identical to the original formula up to attack 70');
-  assert.ok(calcDamage(30, 230, 150) < Math.round(30 * 2.2) && calcDamage(30, 230, 150) > calcDamage(30, 230, 200) && mobHit(30, 230, 150) <= Math.round(30 * 2.2), 'late game: gentler slope (for your hits too, so attack gear still counts instead of everyone sitting on the cap)');
-  for (const [p, a, d] of [[10, 6, 3], [10, 40, 10], [20, 68, 100]]) assert.equal(calcDamage(p, a, d), Math.max(1, Math.round(p * Math.min(2.2, Math.max(0.4, 1 + (a - d) * 0.03)))), 'your hit is the original formula up to stat 70');
-  assert.ok(mobHit(30, 230, 600) >= Math.round(30 * 0.55) - 1, 'the damage floor rises to 55% against late-game monsters');
+  for (const [p, a, d] of [[10, 6, 3], [10, 40, 10], [5, 70, 0]]) assert.equal(mobHit(p, a, d), Math.round(p * (1 + (a - d) * 0.03)), 'identical to the original formula up to stat 70 (without its 2.2x ceiling)');
+  assert.equal(calcDamage(20, 68, 100), 11, 'below the defence it divides smoothly instead of hitting a 40% floor');
+  // above stat 70 the stats are compared by ratio: more attack is ALWAYS more damage (no ceiling), more defence always takes more off (no floor)
+  let last = 0; for (const a of [100, 200, 400, 800, 1600, 3200, 6400, 12800]) { const v = calcDamage(100, a, 150); assert.ok(v > last, `attack ${a}`); last = v; }
+  last = Infinity; for (const d of [100, 200, 400, 800, 1600, 3200]) { const v = calcDamage(100, 300, d); assert.ok(v < last, `defence ${d}`); last = v; }
+  assert.ok(calcDamage(100, 12800, 150) > Math.round(100 * 2.2) * 2, 'far beyond the old 2.2x ceiling'); assert.ok(calcDamage(100, 50, 5000) >= 1 && calcDamage(100, 50, 5000) < 40, 'and a hopeless hit is tiny but never zero');
 });
 
 test('navigation: every region exit can be walked to from every other exit, no lair boss sits on an exit, the route finder works', async () => {

@@ -21,8 +21,8 @@ test('Paragon: past level 100 experience fills a bar, each full bar is a level w
   R.gainXp(P, 1); assert.equal(P.para, 1); assert.equal(P.pxp, 0);
   const s1 = rtStats(P); assert.ok(Math.abs(s1.maxHp / base.maxHp - 1.01) < 0.002, 'one level: +1% HP'); assert.ok(Math.abs(s1.dmgMult / base.dmgMult - 1.01) < 1e-6, '+1% damage');
   R.gainXp(P, R.paraNeed(P) + R.paraNeed({ para: 2 }) + R.paraNeed({ para: 3 }) + 5); assert.equal(P.para, 4); assert.equal(P.pxp, 5, 'leftover carries over');
-  P.para = 99; P.pxp = 0; R.gainXp(P, R.paraNeed(P)); assert.equal(P.para, 100); R.gainXp(P, 1e9); assert.equal(P.para, 100, 'capped'); assert.equal(R.xpNeed(P), 0);
-  assert.ok(rtStats(P).maxHp / base.maxHp < 2.01, 'at most double');
+  P.para = 99; P.pxp = 0; R.gainXp(P, R.paraNeed(P)); assert.equal(P.para, 100); R.gainXp(P, R.paraNeed(P) + 1); assert.equal(P.para, 101, 'there is no last Paragon level'); assert.ok(R.xpNeed(P) > R.paraNeed({ para: 99 }), 'each costs more than the last');
+  assert.ok(Math.abs(rtStats(P).maxHp / base.maxHp - 2.01) < 0.003 && rtStats(P).dmgMult / base.dmgMult > 2, 'past 100 it keeps adding +1% each');
 });
 
 test('Paragon: below level 100 nothing changes; a new level is announced once and the HUD sees the bar', () => {

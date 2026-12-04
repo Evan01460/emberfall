@@ -4,7 +4,7 @@ import { ITEMS, RECIPES, NODE_TYPES, ENEMIES, ZONES, TIERS, ARCH, MAX_LEVEL } fr
 import { WARES } from '../src/wares.js';
 import { GOLD_RATE, WARE_MARKUP } from '../src/economy.js';
 import { killsPerLevel, xpForLevel } from '../src/units.js';
-import { paraNeed, PARAGON_MAX } from '../src/rules.js';
+import { paraNeed } from '../src/rules.js';
 import { getMap } from '../src/world.js';
 import * as RU from '../src/rules.js';
 import { rtStats, enemyStats, mobHitFor, calcDamage, expectedTier, expectedUp, typicalPower, HP_SCALE } from '../src/units.js';
@@ -62,7 +62,7 @@ if (process.argv[1] && process.argv[1].endsWith('balance.mjs')) {
     console.log('ORE a region can give ONE player per hour (all its veins, respawn-limited):'); for (const [k, v] of Object.entries(regionOreCap())) console.log(`  ${k.padEnd(11)} ${String(v.nodes).padStart(5)} nodes/region  ->  ${v.orePerHour} ore/h  (= ${(v.orePerHour / 16).toFixed(1)} gear pieces' ore per hour)`);
     console.log('FIGHTS (warrior): hits survived / damage factor dealt, bare vs geared (best tier makeable at that level, +expected upgrades)'); for (const r of fightRows()) console.log(`  lvl ${String(r.level).padStart(3)} ${r.role.padEnd(5)} hp ${String(r.enemyHp).padStart(6)} def ${String(r.enemyDef).padStart(3)}   bare ${String(r.bare.hits).padStart(5)} hits, hits for ${r.bare.dealt.toFixed(2)}x   geared ${String(r.geared.hits).padStart(5)} hits, hits for ${r.geared.dealt.toFixed(2)}x`);
     console.log('GOLD per hour of killing:'); for (const g of gold) console.log(`  level ${String(g.level).padStart(3)}  ${g.goldPerHour} g/h   (${g.killsToNext} kills to next level)`);
-    const kx = xpForLevel(100) / killsPerLevel(100);   /* what one same-level kill is worth once xpSlow has done its work */ console.log('PARAGON (after level 100): same-level kills needed for a Paragon level'); for (const n of [0, 24, 49, 99]) console.log(`  Paragon ${String(n + 1).padStart(3)}  ${Math.round(paraNeed({ para: n }) / kx)} kills  (~${(paraNeed({ para: n }) / kx / (KILLS_PER_HOUR)).toFixed(1)} h of killing)`); console.log(`  all ${PARAGON_MAX} levels: +${PARAGON_MAX}% HP and damage`);
+    const kx = xpForLevel(100) / killsPerLevel(100);   /* what one same-level kill is worth once xpSlow has done its work */ console.log('PARAGON (after level 100): same-level kills needed for a Paragon level'); for (const n of [0, 24, 49, 99]) console.log(`  Paragon ${String(n + 1).padStart(3)}  ${Math.round(paraNeed({ para: n }) / kx)} kills  (~${(paraNeed({ para: n }) / kx / (KILLS_PER_HOUR)).toFixed(1)} h of killing)`); console.log('  no last level: each costs ~6,000 more XP than the one before (+1% HP and damage each)');
     const byLvl = {}; for (const r of shop) (byLvl[Math.min(100, Math.round(r.level / 10) * 10)] ??= []).push(r); console.log('SHOP gear (cheapest piece per town band): hours of gold at that level');
     for (const [l, rs] of Object.entries(byLvl).sort((a, b) => a[0] - b[0])) { const r = rs.filter((x) => x.hoursOfGold != null).sort((a, b) => a.hoursOfGold - b.hoursOfGold)[0]; if (r) console.log(`  ~lvl ${l}: ${r.item} ${r.price}g = ${r.hoursOfGold} h of gold, power ${Math.round(r.power)}`); }
   }

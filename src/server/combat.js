@@ -41,7 +41,7 @@ export const combatMethods = {
   classSkills(S) { return loadoutOf(S.P).map((id) => (id ? SKILLS[id] : null)); },
   inCombat(S) { return this.now() - S.lastHurt < REGEN_DELAY || this.now() - S.lastAct < 3000; },
   // Fighting above your level is punished both ways: you deal much less and they deal more.
-  gapMult(mob, S) { const g = (mob?.level ?? 0) - S.P.level; return g > 0 ? Math.min(3, 1 + 0.1 * g) : 1; },
+  gapMult(mob, S) { const g = (mob?.level ?? 0) - S.P.level; return g > 0 ? 1 + 0.1 * g : 1; },
   buffOf(S) { const b = S.buff; return b && this.now() < b.until ? b : null; },
   healBonus(S) { return (S.rt.status?.healMult ?? 0) + (perkOf(S.P).heal ?? 0); },
   allies(S, radius) {

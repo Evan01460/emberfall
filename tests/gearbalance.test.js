@@ -8,10 +8,10 @@ import { rtStats, enemyStats, mobHitFor, calcDamage, refPlayer, gearReliance, ex
 import { GameServer } from '../src/server/gameserver.js';
 
 const SL = ['weapon', 'head', 'chest', 'legs', 'feet', 'ring', 'charm'];
-function player(L, geared, cls = 'warrior') {
-  const P = R.newPlayer({ id: 'x', name: 'x', classId: cls }); P.level = L;
+function player(L, geared, cls = 'warrior', up = expectedUp(L), para = 0) {
+  const P = R.newPlayer({ id: 'x', name: 'x', classId: cls }); P.level = L; P.para = para;
   const t = geared ? expectedTier(L) : null;
-  if (t) for (const s of SL) { let best = null, bs = -1; for (const [id, it] of Object.entries(ITEMS)) { if (!id.startsWith(`${t}_`) || it.slot !== s || !fits(id, cls)) continue; const sc = (it.atk ?? 0) * 3 + (it.def ?? 0) * 2 + (it.hp ?? 0) / 5; if (sc > bs) { bs = sc; best = id; } } if (best) R.equip(P, R.addGear(P, { id: best, q: 0.85, up: expectedUp(L) }).uid); }
+  if (t) for (const s of SL) { let best = null, bs = -1; for (const [id, it] of Object.entries(ITEMS)) { if (!id.startsWith(`${t}_`) || it.slot !== s || !fits(id, cls)) continue; const sc = (it.atk ?? 0) * 3 + (it.def ?? 0) * 2 + (it.hp ?? 0) / 5; if (sc > bs) { bs = sc; best = id; } } if (best) R.equip(P, R.addGear(P, { id: best, q: 0.85, up }).uid); }
   return rtStats(P);
 }
 const foe = (L, role) => { const z = Object.values(ZONES).find((q) => q.lvl >= L - 1 && q.enemies?.length && !q.dungeon && !q.raid && !q.spire), key = role === 'mob' ? z.enemies[0] : role === 'elite' ? (z.elite ?? z.enemies[0]) : (z.boss ?? z.enemies[0]), lv = L + (role === 'mob' ? 0 : 2), st = enemyStats(key, lv, role); return { st, mob: { level: lv, role, atk: st.atk, atk0: st.atk, boss: role === 'boss', elite: role === 'elite' }, lv }; };
@@ -50,7 +50,7 @@ test('the late game is extremely hard without gear, and well-tuned with it', () 
   for (const L of [72, 90, 100]) {
     const bare = player(L, false), gear = player(L, true);
     assert.ok(hitsToDie(bare, 'mob', L) <= 15 && hitsToDie(bare, 'boss', L) <= 7, `level ${L}: bare dies to ${hitsToDie(bare, 'mob', L).toFixed(1)} / ${hitsToDie(bare, 'boss', L).toFixed(1)} hits`);
-    assert.ok(hitBack(bare, 'boss', L) <= 0.45 && hitBack(gear, 'boss', L) >= 1.5, `level ${L}: bare hits for ${hitBack(bare, 'boss', L).toFixed(2)}x, geared for ${hitBack(gear, 'boss', L).toFixed(2)}x`);
+    assert.ok(hitBack(bare, 'boss', L) <= 0.5 && hitBack(gear, 'boss', L) >= 1.5, `level ${L}: bare hits for ${hitBack(bare, 'boss', L).toFixed(2)}x, geared for ${hitBack(gear, 'boss', L).toFixed(2)}x`);
     assert.ok(hitsToDie(gear, 'mob', L) >= 30 && hitsToDie(gear, 'mob', L) <= 55 && hitsToDie(gear, 'boss', L) >= 12 && hitsToDie(gear, 'boss', L) <= 26, `level ${L}: geared`);
   }
 });
@@ -70,4 +70,13 @@ test('a raised attack (enrage, heroic) hits harder, and a level-100 boss does no
   const L = 100, P = player(L, true), { mob } = foe(L, 'boss'), base = mobHitFor(mob, 40, P), mad = mobHitFor({ ...mob, atk: mob.atk * 1.45 }, 40, P);
   assert.ok(mad > base * 1.4 && mad < base * 1.5);
   assert.ok(base * 1.3 * HP_SCALE < P.maxHp * 0.15, 'one big boss hit stays under 15% of a geared player\'s health');
+});
+
+test('there is no ceiling: better than expected is always better, with diminishing but never zero returns', () => {
+  const L = 100, exp = player(L, true), best = player(L, true, 'warrior', 99, 100), mid = player(L, true, 'warrior', 60, 30);
+  assert.ok(hitBack(best, 'boss', L) > hitBack(mid, 'boss', L) && hitBack(mid, 'boss', L) > hitBack(exp, 'boss', L), 'more attack, more damage - the old 2.2x ceiling is gone');
+  assert.ok(hitBack(exp, 'boss', L) < 3 && hitBack(best, 'boss', L) > 2.5, `expected ${hitBack(exp, 'boss', L).toFixed(2)}x, best ${hitBack(best, 'boss', L).toFixed(2)}x`);
+  assert.ok(hitsToDie(best, 'boss', L) > hitsToDie(mid, 'boss', L) && hitsToDie(mid, 'boss', L) > hitsToDie(exp, 'boss', L), 'more defence and health, more hits survived');
+  assert.ok(hitsToDie(best, 'boss', L) < hitsToDie(exp, 'boss', L) * 4, 'but not immortal: the best gear is a few times tougher, not infinitely');
+  assert.ok(mobHitFor({ level: L, role: 'mob', atk: 1, atk0: 1 }, 10, { def: 1e6, maxHp: 1e6 }) >= 1, 'a hit is never below 1');
 });

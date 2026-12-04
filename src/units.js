@@ -49,7 +49,7 @@ export const equippedGear = (P) => SLOTS.map((s) => P.gear.find((g) => g.uid ===
 
 // Everything the real-time simulation needs to know about a player's combat strength.
 export function rtStats(P) {
-  const cls = CLASSES[P.classId], b = gearBonuses(equippedGear(P), P.classId), L = P.level, m = modsOf(P), st = statusOf(P), par = 1 + Math.min(100, P.para ?? 0) * 0.01;   // Paragon levels (rules.js): +1% HP and damage each
+  const cls = CLASSES[P.classId], b = gearBonuses(equippedGear(P), P.classId), L = P.level, m = modsOf(P), st = statusOf(P), par = 1 + (P.para ?? 0) * 0.01;   // Paragon levels (rules.js): +1% HP and damage each, with no ceiling (each one costs more than the last)
   return {
     maxHp: Math.round((cls.hp + (L - 1) * cls.hpPer + b.hp) * m.hp * HP_SCALE * par),
     maxMp: Math.round((60 + 6 * (L - 1) + b.mp) * m.mp),
@@ -62,21 +62,16 @@ export function rtStats(P) {
   };
 }
 
-// Your hit on a target. Identical to the old formula up to stat 70; above that each point of (attack - defence) is worth proportionally less (stats are
-// three times bigger at level 100 than at 30), so a late-game monster's defence is a real wall for a player without gear, and a geared player's attack
-// still counts instead of everybody sitting on the 2.2x cap.
-export function calcDamage(power, atk, def, res = 1, mult = 1) {
-  const slope = 0.03 * Math.min(1, 70 / Math.max(70, atk, def));
-  return Math.max(1, Math.round(power * clamp(1 + (atk - def) * slope, 0.4, 2.2) * res * mult));
-}
-const dmgFactor = (atk, def) => clamp(1 + (atk - def) * 0.03 * Math.min(1, 70 / Math.max(70, atk, def)), 0.4, 2.2);
+// Your hit on a target, and a monster's hit on you, share one formula with NO ceiling and no floor. Up to stat 70 it is the original (+3% per point of
+// attack over defence). Above 70 the stats are compared by their ratio instead of their difference (a point is worth less when the numbers are bigger):
+// each doubling of attack over defence adds about the same, forever, so more attack is always more damage and more defence always takes more off.
+// Beating the target's defence multiplies (1 + x); being below it divides (1 / (1 - x)), so a weak hit never reaches zero and nothing is clipped.
+const statLog = (v) => (v <= 70 ? v : 70 + 70 * Math.log(v / 70));
+export const dmgFactor = (atk, def) => { const x = 0.03 * (statLog(Math.max(0, atk)) - statLog(Math.max(0, def))); return x >= 0 ? 1 + x : 1 / (1 - x); };
+export function calcDamage(power, atk, def, res = 1, mult = 1) { return Math.max(1, Math.round(power * dmgFactor(atk, def) * res * mult)); }
 
-// What a monster's hit does to a player, when the attacker is only known by its numbers (PvP-style, tests). Monsters themselves use mobHitFor() below.
-export const MOB_ATK_REF = 70;
-export function mobHit(power, atk, def) {
-  const slope = 0.03 * Math.min(1, MOB_ATK_REF / Math.max(1, atk)), floor = 0.4 + 0.15 * clamp((atk - MOB_ATK_REF) / MOB_ATK_REF, 0, 1);
-  return Math.max(1, Math.round(power * clamp(1 + (atk - def) * slope, floor, 2.2)));
-}
+// What a monster's hit does to a player, when the attacker is only known by its numbers (shades, tests). Monsters themselves use mobHitFor() below.
+export function mobHit(power, atk, def) { return Math.max(1, Math.round(power * dmgFactor(atk, def))); }
 
 // ═══ Gear-aware enemy balance ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 // Enemies are built for the player who is EXPECTED to meet them: someone of the monster's level wearing the best tier they could have made by then
@@ -91,13 +86,14 @@ function pieceFor(tier, slot, cls) {
   bestPiece.set(k, best); return best;
 }
 export const expectedTier = (L) => [...TIERS].filter((t) => t.lvl <= L - 3).pop()?.id ?? null;     // what a player of level L has had time to make
-export const expectedUp = (L) => Math.min(25, Math.floor(L / 4));
+export const expectedUp = (L) => Math.floor(L / 4);                     // (the forge itself stops at +99)
+export const expectedParagon = (L) => Math.max(0, Math.round((L - 100) * 1.5));   // past level 100 the expected player has been earning Paragon levels
 const refSide = new Map();
 function refStatsAt(L, geared) {
   const tier = geared ? expectedTier(L) : null, k = `${L}|${tier}`; if (refSide.has(k)) return refSide.get(k);
   let hp = 0, atk = 0, def = 0, dm = 0;
   for (const cls of REF_CLASSES) {
-    const P = { classId: cls, level: L, para: 0, gear: [], equip: {} };
+    const P = { classId: cls, level: Math.min(L, MAX_LEVEL), para: geared ? expectedParagon(L) : 0, gear: [], equip: {} };
     if (tier) GEAR_SLOTS.forEach((sl, i) => { const id = pieceFor(tier, sl, cls); if (id) { P.gear.push({ uid: i + 1, id, q: 0.85, up: expectedUp(L), affix: null }); P.equip[sl] = i + 1; } });
     const r = rtStats(P); hp += r.maxHp; atk += r.atk; def += r.def; dm += r.dmgMult;
   }
@@ -107,7 +103,7 @@ function refStatsAt(L, geared) {
 export const gearReliance = (L) => { const t = clamp((L - 6) / 44, 0, 1); return t * t * (3 - 2 * t); };
 const refCache = new Map();
 export function refPlayer(L) {
-  L = Math.max(1, Math.min(MAX_LEVEL + 20, Math.round(L))); if (refCache.has(L)) return refCache.get(L);
+  L = Math.max(1, Math.round(L)); if (refCache.has(L)) return refCache.get(L);
   const n = refStatsAt(L, false), g = refStatsAt(L, true), r = gearReliance(L), mix = (a, b) => a + (b - a) * r;
   const o = { hp: mix(n.hp, g.hp), atk: mix(n.atk, g.atk), def: mix(n.def, g.def), dmgMult: mix(n.dmgMult, g.dmgMult), r, naked: n, geared: g }; refCache.set(L, o); return o;
 }
@@ -118,7 +114,7 @@ export const hitsToKill = (role, L) => (12 + 14 * clamp((L - 1) / 59, 0, 1)) * R
 // a typical move's power at a level, so a boss's bigger moves hit proportionally harder than an ordinary monster's
 export const typicalPower = (L) => 9 + 0.21 * L;
 // boss hazards were authored with powers around 24-33 at every level; scaled so that they hit about like a boss's own big move at that level
-export const hazardScale = (L) => clamp(typicalPower(L ?? 60) / 30, 0.4, 1) * 1.4;
+export const hazardScale = (L) => Math.max(0.4, typicalPower(L ?? 60) / 30) * 1.4;
 // an enemy's defence: never below its old value, and from the mid-game it is a wall that only the attack of real gear gets through
 const defShare = (L) => 0.3 + 0.3 * clamp((L - 15) / 65, 0, 1);
 export function enemyStats(key, level, role) {
@@ -126,8 +122,8 @@ export function enemyStats(key, level, role) {
   const s = (2.1 + 0.3 * (Math.min(level, 33) - 1) + 0.08 * Math.max(0, level - 33)) * (d.tough ?? 1), t = d.tough ? 4 : 0;   // health grows more slowly past level 33
   const defOld = d.def + 0.7 * (level - 1) + t, def = Math.max(defOld, defShare(level) * ref.atk * ROLES[rl].def);
   // the expected player must need about as long to kill it as before, whatever its new defence does to his damage
-  const adj = dmgFactor(ref.atk, def) / clamp(1 + (ref.atk - defOld) * 0.03, 0.4, 2.2);
-  return { maxHp: Math.round(d.hp * s * clamp(adj, 0.5, 1.6)), atk: d.atk + level + t, def, speed: d.speed, role: rl };
+  const adj = dmgFactor(ref.atk, def) / Math.min(2.2, Math.max(0.4, 1 + (ref.atk - defOld) * 0.03));   // (the old, clipped formula is only the yardstick: how long the fight used to take)
+  return { maxHp: Math.round(d.hp * s * Math.max(0.2, adj)), atk: d.atk + level + t, def, speed: d.speed, role: rl };
 }
 // A monster's hit on a player, in the old attacker-side units (callers multiply by MOB_DMG, hurtPlayer by HP_SCALE). The size of the hit is a share of the expected player's health;
 // the player's real defence moves it up or down around that, so gear matters: the same hit is ~5x more dangerous for a bare late-game player.
@@ -135,8 +131,8 @@ export const MOB_DMG_NOMINAL = 1.3;
 export function mobHitFor(mob, power, rt) {
   const L = mob?.level; if (!L || mob.shadeOf) return mobHit(power, mob?.atk ?? 10, rt.def);
   const ref = refPlayer(L), rl = mob.role ?? (mob.boss ? 'boss' : mob.elite ? 'elite' : 'mob');
-  const mit = (x) => 1 / (1 + Math.max(0, x) / (ref.def + 1)), ratio = clamp(mit(rt.def) / mit(ref.def), 0.4, 2.2);
-  const up = mob.atk0 ? clamp(mob.atk / mob.atk0, 0.5, 3) : 1;                                // enrage, heroic and raid tuning move the atk of a live monster
+  const mit = (x) => 1 / (1 + Math.max(0, x) / (ref.def + 1)), ratio = mit(rt.def) / mit(ref.def);
+  const up = mob.atk0 ? Math.max(0.1, mob.atk / mob.atk0) : 1;                                // enrage, heroic and raid tuning move the atk of a live monster
   const pool = Math.sqrt(ref.hp * Math.max(1, rt.maxHp));                                      // half of it follows your own health, so robes and plate are not worlds apart
   const hpDmg = (pool / hitsToKill(rl, L)) * (power / typicalPower(L)) * ratio * up;
   return Math.max(1, hpDmg / (HP_SCALE * MOB_DMG_NOMINAL));

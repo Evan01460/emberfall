@@ -80,7 +80,8 @@ function showLogin(notice = '') {
       const a = lan.addresses[0] ? `${lan.addresses[0]}${lan.port === 8080 ? '' : ':' + lan.port}` : '';
       rows.push(h('div', { class: 'row', style: { justifyContent: 'center', gap: '8px', marginTop: '8px' } }, h('span', { style: { color: '#7ed67e' } }, '● Your world is open.'), h('button', { class: 'btn small ghost', onclick: async () => { try { await bridge.stop(); } catch {} lan = null; url.value = ''; paint(); startWorlds(); } }, 'Stop hosting')),
         big('Play', () => { if (creds()) { url.value = `127.0.0.1:${lan.port}`; go('auto'); } }, 'play-lan'),
-        lanLine(a ? `Friends on your network see your world on their screen automatically (or they can type ${a}). If Windows asks about the firewall, choose Allow.` : 'No network found: only this computer can join.'));
+        a ? h('div', { style: { marginTop: '8px', textAlign: 'center' } }, h('div', { class: 'dim', style: { fontSize: '12px' } }, 'Your world\'s address (friends type this under "My own server"):'), h('div', { style: { fontSize: '20px', color: '#ffd36a', letterSpacing: '1px', marginTop: '2px', userSelect: 'all' } }, a)) : null,
+        lanLine(a ? 'Friends on your network also see your world on their screen automatically. If Windows asks about the firewall, choose Allow.' : 'No network found: only this computer can join.'));
     } else if (bridge) {
       rows.push(big('Host a world & play', async () => {
         if (!creds()) return; busy = true; err.textContent = ''; const b = document.getElementById('host-lan'); if (b) { b.disabled = true; b.textContent = 'Opening your world…'; }
@@ -136,7 +137,7 @@ function showLogin(notice = '') {
         else r = await attempt(!!create);
         lastWs = { url: wsUrl, name: n, pass: pass.value };
       }
-      enter(r);
+      enter(r); G.invite = ''; if (lastWs && mode !== 'solo') shareAddress(lastWs.url, mode === 'public').then((a) => { if (G.net === r.net) { G.invite = a; updateHud(); if (a) addChat({ ch: 'system', from: '', text: `Friends join this world with the address ${a} (also shown under the minimap: click it to copy).`, ts: Date.now() }); } });
     } catch (e) { busy = false; err.textContent = e.message; btns.forEach((b) => (b.disabled = false)); warmCurrent(); if (mode === 'server') paint(); }
   };
   url.addEventListener('change', () => { if (mode === 'server') warmCurrent(); });
@@ -156,6 +157,18 @@ function confirm_(msg) { return window.confirm ? window.confirm(msg) || false : 
 
 // ── game ─────────────────────────────────────────────────────────────────────
 let lastWs = null, reconnecting = false;                    // the server and login of this session (kept in memory only) so a dropped connection can be restored by itself
+// The address a friend types to join the world we are in. A world we joined by its address: that address. A world on this very computer: the number other computers reach it by (asked of the server itself,
+// or of the desktop app that started it), since "127.0.0.1" means nothing to a friend.
+async function shareAddress(wsUrl, onlyHome = false) {
+  let host = '', port = 8080; try { const u = new URL(wsUrl); host = u.hostname; port = +u.port || (u.protocol === 'wss:' ? 443 : 8080); } catch { return ''; }
+  if (onlyHome && !(/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || !host.includes('.') || /\.(local|lan|home|internal)$/i.test(host))) return '';   // (the real Public world needs no invitation)
+  const fmt = (h, p) => `${h}${p === 8080 || p === 443 ? '' : ':' + p}`;
+  if (!/^(127\.|localhost$|\[?::1\]?$|0\.0\.0\.0$)/i.test(host)) return fmt(host, port);
+  let list = [], p = port;
+  try { const st = await window.emberfallLan?.status?.(); if (st?.running) { list = st.addresses ?? []; p = st.port ?? p; } } catch { /* not the desktop app */ }
+  if (!list.length) { try { const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 2000), r = await fetch(`${pageUrlOf(wsUrl)}/health`, { signal: ctl.signal }); clearTimeout(t); const j = await r.json(); list = j.lan ?? []; p = j.port ?? p; } catch { /* no answer */ } }
+  return list[0] ? fmt(list[0], p) : '';
+}
 function enter({ net, welcome }) {
   document.getElementById('title-scene')?.remove();
   Object.assign(G, { cd: {}, cdMax: {}, zones: [], dead: false, net, mode: net.mode, id: welcome.id, me: welcome.me, map: welcome.map, pos: { x: welcome.x, y: welcome.y }, dir: 'd', moving: false, vis: new Set(welcome.vis), cds: new Set(), dayMs: welcome.dayMs, party: null, inBattle: false, uiBlock: 0, chatFocus: false, gather: null });

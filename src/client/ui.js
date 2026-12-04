@@ -19,12 +19,12 @@ let hud, els = {}, chatLog, chatInput, chatCh = 'say', chatFilter = 'all';
 export function buildHud(root, handlers) {
   els.name = h('b'); els.xp = h('i'); els.gilt = h('b', { class: 'gold' });
   els.hp = h('i'); els.hpTxt = h('span'); els.mp = h('i'); els.mpTxt = h('span');
-  els.party = h('div', { class: 'hud-party' }); els.zone = h('div', { class: 'hud-zone' }); els.net = h('span', { class: 'dim' });
+  els.party = h('div', { class: 'hud-party' }); els.zone = h('div', { class: 'hud-zone' }); els.net = h('span', { class: 'dim' }); els.invite = h('button', { class: 'btn small ghost invite-chip', style: { display: 'none', width: '100%', marginTop: '3px', fontSize: '11px' }, title: 'Click to copy. Friends type this under "Online · My own server" (or open http://this in a browser).', onclick: copyInvite });
   els.mini = h('canvas', { width: 168, height: 120 }); els.prompt = h('div', { class: 'hud-prompt', style: { display: 'none' } }); els.invites = h('div', { class: 'hud-invites' }); els.menu = null;
   els.bossBar = h('div', { class: 'boss-bar', style: { display: 'none' } }, els.bossName = h('div', {}), h('div', { class: 'bar hp boss-hp', style: { height: '12px' } }, els.bossFill = h('i'), h('b', { class: 'notch', style: { left: '66%' } }), h('b', { class: 'notch', style: { left: '33%' } })));
   const card = h('div', { class: 'hud-card' }, h('div', { class: 'row sb' }, els.name, els.gilt),
     h('div', { class: 'vbar hp' }, els.hp, els.hpTxt), h('div', { class: 'vbar mp' }, els.mp, els.mpTxt), h('div', { class: 'bar xp', style: { height: '5px', margin: '4px 0 2px' } }, els.xp), els.status = h('div', { class: 'row', style: { gap: '3px', margin: '2px 0', minHeight: '0' } }), els.pvp = h('button', { class: 'btn small pvp-btn', title: 'Toggle PvP (P). When on, other flagged players near your level can fight you.', onclick: () => send({ t: 'pvp.toggle' }) }, 'PvP: off'), els.war = h('div', { class: 'war-strip', style: { display: 'none' } }), els.party);
-  const side = h('div', { class: 'hud-side' }, els.zone, els.mini, h('div', { class: 'row sb', style: { fontSize: '11px' } }, els.net, h('span', { class: 'row' },
+  const side = h('div', { class: 'hud-side' }, els.zone, els.mini, els.invite, h('div', { class: 'row sb', style: { fontSize: '11px' } }, els.net, h('span', { class: 'row' },
     h('button', { class: 'btn small ghost', title: 'Character (I)', onclick: handlers.character }, I.ui('bag', 18)), h('button', { class: 'btn small ghost', title: 'Journal (J)', onclick: handlers.journal }, I.ui('book', 18)), h('button', { class: 'btn small ghost', title: 'World map (N)', onclick: () => handlers.worldmap?.() }, I.ui('star', 18)), h('button', { class: 'btn small ghost', title: 'Adventure log (L)', onclick: () => handlers.adventure?.() }, 'LOG'), h('button', { class: 'btn small ghost', title: 'Recall to Lanternfall (B) — 5 s, 10 min cooldown', onclick: () => handlers.recall?.() }, 'HOME'), h('button', { class: 'btn small ghost', title: 'Who is online', onclick: () => send({ t: 'who' }) }, I.ui('people', 18)), h('button', { class: 'btn small ghost', title: 'Help (H)', onclick: handlers.help }, I.ui('help', 18)), h('button', { class: 'btn small ghost', title: 'Keybinds (K)', onclick: () => openKeybinds() }, 'KEY'), h('button', { class: 'btn small ghost', title: 'Leave the world', onclick: handlers.leave }, I.ui('power', 18)))));
   els.hotbar = h('div', { class: 'hotbar' }); els.slots = [];
   chatLog = h('div', { class: 'chat-log' });
@@ -122,6 +122,11 @@ export function updateHotbar(now) {
 }
 const dist2 = (m) => Math.hypot(m.x - G.pos.x, m.y - G.pos.y);
 
+// Click the "Friends join: …" chip to copy the address (it is what a friend types, or opens in a browser as http://…)
+function copyInvite() {
+  const a = G.invite; if (!a) return; const done = (ok) => { els.invite.dataset.copied = '1'; els.invite.textContent = ok ? 'Copied: ' + a : 'Friends join: ' + a; setTimeout(() => { delete els.invite.dataset.copied; els.invite.textContent = `Friends join: ${G.invite}`; }, 1600); };
+  try { navigator.clipboard.writeText(a).then(() => done(true), () => done(false)); } catch { done(false); }
+}
 export function updateHud() {
   const me = G.me; if (!me || !hud) return;
   const c = CLASSES[me.classId]; buildHotbar();
@@ -132,6 +137,7 @@ export function updateHud() {
   els.mp.style.width = `${Math.max(0, (G.mp / G.maxMp) * 100)}%`; els.mpTxt.textContent = `MP ${Math.round(G.mp)} / ${G.maxMp}`;
   const m = getMap(G.map); { const ph = dayPhase(G.serverNow || Date.now()), tod = ph < 0.05 ? 'dawn' : ph < 0.4 ? 'day' : ph < 0.5 ? 'dusk' : ph < 0.95 ? 'night' : 'dawn'; els.zone.textContent = `${m.name} · ${m.theme === 'hollow' ? 'always dusk' : m.dark ? 'underground' : tod}`; }
   els.net.textContent = G.net.mode === 'solo' ? 'Solo world' : `Online · ${G.net.ping}ms`;
+  { const t = G.invite ? `Friends join: ${G.invite}` : '', want = t ? '' : 'none'; if (els.invite.style.display !== want) els.invite.style.display = want; if (t && !els.invite.dataset.copied && els.invite.textContent !== t) els.invite.textContent = t; }
   els.party.replaceChildren(...(G.party?.members ?? []).map((p) => h('div', { class: 'row sb', style: { fontSize: '12px' } }, h('span', {}, `${p.id === G.party.leader ? '(L)' : '-'} ${p.name} `, h('span', { class: 'dim' }, `Lv${p.level}`)), p.id === G.id ? h('button', { class: 'btn small ghost', onclick: () => send({ t: 'party.leave' }) }, 'Leave') : null)));
 }
 let deathTimer = 0;

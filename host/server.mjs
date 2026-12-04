@@ -284,12 +284,13 @@ server.listen(PORT, () => {
   const lan = lanAddresses(); if (lan.length) console.log(`Friends on the same Wi-Fi / network: open http://${lan[0]}:${PORT}  — or type ${lan[0]}${PORT === 8080 ? '' : ':' + PORT} under "My own server" in the game.`);
   if (AUTHORITY) { console.log(`Accounts are shared with ${AUTHORITY}`); fetch(`${AUTHORITY}/health`, { signal: AbortSignal.timeout(60000) }).catch(() => {}); }   // (wake the Public world now so the first login is quick)
   // The server is up and answering already; now build every region ahead of its first visitor (building one on the spot stops the whole world for a moment, longer than that on a free host).
-  // The regions people start in come first; one at a time, with a rest after each that is longer while people are playing, so logins and movement are never held up for long.
+  // The regions people start in come first; one at a time, with a rest after each, and nothing at all while anyone is online (a region still unbuilt is built on its first visit, as before).
   const first = ['town', 'quarry', 'greenmeadow', 'gloomwood', 'ironhold', 'mistfen', 'saltmere', 'sunscorch', 'frostpeak', 'archive'], warm = [...new Set([...first, ...Object.keys(WORLD_POS)])], t0 = Date.now();
   (function next() {
-    const id = warm.shift(); if (!id) { console.log(`All ${perf.warm} regions ready in ${Date.now() - t0} ms`); return; }
-    const a = Date.now(); try { game.warmMap(id); } catch (e) { console.error('warm-up failed for', id, e.message); }
+    if (!warm.length) { console.log(`All ${perf.warm} regions ready in ${Date.now() - t0} ms`); return; }
+    if (game.sessions.size) return void setTimeout(next, 3000);   // building one stops the world for seconds on a free host: only ever do it while nobody is playing
+    const id = warm.shift(), a = Date.now(); try { game.warmMap(id); } catch (e) { console.error('warm-up failed for', id, e.message); }
     const took = Date.now() - a; perf.warm++; perf.warmMs = Date.now() - t0; if (perf.warm === first.length) console.log(`Starting regions ready in ${Date.now() - t0} ms`);
-    setTimeout(next, Math.max(25, took * (game.sessions.size ? 8 : 3)));
+    setTimeout(next, Math.max(25, took * 3));
   })();
 });

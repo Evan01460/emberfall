@@ -20,6 +20,7 @@ import { dist, getMap, blockedAt } from '../world.js';
 import { mobHit } from '../units.js';
 import { RAID_MECH } from '../raids_regional.js';
 import { SG_PATTERNS, SG_NAMES } from './serpent.js';
+import { SIG_PATTERNS, SIG_NAMES, SIG_OF } from './signatures.js';
 
 const MOB_DMG = 1.3, TAU = Math.PI * 2;
 const ang = (ax, ay, bx, by) => Math.atan2(by - ay, bx - ax);
@@ -51,13 +52,14 @@ export const MECH = {
   blizzard: ['closing', 'walls', 'orbs', 'grid'], freeze: ['grid', 'spots', 'orbs', 'closing'], tides: ['walls', 'rings', 'closing', 'rain'], poison: ['molten', 'closing', 'orbs', 'spots'], orbs: ['orbs', 'wheel', 'lanes', 'rings'],
   sinkholes: ['spots', 'rain', 'grid', 'rings'], clones: ['blades', 'lanes', 'orbs', 'wheel'], lightning: ['lanes', 'grid', 'rain', 'wheel'], darkness: ['closing', 'spots', 'orbs', 'blades'], beams: ['wheel', 'lanes', 'spots', 'walls'],
 };
-Object.assign(NAMES, SG_NAMES);
+Object.assign(NAMES, SG_NAMES, SIG_NAMES);
 for (const [k, v] of Object.entries(RAID_MECH)) MECH[k] = v;   // every raid boss has its own list (src/raids_regional.js)
 // Per-boss plan: its element, difficulty (0..1 from its level) and the patterns it knows. Deterministic from its key.
 export function planFor(key, level, mob = null) {
   const info = ENEMIES[key] ?? {}, el = info.el ?? elementOf(info.color), d = clamp((level - 1) / 99, 0, 1), fav = FAVOUR[el], h = hash(key), start = h % 2;
   const n = level < 12 ? 2 : level < 30 ? 3 : level < 55 ? 4 : 5, pats = []; for (let i = 0; pats.length < n && i < fav.length * 2; i++) { const p = fav[(start + i) % fav.length]; if (!pats.includes(p)) pats.push(p); }
   if (info.mech && MECH[info.mech]) { pats.length = 0; for (const p of MECH[info.mech]) if (!pats.includes(p)) pats.push(p); }   // a boss with a signature mechanic fights its own way
+  if (SIG_OF[key]) { const old = pats.slice(); pats.length = 0; pats.push(...SIG_OF[key]); for (const p of old) if (!pats.includes(p) && pats.length < 5) pats.push(p); }   // a raid boss leads with the two attacks that belong to it
   if (mob?.sg) { pats.length = 0; for (const p of [...mob.sg.profile.pats, ...FAVOUR[el].slice(0, 2)]) if (!pats.includes(p)) pats.push(p); }   // the great serpents fight with their own bodies
   return { el, d, pats, phase: 1, next: 0, busy: 0, last: null, said: false, mech: info.mech ?? null };
 }
@@ -92,7 +94,7 @@ export function orbPos(hz, now) {
 // Each receives the cast context `c`: { mob, d, ph (phase 1..3), el, nw, add(hz), after(ms, fn), players, aim(), busy(ms) }.
 const warnMs = (c, base = 1500) => Math.round(base * (1.18 - 0.38 * c.d) * (c.ph >= 3 ? 0.92 : 1));
 export const PATTERNS = {
-  ...SG_PATTERNS,
+  ...SG_PATTERNS, ...SIG_PATTERNS,
   wheel(c) {
     const n = 3 + (c.d > 0.5 ? 1 : 0) + (c.ph >= 3 ? 1 : 0), warn = warnMs(c, 1500), act = 4200 + c.ph * 300, spin = (0.5 + 0.3 * c.d) * (c.rng() < 0.5 ? 1 : -1), a0 = c.rng() * TAU;
     c.add({ k: 'beams', x: c.mob.x, y: c.mob.y, a: a0, n, len: 16, w: 1.0 + 0.1 * c.ph, spin, warn, act, pow: 9, tick: 380 }); c.busy(warn + act);

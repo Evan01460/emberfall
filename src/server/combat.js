@@ -12,6 +12,7 @@ import { loadoutOf, basicOf, comboOf, perkOf } from '../loadout.js';
 import { DRAUGHT_FX, FLASK_FX } from '../custom.js';
 import * as R from '../rules.js';
 import { lookOf } from '../look.js';
+import { rider } from './kits.js';
 
 const MOB_DMG = 1.3, DROP_DIST = 32, MOB_HEAL_DELAY = 10000, MOB_HEAL_RATE = 0.02, MOB_TICK = 0.05, DEAD_MS = 4000, REGEN_DELAY = 6000;   // enemies give up only when you are DROP_DIST tiles away; they heal 2%/s after 10 s unhurt
 const RADIUS = { kraken: 1.2, titan: 1.1, myconid: 1.0, wyrmlord: 1.3, seraph: 1.0, minotaur: 0.65, tortoise: 0.55, wyvern: 0.6, automaton: 0.5, mushroom: 0.45, brute: 0.6, warden: 0.95, unwritten: 1.05, husk: 0.55, stag: 0.55, hound: 0.4, worm: 0.55 };
@@ -370,7 +371,7 @@ export const combatMethods = {
     const loss = rel ? 0 : Math.floor(S.P.gilt * 0.06); S.P.gilt -= loss; this.touch(S);
     if (rel && killer) this.pvpKill(killer, S, rel);
     S.conn.send({ t: 'died', loss, ms: DEAD_MS }); this.emit(S.map, { t: 'down', who: S.id, x: S.x, y: S.y });
-    for (const m of this.mobs) if (m.target === S.id) { m.target = null; m.wind = null; }
+    for (const m of this.mobs) if (m.target === S.id) { m.target = null; if (m.wind?.kit) this.cancelKit(m); else m.wind = null; }
     this.cancelTicket?.(S, true); S.gather = null; S.haggle = null;
   },
   respawn(S) {
@@ -396,7 +397,7 @@ export const combatMethods = {
   },
   rollMob(m, zone) {
     const key = m.forceKey ?? (m.boss ? zone.boss : m.elite ? zone.elite : this.rng.pick(zone.enemies)), level = m.forceLevel ?? zone.lvl + (m.boss ? 2 : m.elite ? 2 : this.rng.int(0, 2)), st = enemyStats(key, level);
-    Object.assign(m, { key, level, name: m.elite ? `${ENEMIES[key].name} (Elite)` : null, hp: st.maxHp, maxHp: st.maxHp, atk: st.atk, def: st.def, speed: st.speed, moves: ENEMIES[key].moves.map((id) => MOVES[id]), x: m.hx, y: m.hy, target: null, wind: null, dash: null, cds: {}, stunUntil: 0, vulnUntil: 0, vuln: 0, tauntUntil: 0, threat: {}, deadUntil: 0, state: 'idle', wx: m.hx, wy: m.hy, wt: 0, flash: 0, enraged: false, bs: null, radius: RADIUS[ENEMIES[key].shape] ?? 0.4 });
+    Object.assign(m, { key, level, name: m.elite ? `${ENEMIES[key].name} (Elite)` : null, hp: st.maxHp, maxHp: st.maxHp, atk: st.atk, def: st.def, speed: st.speed, moves: ENEMIES[key].moves.map((id) => MOVES[id]), x: m.hx, y: m.hy, target: null, wind: null, dash: null, cds: {}, stunUntil: 0, vulnUntil: 0, vuln: 0, tauntUntil: 0, threat: {}, deadUntil: 0, state: 'idle', wx: m.hx, wy: m.hy, wt: 0, flash: 0, enraged: false, bs: null, radius: (RADIUS[ENEMIES[key].shape] ?? 0.4) * (m.boss && !(ENEMIES[key].big > 1) ? 1.7 : 1) });
     if (m.elite) { m.maxHp = m.hp = Math.round(m.maxHp * 1.8); m.atk += 3; }
   },
   becomeShade(m, S) {
@@ -455,7 +456,7 @@ export const combatMethods = {
       // healing: nothing for 10 s after the last damage, then a slow 2% of max HP per second
       if (mob.hp > 0 && mob.hp < mob.maxHp && nw - (mob.hurtAt ?? 0) > MOB_HEAL_DELAY) mob.hp = Math.min(mob.maxHp, mob.hp + mob.maxHp * MOB_HEAL_RATE * dt);
       if (mob.hp < (mob.lastHp ?? mob.hp)) mob.hurtAt = nw; mob.lastHp = mob.hp;
-      if (mob.stunUntil > nw) continue;
+      if (mob.stunUntil > nw) { if (mob.wind?.kit) this.cancelKit(mob); continue; }
       if (mob.boss) this.tickBossScript(mob, nw);
       if (mob.sg) { this.tickSerpent(mob, dt, nw); continue; }                // a segmented giant moves and fights by its own rules (serpent.js)
       if (mob.boss && !mob.enraged && mob.hp < mob.maxHp * 0.5) { mob.enraged = true; mob.speed *= 1.15; this.emit(mob.map, { t: 'aura', x: mob.x, y: mob.y, r: 3, c: 'rage' }); }
@@ -463,7 +464,7 @@ export const combatMethods = {
       if (mob.dash) {
         const d = mob.dash; const step = d.speed * dt;
         const nx = mob.x + Math.cos(d.a) * step, ny = mob.y + Math.sin(d.a) * step;
-        if (nw >= d.until || blockedAt(map, nx, ny, 0.3)) mob.dash = null; else { mob.x = nx; mob.y = ny; for (const S of this.sessions.values()) if (S.map === mob.map && !S.dead && !d.hit.has(S.id) && dist(S.x, S.y, mob.x, mob.y) < 0.85) { d.hit.add(S.id); this.hurtPlayer(S, Math.round(mobHit(d.power, mob.atk, S.rt.def) * MOB_DMG * this.gapMult(mob, S)), { mob }); } }
+        if (nw >= d.until || blockedAt(map, nx, ny, 0.3)) mob.dash = null; else { mob.x = nx; mob.y = ny; for (const S of this.sessions.values()) if (S.map === mob.map && !S.dead && !d.safe && !d.hit.has(S.id) && dist(S.x, S.y, mob.x, mob.y) < 0.85) { d.hit.add(S.id); this.hurtPlayer(S, Math.round(mobHit(d.power, mob.atk, S.rt.def) * MOB_DMG * this.gapMult(mob, S)), { mob }); } }
         continue;
       }
       // winding up an attack?
@@ -507,6 +508,7 @@ export const combatMethods = {
   },
   moveInRange(mv, d) {
     if (mv.kind === 'melee') return d <= mv.range + 0.5;
+    if (mv.kind === 'kit') return d <= mv.range;
     if (mv.kind === 'aoe') return mv.at === 'self' ? d <= mv.radius + 0.6 : d <= mv.range;
     return d <= mv.range;
   },
@@ -514,11 +516,14 @@ export const combatMethods = {
     const speedUp = mob.enraged ? 0.75 : 1;
     mob.cds[mob.moves.indexOf(mv)] = nw + mv.cd * speedUp + mv.windup;
     mob.wind = { mv, a, at: nw + mv.windup * (mob.enraged ? 0.85 : 1), t0: nw, tx: S.x, ty: S.y, dur: mv.windup };
+    if (mv.kind === 'kit') this.kitStart(mob, mv, S, a, nw);
   },
   resolveMobMove(mob, nw) {
-    const { mv, a, tx, ty } = mob.wind; mob.wind = null;
+    const { mv, a, tx, ty, fin } = mob.wind; mob.wind = null;
     const players = [...this.sessions.values()].filter((S) => S.map === mob.map && !S.dead);
     const pw = mv.power * (ENEMIES[mob.key]?.pwr ?? 1), dmgFor = (S) => Math.round(mobHit(pw, mob.atk, S.rt.def) * MOB_DMG * this.gapMult(mob, S));
+    if (mv.kind === 'kit') { fin?.(mob, nw); rider(this, mob, mv, mob.x + Math.cos(a) * 1.6, mob.y + Math.sin(a) * 1.6, a); return; }
+    if (mv.rd) rider(this, mob, mv, mv.kind === 'aoe' && mv.at !== 'self' ? tx : mob.x + Math.cos(a) * (mv.kind === 'melee' ? mv.range : 0), mv.kind === 'aoe' && mv.at !== 'self' ? ty : mob.y + Math.sin(a) * (mv.kind === 'melee' ? mv.range : 0), a);
     if (mv.kind === 'melee') {
       this.emit(mob.map, { t: 'slash', x: mob.x, y: mob.y, a, range: mv.range, arc: mv.arc, ty: mv.type, who: `m${mob.id}` });
       for (const S of players) { const d = dist(S.x, S.y, mob.x, mob.y); if (d <= mv.range + 0.35 && (angDiff(ang(mob.x, mob.y, S.x, S.y), a) <= rad(mv.arc) / 2 || d < 0.6)) this.hurtPlayer(S, dmgFor(S), { mob }); }

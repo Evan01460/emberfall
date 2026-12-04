@@ -91,8 +91,29 @@ function tintOf(spr, color) { const key = `${color}`; let m = tints.get(spr); if
 
 // ═══ effects (drawn above everything by fx.js) ═════════════════════════════════════════════════════════════════════════════════════════════
 const bossColor = (e) => e.c ?? (() => { const m = G.mobs.get(e.id); const d = m && ENEMIES[m.k]; return d ? bossCol(d) : '#ffd870'; })();
+
+// ── the signature attacks' own effects: the same few shapes, dressed in each boss's materials (stone and sparks, embers, frost, spores, rot, brine, ink, sand, gold, gears, starlight...) ──
+const TH = { stone: ['#8a8478', '#c8c0b0', '#4a463e', '#ffe9a8'], flame: ['#ff8a2a', '#ffe08a', '#7a2a10', '#ffffff'], ice: ['#bfe8ff', '#ffffff', '#4a78b8', '#8ac8ff'], void: ['#a060ff', '#e0c8ff', '#3a1a6a', '#ff9ad5'], web: ['#d8d8e8', '#ffffff', '#6a6a88', '#8a5aa8'], storm: ['#ffe36b', '#ffffff', '#6a5a1a', '#8ac8ff'],
+  bone: ['#e8e0d0', '#ffffff', '#7a705a', '#9ae06a'], leaf: ['#5fae4a', '#bfe88a', '#2a5a22', '#c89a4a'], spore: ['#c89ad8', '#f0d8ff', '#5a3a6a', '#9ae06a'], rot: ['#8a9a3a', '#cfe06a', '#3a4a1a', '#6a4a2a'], brine: ['#4aa8b8', '#bff4f0', '#1a4a5a', '#e8d8a0'],
+  wave: ['#3ac8e0', '#e0ffff', '#1a5a8a', '#ff9ad5'], ink: ['#6a4aa8', '#c8b0ff', '#0a0814', '#ffffff'], crystal: ['#8ad8ff', '#ffffff', '#3a6aa8', '#e0a0ff'], sand: ['#d8b868', '#fff0b0', '#7a5a28', '#c8402f'], gold: ['#ffd36a', '#fff8d0', '#8a5a10', '#ffffff'],
+  gear: ['#c89a5a', '#fff0c8', '#5a4228', '#8ac8ff'], star: ['#ffe9a8', '#ffffff', '#6a5ab8', '#b08aff'], coral: ['#ff8a9a', '#ffe0e8', '#8a3a4a', '#40d0e0'] };
+function drawSig(g, e, k, wall) {
+  const c = TH[e.th] ?? TH.stone, x = (e.x ?? 0) * TS, y = (e.y ?? 0) * TS + 4, f = 1 - k, ek = ease(Math.min(1, k * 1.5)), bit = (px, py, i, s2 = 2) => { g.globalAlpha = f; cellAt(g, px, py, c[i % 4 === 3 ? 3 : i % 3], s2); g.globalAlpha = 1; };
+  switch (e.sh) {
+    case 'crater': { if (k < 0.16) pdisc(g, x, y, 70 * (1 - k * 6), c[1], 1); for (let r = 0; r < 3; r++) { g.globalAlpha = f * 0.85; pring(g, x, y, (10 + r * 16) * ek * 1.7, r ? C : 2 * C, r % 2 ? c[0] : c[1]); g.globalAlpha = 1; }
+      for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283 + hash(i, 3, 1), L = (24 + hash(i, 5, 2) * 40) * ek; g.globalAlpha = f; pline(g, x, y, x + Math.cos(a) * L, y + Math.sin(a) * L * 0.6, c[2]); g.globalAlpha = 1; }
+      for (let i = 0; i < 22; i++) { const a = hash(i, 7, 3) * 6.283, v = (30 + hash(i, 9, 4) * 70) * ek; bit(x + Math.cos(a) * v, y + Math.sin(a) * v * 0.6 - Math.sin(k * 3.14) * (20 + hash(i, 2, 5) * 50), i, i % 4 ? 2 : 4); } break; }
+    case 'rush': { for (let i = 0; i < 16; i++) { const off = (hash(i, 1, 6) - 0.5) * 50, L = 30 + hash(i, 2, 7) * 60; g.globalAlpha = f * 0.8; pline(g, x - 60 * ek + off * 0.3, y + off, x - 60 * ek - L, y + off, i % 2 ? c[1] : c[0]); g.globalAlpha = 1; } for (let i = 0; i < 14; i++) bit(x + (hash(i, 3, 8) - 0.5) * 50, y - hash(i, 4, 9) * 40 * ek, i); break; }
+    case 'row': { for (let i = 0; i < 18; i++) { const dx = (i - 9) * 7, h = Math.sin(Math.min(1, k * 2) * 3.14) * (14 + hash(i, 1, 1) * 18); g.globalAlpha = f; pline(g, x + dx, y, x + dx, y - h, i % 2 ? c[1] : c[0], 2); bit(x + dx, y - h - 3, i); } break; }
+    case 'spiral': { for (let r = 0; r < 24; r++) { const a = r * 0.55 + wall / 400, d = (4 + r * 3) * ek; bit(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.7, r, r % 3 ? 2 : 4); } pring(g, x, y, 12 * ek, C, c[0]); break; }
+    case 'column': { for (let i = 0; i < 26; i++) { const a = hash(i, 2, 1) * 6.283, d = hash(i, 3, 2) * 10, rise = (((k * 1.4 + hash(i, 5, 3)) % 1)) * 70; bit(x + Math.cos(a) * d, y - rise, i, i % 3 ? 2 : 4); } g.globalAlpha = f * 0.7; for (let yy = 0; yy < 64 * Math.min(1, k * 4); yy += C) { const w2 = 5 - yy / 14; if (w2 > 0) { g.fillStyle = c[1]; g.fillRect(q(x - w2), q(y - yy), Math.round(w2 * 2 / C) * C, C); } } g.globalAlpha = 1; pring(g, x, y, 10 + 14 * ek, C, c[0]); break; }
+    case 'fan': { for (let i = 0; i < 16; i++) { const a = -1.2 + i * 0.16 + Math.sin(wall / 300) * 0.05, L = 30 + 60 * ek; g.globalAlpha = f * 0.8; pline(g, x, y, x + Math.cos(a) * L, y + Math.sin(a) * L * 0.6, i % 2 ? c[1] : c[0]); g.globalAlpha = 1; } break; }
+    default: { for (let r = 0; r < 2; r++) { g.globalAlpha = f * 0.9; pring(g, x, y, (8 + r * 12) * ek * 1.6, r ? C : 2 * C, r ? c[0] : c[1]); g.globalAlpha = 1; } for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283, v = 34 * ek * (0.5 + hash(i, 1, 2)); bit(x + Math.cos(a) * v, y + Math.sin(a) * v * 0.7 - 10 * k, i); } break; }
+  }
+}
 export function drawBossEffect(g, e, k, wall) {
   const x = (e.x ?? 0) * TS, y = (e.y ?? 0) * TS + 8;
+  if (e.k === 'bfx' && e.kind === 'sig') return drawSig(g, e, k, wall);
   if (e.k === 'bfx') {
     const col = bossColor(e);
     switch (e.kind) {
@@ -142,7 +163,7 @@ export const bossFxHooks = {
   // called by fx.js for the events 'bossfx' / 'beam' / 'veil' / 'bind' / 'mobdeath' (big)
   ingest(e, now, list, shake) {
     switch (e.t) {
-      case 'bossfx': list.push({ ...e, k: 'bfx', kind: e.k, t0: now, dur: e.k === 'phase' ? 1500 : e.k === 'intro' ? 1700 : e.k === 'slam' ? 900 : e.k === 'rewind' ? 1000 : 800 }); if (e.k === 'phase') shake?.(1.2); else if (e.k === 'slam') shake?.(0.7); break;
+      case 'bossfx': list.push({ ...e, k: 'bfx', kind: e.k, t0: now, dur: e.k === 'phase' ? 1500 : e.k === 'intro' ? 1700 : e.k === 'slam' ? 900 : e.k === 'rewind' ? 1000 : e.k === 'sig' ? 1100 : 800 }); if (e.k === 'phase') shake?.(1.2); else if (e.k === 'slam') shake?.(0.7); break;
       case 'beam': list.push({ ...e, k: 'beam', t0: now, dur: e.ms ?? 420 }); break;
       case 'veil': list.push({ ...e, k: 'veil', t0: now, dur: e.ms }); break;
       case 'bind': list.push({ ...e, k: 'bind', t0: now, dur: e.ms }); break;

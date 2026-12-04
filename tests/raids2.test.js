@@ -35,7 +35,7 @@ test('the regional raids: eight more, each a real raid with its own bosses, patt
         assert.ok(ENEMIES[b.key], b.key); assert.ok(!seen.has(b.key), `${b.key} is unique`); seen.add(b.key);
         assert.ok(RAID_MECH[b.key]?.length >= 4, `${b.key}: its own list of patterns`); for (const p of RAID_MECH[b.key]) assert.ok(pats.has(p), `${b.key}: pattern ${p} exists`);
         assert.ok(R0.cores[b.key] && R0.shards[b.key], `${b.key}: named core and shard`); assert.ok(ITEMS[RAID_LOOT[b.key].core] && ITEMS[RAID_LOOT[b.key].shard]);
-        assert.deepEqual(planFor(b.key, w.lvl).pats.slice(0, RAID_MECH[b.key].length), [...new Set(RAID_MECH[b.key])], `${b.key}: the boss script uses them`);
+        { const pats = planFor(b.key, w.lvl).pats, sig = pats.filter((p) => p.startsWith('sig_')), rest = pats.filter((p) => !p.startsWith('sig_')); assert.deepEqual(pats.slice(0, sig.length), sig, 'signatures lead'); assert.deepEqual(rest, [...new Set(RAID_MECH[b.key])].slice(0, rest.length), `${b.key}: the boss script uses them`); }
       }
       for (const p of w.phases) { if (p.pulse) assert.ok(p.pulse.pct > 0 && p.pulse.pct <= 0.08 && p.pulse.every >= 5000, 'a pulse the healers can answer'); if (p.bomb) assert.ok(p.bomb.r >= 4 && p.bomb.pct <= 0.55 && p.bomb.ms >= 4000 && p.bomb.every >= 12000, 'a bomb you can survive alone'); }
     }

@@ -23,7 +23,7 @@ test('boss plans: every boss has an element, a pattern list that grows with leve
 test('every pattern creates hazards with a warning phase, leaves somewhere safe, and hurts a player who stands in it', () => {
   for (const name of Object.keys(PATTERNS)) for (const ph of [1, 3]) {
     const { srv, S, boss, advance } = setup('greenmeadow', 30); boss.target = S.id; if (name.startsWith('sg_')) srv.makeSerpent(boss); const plan = planFor(boss.key, boss.level, boss); plan.phase = ph; boss.bs = plan; S.x = boss.x + 0.01; S.y = boss.y + 0.01;
-    srv.castPattern(boss, plan, name, srv.now()); if (name === 'sg_ascend') advance(1900); assert.ok(srv.haz.length > 0, `${name} makes hazards`);
+    srv.castPattern(boss, plan, name, srv.now()); if (name === 'sg_ascend') advance(1900); else if (name.startsWith('sig_')) advance(100); assert.ok(srv.haz.length > 0, `${name} makes hazards`);
     for (const hz of srv.haz) { assert.ok(hz.we >= hz.ws && hz.ae >= hz.we, `${name}: timings`); if (hz.pow > 0) assert.ok(hz.we - hz.ws >= 600 || hz.k === 'cone' || hz.k === 'ring', `${name}: warned`); }
     const view = srv.hazardsView('greenmeadow'); assert.ok(view.length > 0 && view.every((v) => v.k && v.el && v.ws <= v.ae));
     // nothing may hurt before its warning is over

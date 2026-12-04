@@ -15,7 +15,7 @@ import { MountainLayer } from './mountain.js';
 import { designOf, swingColors } from './geardesign.js';
 import { parseLook } from '../look.js';
 import { GroundLayer, isGround } from './ground.js';
-import { hash as hash2, C, q, blit, flipped, drawText, drawTag, beginTags, endTags, cellAt, pdisc, pring, pline, prect, vignette, hex, shade } from './px.js';
+import { hash as hash2, C, q, blit, flipped, drawText, drawTag, beginTags, endTags, cellAt, pdisc, pring, pline, prect, vignette, hex, shade, tint } from './px.js';
 import { stoneSprite, groundTile, wallSprite, doorSprite, treeSprite, rockSprite, rugTile, cliffSprite, crystalSprite, shelfSprite, prop, nodeSprite, personSprite, monsterSprite, shadowSprite, PAL } from './sprites.js';
 import { uiIcon } from './icons.js';
 import { LifeView, srvTime } from './lifeview.js';
@@ -59,6 +59,21 @@ export function drawGearFx(g, GL, X, foot, t, id, dir) {
     if (ph < 0.12 || ph > 0.88 || (ph > 0.72 && Math.floor(t / 100) % 2)) continue;   // appears, lives, then flickers out (no alpha)
     cellAt(g, px, py, c); if (!still) cellAt(g, px, py + C, trail);
   }
+}
+// the body language of a wind-up: how a creature winds back, rears, hops or shakes before it strikes (the `ps` of the move it is using, see src/mobkits.js)
+function mobPose(mb, t) {
+  const w = mb.w; const o = { ox: 0, oy: 0, sx: 1, sy: 1 }; if (!w || !w.ps) return o;
+  const p = Math.min(1, w.p), an = p * p * (3 - 2 * p) * Math.min(1, p / 0.7 + 0.0), st = p > 0.78 ? (p - 0.78) / 0.22 : 0, ca = Math.cos(w.a ?? 0), sa = Math.sin(w.a ?? 0), k = 1 - st;
+  switch (w.ps) {
+    case 'lunge': o.ox = (-ca * 5 * an * k + ca * 9 * Math.sin(st * Math.PI)); o.oy = -sa * 2 * an * k; o.sx = 1 + 0.06 * an * k; break;
+    case 'back': o.ox = -ca * 6 * an * k + ca * 6 * st; o.sy = 1 - 0.1 * an * k; o.sx = 1 + 0.07 * an * k; break;
+    case 'hop': o.oy = -Math.sin(Math.min(1, p / 0.9) * Math.PI) * 14; o.sy = 1 + 0.08 * Math.sin(p * Math.PI); break;
+    case 'rear': o.sy = 1 + 0.15 * an * k - 0.24 * Math.sin(st * Math.PI); o.sx = 1 - 0.06 * an * k + 0.1 * Math.sin(st * Math.PI); o.oy = -3 * an * k; break;
+    case 'squash': o.sy = 1 - 0.18 * an * k + 0.18 * Math.sin(st * Math.PI); o.sx = 1 + 0.12 * an * k - 0.08 * Math.sin(st * Math.PI); break;
+    case 'shake': o.ox = ((Math.floor(t / 45) % 2) ? 2 : -2) * an * k; o.oy = ((Math.floor(t / 70) % 2) ? -1 : 1) * an * k; break;
+    default: break;
+  }
+  o.ox = Math.round(o.ox / C) * C; o.oy = Math.round(o.oy / C) * C; return o;
 }
 export class WorldView {
   constructor(canvas) {
@@ -342,10 +357,19 @@ export class WorldView {
     let spr, hgt, bossTop = null;
     if (mb.k === 'reflection') { spr = personSprite('warrior', 'd', moving ? Math.floor(t / 120) % 4 : 0, mb.id, '#aab4ff'); hgt = 46; blit(g, shadowSprite(12), X, Y + 8); blit(g, spr, X, Y + 8); if (mb.fl) { g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(q(X - 12), q(Y - 40), 24, 46); } }
     else if (d.big > 1) { hgt = 0; bossTop = drawBoss(g, mb, d, t, hooks.shake, pushFx); }
-    else { spr = monsterSprite(d.shape, d.color, fr, !!mb.fl); if ((mb.face ?? 1) < 0) spr = flip(spr); hgt = spr.height * C; blit(g, shadowSprite(Math.round(spr.width * 0.7)), X, Y + 8); blit(g, spr, X, Y + 8 - (d.shape === 'wisp' ? 6 + fr * 2 : 0)); }
+    else {
+      spr = monsterSprite(d.shape, d.color, fr, !!mb.fl); if ((mb.face ?? 1) < 0) spr = flip(spr); const bw = spr.height * C, S = boss ? (bw < 56 ? 2 : bw < 84 ? 1.5 : 1.25) : 1; hgt = spr.height * C * S;
+      if (boss) {   // a field boss: half again to twice the size of the rest, standing in a pulse of its own colour with a crown of embers
+        const pr = (spr.width * C * S) * 0.5 + 8; g.globalAlpha = 0.55 + 0.25 * Math.sin(t / 380); pring(g, X, Y + 8, pr, C, tint(d.color, '#ffffff', 0.25)); g.globalAlpha = 0.28; pring(g, X, Y + 8, pr + 6 + 3 * Math.sin(t / 380), C, '#ffd36a'); g.globalAlpha = 1;
+        pdisc(g, X, Y + 8, pr * 0.9, 'rgba(0,0,0,.22)', 1); blit(g, shadowSprite(Math.round(spr.width * 0.7 * S)), X, Y + 8);
+        const w = spr.width * C * S, h = spr.height * C * S, lift = d.shape === 'wisp' ? 6 + fr * 2 : 0; { const pz = mobPose(mb, t); g.save(); g.translate(X + pz.ox, Y + 8 + pz.oy); g.scale(pz.sx, pz.sy); g.drawImage(spr, q(-w / 2), q(-h - lift), w, h); g.restore(); }
+        for (let i = 0; i < 5; i++) { const ph = ((t / 900 + i / 5) % 1); cellAt(g, X + (hash2(i, 3, 1) - 0.5) * w * 0.8, Y + 8 - h * (0.3 + ph * 0.9), i % 2 ? '#ffd36a' : tint(d.color, '#ffffff', 0.4), 2); }
+      } else { const pz = mobPose(mb, t); blit(g, shadowSprite(Math.round(spr.width * 0.7)), X + pz.ox * 0.4, Y + 8); if (pz.sx !== 1 || pz.sy !== 1) { g.save(); g.translate(X + pz.ox, Y + 8 + pz.oy); g.scale(pz.sx, pz.sy); blit(g, spr, 0, -(d.shape === 'wisp' ? 6 + fr * 2 : 0)); g.restore(); } else blit(g, spr, X + pz.ox, Y + 8 + pz.oy - (d.shape === 'wisp' ? 6 + fr * 2 : 0)); }
+    }
     const top = bossTop ?? (Y + 8 - hgt - 6);
-    if ((mb.h < mb.mh || boss) && !(d.big > 1)) { const w = boss ? 56 : 30; g.fillStyle = '#0c0814'; g.fillRect(q(X - w / 2) - C, q(top) - C, w + 2 * C, 6 + 2 * C); g.fillStyle = mb.vu ? '#ff9ad5' : '#d9503f'; g.fillRect(q(X - w / 2), q(top), Math.round((w * Math.max(0, mb.h / mb.mh)) / C) * C, 6); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(q(X - w / 2), q(top), Math.round((w * Math.max(0, mb.h / mb.mh)) / C) * C, 2); }
+    if ((mb.h < mb.mh || boss) && !(d.big > 1)) { const w = boss ? 84 : 30; g.fillStyle = '#0c0814'; g.fillRect(q(X - w / 2) - C, q(top) - C, w + 2 * C, 6 + 2 * C); g.fillStyle = mb.vu ? '#ff9ad5' : '#d9503f'; g.fillRect(q(X - w / 2), q(top), Math.round((w * Math.max(0, mb.h / mb.mh)) / C) * C, 6); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(q(X - w / 2), q(top), Math.round((w * Math.max(0, mb.h / mb.mh)) / C) * C, 2); }
     { const dd = dist(G.pos.x, G.pos.y, mb.x, mb.y), tagFn = () => drawTag(g, `${mb.nm ?? d.name} LV${mb.l}`, X, top - 6, mb.ch ? '#ff9a8f' : '#e8e0d0'); if (boss) tagFn(); else if (dd < 7 || mb.ch) this.mobTag(dd, tagFn); }
+    if (mb.w?.n && dist(G.pos.x, G.pos.y, mb.x, mb.y) < 10 && mb.w.p < 0.95) drawTag(g, mb.w.n.toUpperCase(), X, top - 20, '#ffd9a0', { bg: '#2a1018', border: '#c8402f' });
     if (mb.ch && !mb.w) drawText(g, '!', X + 12, top + 6, '#ff3b2e', { scale: 2 });
     if (mb.sn) for (let i = 0; i < 3; i++) { const a = t / 200 + i * 2.1; cellAt(g, X + Math.cos(a) * 10, top + 8 + Math.sin(a) * 3, '#ffe36b'); }
   }

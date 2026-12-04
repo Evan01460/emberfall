@@ -320,5 +320,6 @@ function leaveWith(msg) { stopGame(); showLogin(msg); }
 
 showLogin(); setTimeout(() => prefetch(START_MAPS), 250);
 import { RAIDS as __RAIDS } from '../raids.js';
-window.__W = { getMap, blockedAt, inSafeZone, folkPos, folkById, RAIDS: __RAIDS };
+import { ENEMIES as __EN, MOVES as __MV } from '../data.js';
+window.__W = { getMap, blockedAt, inSafeZone, folkPos, folkById, RAIDS: __RAIDS, ENEMIES: __EN, MOVES: __MV };
 window.__hl = { G, get view() { return view; }, leave };

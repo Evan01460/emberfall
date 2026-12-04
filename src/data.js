@@ -13,6 +13,7 @@ import { RAIDS, RAID_ENEMIES } from './raids.js';
 import { buildRaidSets } from './raidsets.js';
 import { BOSS_LOOK } from './bossfx.js';
 import { NEW_ENEMIES, NEW_ZONES } from './content2.js';
+import { applyKits } from './mobkits.js';
 export { FIT_BONUS, ARCH, TIERS, fits, fitsOf, archOf, tierOf, classGear, ALL_CLASSES } from './gearsets.js';
 export { PATHS, MYTHICS, COMBOS };
 
@@ -447,7 +448,8 @@ Object.assign(ENEMIES, NEW_ENEMIES); Object.assign(ZONES, NEW_ZONES);   // the e
 Object.assign(ENEMIES, EXP_ENEMIES);
 for (const e of EXP_ZONES) ZONES[e.id] = { id: e.id, name: e.name, realm: 'main', lvl: e.lvl, enemies: e.enemies, boss: e.boss, elite: e.elite, ...(e.dungeon === true ? { dungeon: true } : {}) };
 Object.assign(ENEMIES, RAID_ENEMIES);
-for (const [k, v] of Object.entries(BOSS_LOOK)) if (ENEMIES[k]) Object.assign(ENEMIES[k], v);   // raid bosses are massive and have gimmicks (bossfx.js)
+for (const [k, v] of Object.entries(BOSS_LOOK)) if (ENEMIES[k]) Object.assign(ENEMIES[k], v);
+applyKits(ENEMIES, MOVES, ZONES);   // every species fights with its own attacks (src/mobkits.js)   // raid bosses are massive and have gimmicks (bossfx.js)
 for (const R of Object.values(RAIDS)) for (const w of R.wings) ZONES[w.id] = { id: w.id, name: `${R.name} — ${w.name}`, realm: 'main', lvl: w.lvl, enemies: [], raid: R.id };
 for (const e of SPIRE_ZONES) ZONES[e.id] = { id: e.id, name: e.name, realm: 'main', lvl: e.lvl, dungeon: true, spire: e.spire, enemies: e.enemies, boss: e.boss, elite: e.elite };
 

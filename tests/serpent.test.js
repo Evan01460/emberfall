@@ -26,7 +26,7 @@ test('the wyrmcrown worms are segmented giants: a head and a body that hunts rou
   assert.ok(w.sg.segs.every((s, i) => i === 0 || dist(s.x, s.y, w.sg.segs[i - 1].x, w.sg.segs[i - 1].y) < 2.5), 'the body is one piece');
   // every part can be hit; an attack that covers the whole body still hits the boss once
   const seg = w.sg.segs[8]; S.x = seg.x + 0.3; S.y = seg.y; S.map = w.map;
-  const hp0 = w.hp; srv.hit(S, seg, 40, 'blunt', { id: 'test' }, 0); assert.ok(w.hp < hp0, 'a body part hurts the boss');
+  w.submerged = false; w.sg.subUntil = 0; w.immune = false; const hp0 = w.hp; srv.hit(S, seg, 40, 'blunt', { id: 'test' }, 0); assert.ok(w.hp < hp0, 'a body part hurts the boss');
   const big = srv.targetsFor(S, { x: w.x, y: w.y, r: 40 }).filter((t) => t === w || t.segOf === w); assert.equal(big.length, 1, 'a huge blast offers one target per boss');
   const msgs = conn.msgs.filter((m) => m.t === 'snap' && m.mobs?.some((x) => x.sg)); assert.ok(msgs.length, 'snapshots carry the body');
 });

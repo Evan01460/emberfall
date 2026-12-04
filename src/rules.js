@@ -7,9 +7,8 @@ import { TOWN_HOME } from './world.js';
 import { SLOTS } from './gearsets.js';
 import { RAIDS } from './raids.js';
 import { ITEMS, RECIPES, CLASSES, HINTS, AFFIXES, NODE_TYPES, COMBAT_CLASSES, MAX_LEVEL, gradeOf, ENEMIES } from './data.js';
-import { valueOf, vendorBuyPrice, vendorSellPrice } from './economy.js';
+import { valueOf, vendorBuyPrice, vendorSellPrice, MARKET_BASE_SLOTS, MARKET_MAX_SLOTS, MARKET_MIN_FEE } from './economy.js';
 import { xpForLevel, rtStats, activityXp } from './units.js';
-import { ensureGrowth, grindGoldPerMinute } from './growth.js';
 import { UNIQUE_DROPS } from './uniques.js';
 import { GEAR_FX, FX_BY_FORM, customName, customDiff, fxStrength, enchantSlots, craftSlots, canCustomise, craftTier } from './custom.js';
 import { ensureSkillState, resetForNewClass, eligibleTomes, loadoutOf, statusOf, perkOf } from './loadout.js';
@@ -281,10 +280,9 @@ export function sellToVendor(P, { itemId, uid, qty = 1, mult = 1 }) {
 // ── Market listing fees ─────────────────────────────────────────────────────
 export function feeRate(P) {
   const base = P.classId === 'broker' ? 0.02 : P.classId === 'merchant' ? Math.max(0.025, 0.06 - 0.004 * P.level) : 0.06;
-  return Math.max(0.005, base - (perkOf(P).fee ?? 0));                      // a path's perk and the Counting House shave the fee (never to nothing)
+  return Math.max(MARKET_MIN_FEE, base - (perkOf(P).fee ?? 0));                      // a path's perk and the Counting House shave the fee (never to nothing)
 }
-export const LISTING_SLOTS = 20;
-export const listingSlots = (P) => Math.min(60, LISTING_SLOTS + Math.round(perkOf(P).slots ?? 0));   // ...and a larger stall holds more listings
+export const listingSlots = (P) => Math.min(MARKET_MAX_SLOTS, MARKET_BASE_SLOTS + Math.round(perkOf(P).slots ?? 0));   // ...and a larger stall holds more listings
 
 // ── Haggling (dice duel vs. a walk-in customer) ─────────────────────────────
 export function haggleStart(market, cust, q) {

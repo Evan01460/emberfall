@@ -10,12 +10,14 @@
 // server, the client window, the balance model and the tests all read the same table.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 import { ENEMIES, CLASSES } from './data.js';
+import { clamp } from './rng.js';
 
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const num = (v) => (Number.isFinite(+v) ? +v : 0);
 
 // What a steady grinder earns: a straight line through the measured gold of the zone ladder (scripts/balance.mjs, 300 kills an hour). Prices of everything below are "hours of this".
-export const grindGoldPerHour = (lvl) => Math.round(0.6 * (1700 + 1166 * (clamp(Math.round(lvl), 1, 100) - 1)));
+export const GRIND_KILLS_PER_HOUR = 300;                              // a steady grinder: an ~8 s fight plus walking and finding the next monster (units.js and scripts/balance.mjs read this too)
+const GOLD_LINE_KPH = 500;                                            // the zone ladder's gold was measured at 500 kills an hour (scripts/balance.mjs goldPerHour)
+export const grindGoldPerHour = (lvl) => Math.round((GRIND_KILLS_PER_HOUR / GOLD_LINE_KPH) * (1700 + 1166 * (clamp(Math.round(lvl), 1, 100) - 1)));
 export const grindGoldPerMinute = (lvl) => grindGoldPerHour(lvl) / 60;
 const nice = (g) => { const m = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(1, g))) - 1)); return Math.max(10, Math.round(g / m) * m); };   // two significant figures
 
@@ -41,21 +43,28 @@ export function trainMods(P) {
   for (const d of DISCIPLINES) { const r = clamp(num(t[d.id]), 0, TRAIN_MAX); if (!r) continue; if (d.stat === 'crit') m.crit += d.per * r; else m[d.stat] += d.per * r; }
   return m;
 }
-// Can this player buy the next rank of a discipline right now? (Where they stand is the server's business.)
-export function trainCheck(P, id) {
-  const d = DISC[id]; if (!d) return { ok: false, msg: 'There is no such discipline.' };
-  const rank = trainRank(P, id); if (rank >= TRAIN_MAX) return { ok: false, msg: `${d.name} is already mastered.` };
-  const need = trainReqLevel(rank + 1); if (P.level < need) return { ok: false, msg: `${d.name} rank ${rank + 1} needs level ${need}.` };
-  const cost = trainCost(id, rank + 1); if (P.gilt < cost) return { ok: false, msg: `Rank ${rank + 1} of ${d.name} costs ${cost.toLocaleString('en-US')}g.`, cost };
+// Buying a rank is the same transaction for Training and Workshops: the next rank needs the level, the gold, and a rank left to buy. `kind` says where the ranks live and what they cost.
+const KINDS = {
+  train: { store: 'train', max: () => TRAIN_MAX, req: (r) => trainReqLevel(r), cost: (id, r) => trainCost(id, r), rank: (P, id) => trainRank(P, id), def: (P, id) => DISC[id], none: 'There is no such discipline.', done: (d) => `${d.name} is already mastered.`, stat: ['trained', 'trainSpent'], text: (d, r) => `${d.name} rank ${r}: ${d.fmt} per rank.`, cant: (d, r, c) => `Rank ${r} of ${d.name} costs ${c}g.` },
+  shop: { store: 'shop', max: () => WORKSHOP_MAX, req: (r) => workshopReqLevel(r), cost: (id, r) => workshopCost(id, r), rank: (P, id) => workshopRank(P, id), def: (P, id) => (WS[id]?.family === workshopFamily(P) ? WS[id] : null), none: 'That is not part of your trade.', done: (d) => `${d.name} is fully built.`, stat: ['built', 'buildSpent'], text: (d, r) => `${d.name} rank ${r}: ${d.fmt}.`, cant: (d, r, c) => `${d.name} rank ${r} costs ${c}g.` },
+};
+function check(kind, P, id) {
+  const k = KINDS[kind], d = k.def(P, id); if (!d) return { ok: false, msg: k.none };
+  const rank = k.rank(P, id); if (rank >= k.max()) return { ok: false, msg: k.done(d) };
+  const need = k.req(rank + 1); if (P.level < need) return { ok: false, msg: `${d.name} rank ${rank + 1} needs level ${need}.` };
+  const cost = k.cost(id, rank + 1); if (P.gilt < cost) return { ok: false, msg: k.cant(d, rank + 1, cost.toLocaleString('en-US')), cost };
   return { ok: true, cost, rank: rank + 1 };
 }
-export function trainBuy(P, id) {
-  const c = trainCheck(P, id); if (!c.ok) return c;
-  P.gilt -= c.cost; (P.train ??= {})[id] = c.rank; P.stats && (P.stats.trained = (P.stats.trained ?? 0) + 1); P.stats && (P.stats.trainSpent = (P.stats.trainSpent ?? 0) + c.cost);
-  return { ...c, msg: `${DISC[id].name} rank ${c.rank}: ${DISC[id].fmt} per rank.` };
+function buy(kind, P, id) {
+  const c = check(kind, P, id); if (!c.ok) return c;
+  const k = KINDS[kind], d = k.def(P, id); P.gilt -= c.cost; (P[k.store] ??= {})[id] = c.rank;
+  if (P.stats) { P.stats[k.stat[0]] = (P.stats[k.stat[0]] ?? 0) + 1; P.stats[k.stat[1]] = (P.stats[k.stat[1]] ?? 0) + c.cost; }
+  return { ...c, msg: k.text(d, c.rank) };
 }
+// Can this player buy the next rank right now? (Where they stand is the server's business.)
+export const trainCheck = (P, id) => check('train', P, id), trainBuy = (P, id) => buy('train', P, id);
 // the ranks a level has unlocked (all the player is allowed to own so far) and the gold to buy them all, for the window's footer and for the tests
-export const trainUnlocked = (lvl) => clamp(Math.floor(lvl / 5), 0, TRAIN_MAX);
+export const trainUnlocked = (lvl) => clamp(Math.floor(lvl / trainReqLevel(1)), 0, TRAIN_MAX);
 export const trainTotalCost = (id, upTo = TRAIN_MAX) => { let s = 0; for (let r = 1; r <= upTo; r++) s += trainCost(id, r); return s; };
 
 // ── BESTIARY ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -84,6 +93,7 @@ export const bstSummary = (P) => { let seen = 0, tiers = 0, maxed = 0; for (cons
 // ── WORKSHOPS ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export const WORKSHOP_MAX = 10;
 export const workshopReqLevel = (rank) => 10 * rank;
+export const workshopUnlocked = (lvl) => clamp(Math.floor(lvl / workshopReqLevel(1)), 0, WORKSHOP_MAX);
 export const WORKSHOPS = [
   { id: 'anvil', family: 'blacksmith', name: 'Master Anvil', w: 1.0, fmt: '+0.6% quality on everything you forge, and better odds on upgrades', perk: { weaponQ: 0.006, armorQ: 0.006, charmQ: 0.006 }, blurb: 'A heavier face, a truer horn: the metal sits still and takes the blow.' },
   { id: 'bellows', family: 'blacksmith', name: 'Great Bellows', w: 0.8, fmt: 'a wider sweet spot in the forge', perk: { sweet: 0.004 }, blurb: 'Even heat, held a heartbeat longer - the forge forgives more.' },
@@ -104,23 +114,12 @@ export const workshopsFor = (P) => { const f = workshopFamily(P); return f ? WOR
 export const workshopCost = (id, rank) => { const w = WS[id]; if (!w || !(rank >= 1 && rank <= WORKSHOP_MAX)) return Infinity; return nice(grindGoldPerHour(workshopReqLevel(rank)) * (0.5 + 0.28 * rank) * w.w); };
 // the perk keys loadout.perkOf() adds to a player's path perks
 export function workshopPerks(P) {
-  const out = {}; if (!P?.shop) return out;
+  const out = {}; if (!P?.shop || !Object.keys(P.shop).length) return out;
   const f = workshopFamily(P); if (!f) return out;
   for (const w of WORKSHOPS) { if (w.family !== f) continue; const r = workshopRank(P, w.id); if (!r) continue; for (const [k, v] of Object.entries(w.perk)) out[k] = (out[k] ?? 0) + v * r; }
   return out;
 }
-export function workshopCheck(P, id) {
-  const w = WS[id]; if (!w || w.family !== workshopFamily(P)) return { ok: false, msg: 'That is not part of your trade.' };
-  const rank = workshopRank(P, id); if (rank >= WORKSHOP_MAX) return { ok: false, msg: `${w.name} is fully built.` };
-  const need = workshopReqLevel(rank + 1); if (P.level < need) return { ok: false, msg: `${w.name} rank ${rank + 1} needs level ${need}.` };
-  const cost = workshopCost(id, rank + 1); if (P.gilt < cost) return { ok: false, msg: `${w.name} rank ${rank + 1} costs ${cost.toLocaleString('en-US')}g.`, cost };
-  return { ok: true, cost, rank: rank + 1 };
-}
-export function workshopBuy(P, id) {
-  const c = workshopCheck(P, id); if (!c.ok) return c;
-  P.gilt -= c.cost; (P.shop ??= {})[id] = c.rank; if (P.stats) { P.stats.built = (P.stats.built ?? 0) + 1; P.stats.buildSpent = (P.stats.buildSpent ?? 0) + c.cost; }
-  return { ...c, msg: `${WS[id].name} rank ${c.rank}: ${WS[id].fmt}.` };
-}
+export const workshopCheck = (P, id) => check('shop', P, id), workshopBuy = (P, id) => buy('shop', P, id);
 
 // ── persistence ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Saved characters (and restored ones) go through this: unknown keys vanish, ranks are whole numbers inside their range.
@@ -132,10 +131,7 @@ export function ensureGrowth(P) {
 }
 // A restored character may not own more than its level has unlocked (the one place a record comes from outside the game's own rules).
 export function capGrowth(P) {
-  const tr = trainUnlocked(P.level), ws = Math.floor(P.level / 10);
-  for (const k of Object.keys(P.train)) P.train[k] = Math.min(P.train[k], tr);
-  for (const k of Object.keys(P.shop)) P.shop[k] = Math.min(P.shop[k], ws);
-  for (const k of Object.keys(P.train)) if (!P.train[k]) delete P.train[k];
-  for (const k of Object.keys(P.shop)) if (!P.shop[k]) delete P.shop[k];
+  const capAt = (o, n) => { for (const k of Object.keys(o)) { o[k] = Math.min(o[k], n); if (!o[k]) delete o[k]; } };
+  capAt(P.train, trainUnlocked(P.level)); capAt(P.shop, workshopUnlocked(P.level));
   return P;
 }

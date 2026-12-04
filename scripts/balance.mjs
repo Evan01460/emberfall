@@ -10,10 +10,11 @@ import * as RU from '../src/rules.js';
 import { rtStats, enemyStats, calFor, mobHitFor, calcDamage, expectedTier, expectedUp, typicalPower, HP_SCALE } from '../src/units.js';
 import { fits } from '../src/data.js';
 import * as GR from '../src/growth.js';
+import { GRIND_KILLS_PER_HOUR } from '../src/growth.js';
 import { expectedBestiaryTier, activityXp } from '../src/units.js';
 
 // assumptions for an efficient player (per hour of play)
-const REAL_KILLS_PER_HOUR = 300, KILLS_PER_HOUR = 500, WALK_S_PER_NODE = 14, GATHER_HOURS_SHARE = 1;
+const REAL_KILLS_PER_HOUR = GRIND_KILLS_PER_HOUR, KILLS_PER_HOUR = 500, WALK_S_PER_NODE = 14, GATHER_HOURS_SHARE = 1;
 export function oreRows() {
   const rows = [];
   for (const T of TIERS) { if (!T.ore) continue; const key = Object.keys(NODE_TYPES).find((k) => NODE_TYPES[k].item === T.ore); const nt = NODE_TYPES[key]; if (!nt) continue;

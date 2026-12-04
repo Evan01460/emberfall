@@ -1,7 +1,7 @@
 // The Trainer's window: Training (gold -> permanent ranks), the Bestiary (kills -> tiers) and, for crafters and merchants, the Workshop (gold -> better tools).
 // Everything shown comes from the shared growth.js table plus the player's own record (me.train / me.bst / me.shop), so the numbers can never disagree with the server.
 import { G } from './state.js';
-import { h, fmt } from '../ui-lib.js';
+import { h, fmt, bar as uiBar } from '../ui-lib.js';
 import { openWindow, refreshWindow } from './panels.js';
 import * as GR from '../growth.js';
 import { expectedTrain, expectedBestiaryTier } from '../units.js';
@@ -10,25 +10,25 @@ let tab = 'train', atTrainer = false;
 const send = (m) => G.net.send(m);
 const pct = (v) => `${Math.round(v * 1000) / 10}%`;
 
-const bar = (v, max, cls = 'xp') => h('div', { class: `bar ${cls}`, style: { height: '7px', margin: '5px 0' } }, h('i', { style: { width: `${Math.max(0, Math.min(100, (v / max) * 100))}%` } }));
+const bar = (v, max, cls = 'xp') => { const b = uiBar(cls, (v / max) * 100).el; b.style.cssText = 'height:7px;margin:5px 0'; return b; };
+
+// one ranked purchase (a discipline or a workshop upgrade): name, rank, blurb, bar, what a rank does, and the buy button
+function rankCard({ name, blurb, rank, max, per, need, cost, chk, msg, away }) {
+  const can = chk?.ok && atTrainer;
+  return h('div', { class: 'card', style: { margin: '6px 0' } },
+    h('div', { class: 'row sb' }, h('b', {}, name), h('span', { class: 'tag g' }, `Rank ${rank} / ${max}`)),
+    h('div', { class: 'dim', style: { fontSize: '12px' } }, blurb), bar(rank, max),
+    h('div', { class: 'row sb', style: { fontSize: '13px' } }, h('span', {}, per),
+      rank >= max ? h('span', { class: 'tag g' }, 'Mastered')
+        : h('span', { class: 'row' }, h('span', { class: G.me.level < need ? 'red' : 'dim', style: { fontSize: '12px' } }, G.me.level < need ? `needs level ${need}` : `rank ${rank + 1}`),
+          h('button', { class: `btn small ${can ? 'gold' : ''}`, disabled: !can, title: !atTrainer ? away : chk && !chk.ok ? chk.msg : '', onclick: () => send(msg) }, `${fmt(cost)}g`))));
+}
 
 function trainTab(me) {
   const unlocked = GR.trainUnlocked(me.level), exp = expectedTrain(me.level);
-  const cards = GR.DISCIPLINES.map((d) => {
-    const r = GR.trainRank(me, d.id), next = r + 1, chk = r >= GR.TRAIN_MAX ? null : GR.trainCheck(me, d.id), need = GR.trainReqLevel(next);
-    const have = d.per * r, why = !atTrainer ? 'Visit a Trainer in a town, village or the castle to train.' : chk && !chk.ok ? chk.msg : '';
-    return h('div', { class: 'card', style: { margin: '6px 0' } },
-      h('div', { class: 'row sb' }, h('b', {}, d.name), h('span', { class: 'tag g' }, `Rank ${r} / ${GR.TRAIN_MAX}`)),
-      h('div', { class: 'dim', style: { fontSize: '12px' } }, d.blurb),
-      bar(r, GR.TRAIN_MAX),
-      h('div', { class: 'row sb', style: { fontSize: '13px' } },
-        h('span', {}, `${d.fmt} per rank · now +${pct(have)}`),
-        r >= GR.TRAIN_MAX ? h('span', { class: 'tag g' }, 'Mastered')
-          : h('span', { class: 'row' }, h('span', { class: me.level < need ? 'red' : 'dim', style: { fontSize: '12px' } }, me.level < need ? `needs level ${need}` : `rank ${next}`), h('button', { class: `btn small ${chk?.ok && atTrainer ? 'gold' : ''}`, disabled: !(chk?.ok && atTrainer), title: why, onclick: () => send({ t: 'train', id: d.id }) }, `${fmt(GR.trainCost(d.id, next))}g`))));
-  });
   return h('div', {},
     h('p', { class: 'dim', style: { fontSize: '13px' } }, `Training is permanent and costs gold, never experience. A rank needs five levels more than the last (your level allows ${unlocked} of ${GR.TRAIN_MAX}). The world is tuned for a hero who has bought about half of what their level allows (${Math.round(exp.might * 10) / 10} ranks at level ${me.level}); more is an edge, less is a handicap, and neither is ever more than a few percent of a fight.`),
-    cards);
+    GR.DISCIPLINES.map((d) => { const r = GR.trainRank(me, d.id), next = r + 1; return rankCard({ name: d.name, blurb: d.blurb, rank: r, max: GR.TRAIN_MAX, per: `${d.fmt} per rank · now +${pct(d.per * r)}`, need: GR.trainReqLevel(next), cost: GR.trainCost(d.id, next), chk: r >= GR.TRAIN_MAX ? null : GR.trainCheck(me, d.id), msg: { t: 'train', id: d.id }, away: 'Visit a Trainer in a town, village or the castle to train.' }); }));
 }
 
 function bestiaryTab(me) {
@@ -52,16 +52,7 @@ function tradeTab(me) {
   if (!list.length) return h('p', { class: 'dim' }, 'Only Blacksmiths, Alchemists and Merchants keep a workshop.');
   return h('div', {},
     h('p', { class: 'dim', style: { fontSize: '13px' } }, `Your ${GR.FAMILY_LABEL[fam] ?? 'workshop'}: gold turns into better tools. Every rank is a small, permanent edge for your trade and needs ten levels more than the last; gold is what a crafter earns from commissions and wholesale orders, and this is where it goes.`),
-    list.map((w) => {
-      const r = GR.workshopRank(me, w.id), next = r + 1, chk = r >= GR.WORKSHOP_MAX ? null : GR.workshopCheck(me, w.id), need = GR.workshopReqLevel(next);
-      const why = !atTrainer ? 'Visit a Trainer to commission the work.' : chk && !chk.ok ? chk.msg : '';
-      return h('div', { class: 'card', style: { margin: '6px 0' } },
-        h('div', { class: 'row sb' }, h('b', {}, w.name), h('span', { class: 'tag g' }, `Rank ${r} / ${GR.WORKSHOP_MAX}`)),
-        h('div', { class: 'dim', style: { fontSize: '12px' } }, w.blurb), bar(r, GR.WORKSHOP_MAX),
-        h('div', { class: 'row sb', style: { fontSize: '13px' } }, h('span', {}, `Per rank: ${w.fmt}`),
-          r >= GR.WORKSHOP_MAX ? h('span', { class: 'tag g' }, 'Fully built')
-            : h('span', { class: 'row' }, h('span', { class: me.level < need ? 'red' : 'dim', style: { fontSize: '12px' } }, me.level < need ? `needs level ${need}` : `rank ${next}`), h('button', { class: `btn small ${chk?.ok && atTrainer ? 'gold' : ''}`, disabled: !(chk?.ok && atTrainer), title: why, onclick: () => send({ t: 'build', id: w.id }) }, `${fmt(GR.workshopCost(w.id, next))}g`))));
-    }));
+    list.map((w) => { const r = GR.workshopRank(me, w.id), next = r + 1; return rankCard({ name: w.name, blurb: w.blurb, rank: r, max: GR.WORKSHOP_MAX, per: `Per rank: ${w.fmt}`, need: GR.workshopReqLevel(next), cost: GR.workshopCost(w.id, next), chk: r >= GR.WORKSHOP_MAX ? null : GR.workshopCheck(me, w.id), msg: { t: 'build', id: w.id }, away: 'Visit a Trainer to commission the work.' }); }));
 }
 
 export function openGrowth(m = {}) {

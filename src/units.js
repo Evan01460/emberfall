@@ -10,7 +10,7 @@ import { IMBUE_STATS } from './imbue.js';
 import { upMult } from './upgrade.js';
 import { SLOTS } from './gearsets.js';
 import { GOLD_RATE } from './economy.js';
-import { trainMods, trainUnlocked, DISCIPLINES, BST_TIERS, BST_DEALT, BST_TAKEN } from './growth.js';
+import { trainMods, trainUnlocked, DISCIPLINES, BST_TIERS, BST_DEALT, BST_TAKEN, GRIND_KILLS_PER_HOUR } from './growth.js';
 
 export { MAX_LEVEL, HP_SCALE };
 // Beyond level 30 each level takes progressively longer, so the road to 100 is a real journey.
@@ -27,16 +27,19 @@ const KILLS_BASE = [[1, 5.5], [30, 25.8], [50, 69], [75, 222], [88, 608], [100, 
 // still come in minutes; the long middle is padded with things to do (activityXp: dungeons, raids, region goals, bounties and requests pay 1.5x what the same minutes of grinding would), and
 // with growth that is not a level at all - Training, the Bestiary and Workshops (src/growth.js).
 const PACE_T = [[1, 1.8], [10, 3.2], [30, 6.2], [50, 9.2], [75, 6.8], [100, 4.0]];
-export const PACE = (lvl) => { const L = Math.max(1, Math.min(100, lvl)); let i = 1; while (i < PACE_T.length - 1 && PACE_T[i][0] < L) i++; const [l0, x0] = PACE_T[i - 1], [l1, x1] = PACE_T[i]; return x0 + (x1 - x0) * (L - l0) / (l1 - l0); };
+// the table segment a level falls in, and how far along it (shared by the linear PACE and the log-space tables)
+const segment = (T, lvl) => { const L = clamp(lvl, 1, 100); let i = 1; while (i < T.length - 1 && T[i][0] < L) i++; const [l0, x0] = T[i - 1], [l1, x1] = T[i]; return [x0, x1, (L - l0) / (l1 - l0)]; };
+export const PACE = (lvl) => { const [x0, x1, f] = segment(PACE_T, lvl); return x0 + (x1 - x0) * f; };
 const KILLS = KILLS_BASE.map(([l, k]) => [l, k * PACE(l)]);
-const lerpLog = (T, lvl) => { const L = Math.max(1, Math.min(100, lvl)); let i = 1; while (i < T.length - 1 && T[i][0] < L) i++; const [l0, x0] = T[i - 1], [l1, x1] = T[i]; return Math.exp(Math.log(x0) + (Math.log(x1) - Math.log(x0)) * (L - l0) / (l1 - l0)); };
+const lerpLog = (T, lvl) => { const [x0, x1, f] = segment(T, lvl); return Math.exp(Math.log(x0) + (Math.log(x1) - Math.log(x0)) * f); };
 export const killXpAt = (lvl) => lerpLog(KILL_XP, lvl);
 export const killsPerLevel = (lvl) => lerpLog(KILLS, lvl);
-export const xpSlow = (lvl) => Math.min(3, xpForLevel(Math.max(1, Math.min(100, Math.round(lvl)))) / (killsPerLevel(lvl) * killXpAt(lvl)));
+export const xpSlow = (lvl) => Math.min(3, xpForLevel(clamp(Math.round(lvl), 1, 100)) / (killsPerLevel(lvl) * killXpAt(lvl)));
 // Activities (dungeons, raids, region goals, bounties, requests) pay "minutes of grinding x VARIETY": the XP a steady grinder earns per minute at that level, times 1.5.
 // So a 12 minute dungeon is worth ~18 minutes of kills - variety is faster than the grind, but never by an order of magnitude, however long the road gets.
-export const GRIND_KILLS_PER_HOUR = 300, VARIETY = 1.5;
-export const grindXpPerMinute = (lvl) => xpForLevel(Math.max(1, Math.min(100, Math.round(lvl)))) * (GRIND_KILLS_PER_HOUR / 60) / killsPerLevel(lvl);
+export { GRIND_KILLS_PER_HOUR };
+export const VARIETY = 1.5;
+export const grindXpPerMinute = (lvl) => xpForLevel(clamp(Math.round(lvl), 1, 100)) * (GRIND_KILLS_PER_HOUR / 60) / killsPerLevel(lvl);
 export const activityXp = (lvl, minutes) => Math.max(1, Math.round(grindXpPerMinute(lvl) * minutes * VARIETY));
 
 export function gearBonuses(gearList, classId = null) {

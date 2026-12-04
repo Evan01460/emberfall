@@ -6,7 +6,7 @@
 import { clamp } from '../rng.js';
 import { ITEMS, ENEMIES, CLASSES, SKILLS, BASICS, MOVES, ZONES } from '../data.js';
 import { getMap, blockedAt, inSafeZone, realmOf, dist, TS, TOWN_HOME } from '../world.js';
-import { rtStats, enemyStats, shadeStats, enemyLevel, computeRewards, calcDamage, mobHit } from '../units.js';
+import { rtStats, enemyStats, shadeStats, enemyLevel, computeRewards, calcDamage, mobHit, mobHitFor } from '../units.js';
 import { HP_SCALE } from '../data.js';
 import { loadoutOf, basicOf, comboOf, perkOf } from '../loadout.js';
 import { DRAUGHT_FX, FLASK_FX } from '../custom.js';
@@ -396,9 +396,10 @@ export const combatMethods = {
     this.rollMob(m, zone); return m;
   },
   rollMob(m, zone) {
-    const key = m.forceKey ?? (m.boss ? zone.boss : m.elite ? zone.elite : this.rng.pick(zone.enemies)), level = m.forceLevel ?? zone.lvl + (m.boss ? 2 : m.elite ? 2 : this.rng.int(0, 2)), st = enemyStats(key, level);
+    const key = m.forceKey ?? (m.boss ? zone.boss : m.elite ? zone.elite : this.rng.pick(zone.enemies)), level = m.forceLevel ?? zone.lvl + (m.boss ? 2 : m.elite ? 2 : this.rng.int(0, 2)), st = enemyStats(key, level, m.boss ? 'boss' : m.elite ? 'elite' : 'mob');
     Object.assign(m, { key, level, name: m.elite ? `${ENEMIES[key].name} (Elite)` : null, hp: st.maxHp, maxHp: st.maxHp, atk: st.atk, def: st.def, speed: st.speed, moves: ENEMIES[key].moves.map((id) => MOVES[id]), x: m.hx, y: m.hy, target: null, wind: null, dash: null, cds: {}, stunUntil: 0, vulnUntil: 0, vuln: 0, tauntUntil: 0, threat: {}, deadUntil: 0, state: 'idle', wx: m.hx, wy: m.hy, wt: 0, flash: 0, enraged: false, bs: null, radius: (RADIUS[ENEMIES[key].shape] ?? 0.4) * (m.boss && !(ENEMIES[key].big > 1) ? 1.7 : 1) });
     if (m.elite) { m.maxHp = m.hp = Math.round(m.maxHp * 1.8); m.atk += 3; }
+    m.role = st.role; m.atk0 = m.atk;                                  // what the gear-aware hit model measures a live attack bonus (enrage, heroic) against
   },
   becomeShade(m, S) {
     const st = shadeStats(S.P, m.level), mv = SHADE_MOVES[S.P.classId] ?? ['claw', 'flick'];
@@ -464,7 +465,7 @@ export const combatMethods = {
       if (mob.dash) {
         const d = mob.dash; const step = d.speed * dt;
         const nx = mob.x + Math.cos(d.a) * step, ny = mob.y + Math.sin(d.a) * step;
-        if (nw >= d.until || blockedAt(map, nx, ny, 0.3)) mob.dash = null; else { mob.x = nx; mob.y = ny; for (const S of this.sessions.values()) if (S.map === mob.map && !S.dead && !d.safe && !d.hit.has(S.id) && dist(S.x, S.y, mob.x, mob.y) < 0.85) { d.hit.add(S.id); this.hurtPlayer(S, Math.round(mobHit(d.power, mob.atk, S.rt.def) * MOB_DMG * this.gapMult(mob, S)), { mob }); } }
+        if (nw >= d.until || blockedAt(map, nx, ny, 0.3)) mob.dash = null; else { mob.x = nx; mob.y = ny; for (const S of this.sessions.values()) if (S.map === mob.map && !S.dead && !d.safe && !d.hit.has(S.id) && dist(S.x, S.y, mob.x, mob.y) < 0.85) { d.hit.add(S.id); this.hurtPlayer(S, Math.round(mobHitFor(mob, d.power, S.rt) * MOB_DMG * this.gapMult(mob, S)), { mob }); } }
         continue;
       }
       // winding up an attack?
@@ -521,7 +522,7 @@ export const combatMethods = {
   resolveMobMove(mob, nw) {
     const { mv, a, tx, ty, fin } = mob.wind; mob.wind = null;
     const players = [...this.sessions.values()].filter((S) => S.map === mob.map && !S.dead);
-    const pw = mv.power * (ENEMIES[mob.key]?.pwr ?? 1), dmgFor = (S) => Math.round(mobHit(pw, mob.atk, S.rt.def) * MOB_DMG * this.gapMult(mob, S));
+    const pw = mv.power * (ENEMIES[mob.key]?.pwr ?? 1), dmgFor = (S) => Math.round(mobHitFor(mob, pw, S.rt) * MOB_DMG * this.gapMult(mob, S));
     if (mv.kind === 'kit') { fin?.(mob, nw); rider(this, mob, mv, mob.x + Math.cos(a) * 1.6, mob.y + Math.sin(a) * 1.6, a); return; }
     if (mv.rd) rider(this, mob, mv, mv.kind === 'aoe' && mv.at !== 'self' ? tx : mob.x + Math.cos(a) * (mv.kind === 'melee' ? mv.range : 0), mv.kind === 'aoe' && mv.at !== 'self' ? ty : mob.y + Math.sin(a) * (mv.kind === 'melee' ? mv.range : 0), a);
     if (mv.kind === 'melee') {
@@ -560,7 +561,7 @@ export const combatMethods = {
         for (const S of this.sessions.values()) {
           if (S.map !== p.map || S.dead || dist(p.x, p.y, S.x, S.y) > p.r + 0.3 || nw < S.iframeUntil) continue;
           const mob = this.mobs.find((m) => m.id === p.owner.id);
-          this.hurtPlayer(S, Math.round(mobHit(p.power, p.owner.atk, S.rt.def) * MOB_DMG * 0.9 * this.gapMult(mob, S)), { mob }); dead = true; break;
+          this.hurtPlayer(S, Math.round(mobHitFor(p.owner, p.power, S.rt) * MOB_DMG * 0.9 * this.gapMult(mob, S)), { mob }); dead = true; break;
         }
       }
       if (!dead) keep.push(p);

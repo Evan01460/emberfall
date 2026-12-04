@@ -14,7 +14,7 @@
 // ───────────────────────────────────────────────────────────────────────────────────────────────────
 import { ENEMIES } from '../data.js';
 import { dist, getMap, blockedAt } from '../world.js';
-import { mobHit } from '../units.js';
+import { mobHitFor } from '../units.js';
 
 const TAU = Math.PI * 2, MOB_DMG = 1.3;
 export const SEG_SHAPES = new Set(['worm', 'serpent', 'wyrmlord']);
@@ -133,7 +133,7 @@ export const serpentMethods = {
       if (!hitPart) for (const s of sg.segs) if (dist(S.x, S.y, s.x, s.y) <= s.radius + 0.35) { hitPart = s; break; }
       if (!hitPart) continue;
       sg.contact[S.id] = nw + 900;
-      this.hurtPlayer(S, Math.round(mobHit(pw, mob.atk, S.rt.def) * MOB_DMG * this.gapMult(mob, S)), { mob });
+      this.hurtPlayer(S, Math.round(mobHitFor(mob, pw, S.rt) * MOB_DMG * this.gapMult(mob, S)), { mob });
       const a = ang(hitPart.x, hitPart.y, S.x, S.y), map = getMap(mob.map);
       for (const d of [2.2, 1.4, 0.7]) { const nx = S.x + Math.cos(a) * d, ny = S.y + Math.sin(a) * d; if (!blockedAt(map, nx, ny, 0.3)) { S.x = nx; S.y = ny; break; } }
     }

@@ -1,5 +1,5 @@
 // Player & enemy stat derivation for real-time combat, plus loot rules.
-import { CLASSES, ENEMIES, ITEMS, AFFIXES, qualityStatMult, MAX_LEVEL, FIT_BONUS, fits, HP_SCALE } from './data.js';
+import { CLASSES, ENEMIES, ITEMS, AFFIXES, TIERS, qualityStatMult, MAX_LEVEL, FIT_BONUS, fits, HP_SCALE } from './data.js';
 import { clamp } from './rng.js';
 import { modsOf, statusOf } from './loadout.js';
 import { sumGearFx } from './custom.js';
@@ -62,24 +62,84 @@ export function rtStats(P) {
   };
 }
 
+// Your hit on a target. Identical to the old formula up to stat 70; above that each point of (attack - defence) is worth proportionally less (stats are
+// three times bigger at level 100 than at 30), so a late-game monster's defence is a real wall for a player without gear, and a geared player's attack
+// still counts instead of everybody sitting on the 2.2x cap.
 export function calcDamage(power, atk, def, res = 1, mult = 1) {
-  return Math.max(1, Math.round(power * clamp(1 + (atk - def) * 0.03, 0.4, 2.2) * res * mult));
+  const slope = 0.03 * Math.min(1, 70 / Math.max(70, atk, def));
+  return Math.max(1, Math.round(power * clamp(1 + (atk - def) * slope, 0.4, 2.2) * res * mult));
 }
+const dmgFactor = (atk, def) => clamp(1 + (atk - def) * 0.03 * Math.min(1, 70 / Math.max(70, atk, def)), 0.4, 2.2);
 
-// What a monster's hit does to a player. Identical to calcDamage up to attack 70 (everything in the original continent); above that
-// the effect of each point of (attack - defence) shrinks in proportion, because stats are three times bigger at level 100 than at 30. Without
-// this every armoured player sits on the damage floor from level 35 on and defence is wasted, while a robe-wearer's defence is worth far less.
+// What a monster's hit does to a player, when the attacker is only known by its numbers (PvP-style, tests). Monsters themselves use mobHitFor() below.
 export const MOB_ATK_REF = 70;
 export function mobHit(power, atk, def) {
-  const slope = 0.03 * Math.min(1, MOB_ATK_REF / Math.max(1, atk)), floor = 0.4 + 0.15 * clamp((atk - MOB_ATK_REF) / MOB_ATK_REF, 0, 1);   // the best armour still stops 60% at first, 45% against late-game monsters
+  const slope = 0.03 * Math.min(1, MOB_ATK_REF / Math.max(1, atk)), floor = 0.4 + 0.15 * clamp((atk - MOB_ATK_REF) / MOB_ATK_REF, 0, 1);
   return Math.max(1, Math.round(power * clamp(1 + (atk - def) * slope, floor, 2.2)));
 }
 
-// Stats for an enemy of a given level. Shades (mirror enemies) copy the target player's class strength.
-export function enemyStats(key, level) {
-  const d = ENEMIES[key];
+// ═══ Gear-aware enemy balance ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// Enemies are built for the player who is EXPECTED to meet them: someone of the monster's level wearing the best tier they could have made by then
+// (a little behind the level, mid-range upgrades). Early on that expected player is a bare one (the first zones must be playable without gear, gear
+// only makes them easier); from about level 50 on it is the fully geared one, so a late-game monster is balanced for gear and a player without it is
+// in real trouble. In between the two blend. A monster's role (ordinary / elite / boss) sets how many of its hits that expected player can take.
+const REF_CLASSES = ['warrior', 'mage', 'archer'], GEAR_SLOTS = ['weapon', 'head', 'chest', 'legs', 'feet', 'ring', 'charm'];
+const bestPiece = new Map();
+function pieceFor(tier, slot, cls) {
+  const k = `${tier}|${slot}|${cls}`; if (bestPiece.has(k)) return bestPiece.get(k);
+  let best = null, bs = -1; for (const [id, it] of Object.entries(ITEMS)) { if (!id.startsWith(`${tier}_`) || it.slot !== slot || !fits(id, cls)) continue; const sc = (it.atk ?? 0) * 3 + (it.def ?? 0) * 2 + (it.hp ?? 0) / 5; if (sc > bs) { bs = sc; best = id; } }
+  bestPiece.set(k, best); return best;
+}
+export const expectedTier = (L) => [...TIERS].filter((t) => t.lvl <= L - 3).pop()?.id ?? null;     // what a player of level L has had time to make
+export const expectedUp = (L) => Math.min(25, Math.floor(L / 4));
+const refSide = new Map();
+function refStatsAt(L, geared) {
+  const tier = geared ? expectedTier(L) : null, k = `${L}|${tier}`; if (refSide.has(k)) return refSide.get(k);
+  let hp = 0, atk = 0, def = 0, dm = 0;
+  for (const cls of REF_CLASSES) {
+    const P = { classId: cls, level: L, para: 0, gear: [], equip: {} };
+    if (tier) GEAR_SLOTS.forEach((sl, i) => { const id = pieceFor(tier, sl, cls); if (id) { P.gear.push({ uid: i + 1, id, q: 0.85, up: expectedUp(L), affix: null }); P.equip[sl] = i + 1; } });
+    const r = rtStats(P); hp += r.maxHp; atk += r.atk; def += r.def; dm += r.dmgMult;
+  }
+  const o = { hp: hp / 3, atk: atk / 3, def: def / 3, dmgMult: dm / 3 }; refSide.set(k, o); return o;
+}
+// how much of the gear the expected player of this level wears: nothing up to level 6, all of it from level 50
+export const gearReliance = (L) => { const t = clamp((L - 6) / 44, 0, 1); return t * t * (3 - 2 * t); };
+const refCache = new Map();
+export function refPlayer(L) {
+  L = Math.max(1, Math.min(MAX_LEVEL + 20, Math.round(L))); if (refCache.has(L)) return refCache.get(L);
+  const n = refStatsAt(L, false), g = refStatsAt(L, true), r = gearReliance(L), mix = (a, b) => a + (b - a) * r;
+  const o = { hp: mix(n.hp, g.hp), atk: mix(n.atk, g.atk), def: mix(n.def, g.def), dmgMult: mix(n.dmgMult, g.dmgMult), r, naked: n, geared: g }; refCache.set(L, o); return o;
+}
+export const ROLES = { mob: { hits: 1, hp: 1, def: 1 }, elite: { hits: 0.8, hp: 1, def: 1.04 }, boss: { hits: 0.7, hp: 1, def: 1.08 } };
+export const roleOf = (d, role) => role ?? (d?.tough >= 2.45 ? 'boss' : d?.tough ? 'elite' : 'mob');
+// How many of its ordinary hits the expected player takes before falling: 12 in the first zones, 26 from level 60 on (fewer for elites and bosses, whose hits are bigger anyway).
+export const hitsToKill = (role, L) => (12 + 14 * clamp((L - 1) / 59, 0, 1)) * ROLES[role].hits;
+// a typical move's power at a level, so a boss's bigger moves hit proportionally harder than an ordinary monster's
+export const typicalPower = (L) => 9 + 0.21 * L;
+// boss hazards were authored with powers around 24-33 at every level; scaled so that they hit about like a boss's own big move at that level
+export const hazardScale = (L) => clamp(typicalPower(L ?? 60) / 30, 0.4, 1) * 1.4;
+// an enemy's defence: never below its old value, and from the mid-game it is a wall that only the attack of real gear gets through
+const defShare = (L) => 0.3 + 0.3 * clamp((L - 15) / 65, 0, 1);
+export function enemyStats(key, level, role) {
+  const d = ENEMIES[key], rl = roleOf(d, role), ref = refPlayer(level);
   const s = (2.1 + 0.3 * (Math.min(level, 33) - 1) + 0.08 * Math.max(0, level - 33)) * (d.tough ?? 1), t = d.tough ? 4 : 0;   // health grows more slowly past level 33
-  return { maxHp: Math.round(d.hp * s), atk: d.atk + level + t, def: d.def + 0.7 * (level - 1) + t, speed: d.speed };
+  const defOld = d.def + 0.7 * (level - 1) + t, def = Math.max(defOld, defShare(level) * ref.atk * ROLES[rl].def);
+  // the expected player must need about as long to kill it as before, whatever its new defence does to his damage
+  const adj = dmgFactor(ref.atk, def) / clamp(1 + (ref.atk - defOld) * 0.03, 0.4, 2.2);
+  return { maxHp: Math.round(d.hp * s * clamp(adj, 0.5, 1.6)), atk: d.atk + level + t, def, speed: d.speed, role: rl };
+}
+// A monster's hit on a player, in the old attacker-side units (callers multiply by MOB_DMG, hurtPlayer by HP_SCALE). The size of the hit is a share of the expected player's health;
+// the player's real defence moves it up or down around that, so gear matters: the same hit is ~5x more dangerous for a bare late-game player.
+export const MOB_DMG_NOMINAL = 1.3;
+export function mobHitFor(mob, power, rt) {
+  const L = mob?.level; if (!L || mob.shadeOf) return mobHit(power, mob?.atk ?? 10, rt.def);
+  const ref = refPlayer(L), rl = mob.role ?? (mob.boss ? 'boss' : mob.elite ? 'elite' : 'mob');
+  const mit = (x) => 1 / (1 + Math.max(0, x) / (ref.def + 1)), ratio = clamp(mit(rt.def) / mit(ref.def), 0.4, 2.2);
+  const up = mob.atk0 ? clamp(mob.atk / mob.atk0, 0.5, 3) : 1;                                // enrage, heroic and raid tuning move the atk of a live monster
+  const pool = Math.sqrt(ref.hp * Math.max(1, rt.maxHp));                                      // half of it follows your own health, so robes and plate are not worlds apart
+  const hpDmg = (pool / hitsToKill(rl, L)) * (power / typicalPower(L)) * ratio * up;
+  return Math.max(1, hpDmg / (HP_SCALE * MOB_DMG_NOMINAL));
 }
 export function shadeStats(P, level) {
   const st = rtStats(P), cls = CLASSES[P.classId];

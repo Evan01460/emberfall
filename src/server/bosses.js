@@ -17,7 +17,7 @@
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 import { ENEMIES, ZONES } from '../data.js';
 import { dist, getMap, blockedAt } from '../world.js';
-import { mobHit } from '../units.js';
+import { mobHitFor, hazardScale } from '../units.js';
 import { RAID_MECH } from '../raids_regional.js';
 import { SG_PATTERNS, SG_NAMES } from './serpent.js';
 import { SIG_PATTERNS, SIG_NAMES, SIG_OF } from './signatures.js';
@@ -262,14 +262,14 @@ export const bossMethods = {
       if (hz.k === 'cone' && nw >= hz.we - 150) hz.locked = true;
       if (hz.k === 'orb' && nw < hz.we) { const t = this.sessions.get(hz.tgt); if (t && t.map === hz.map && !t.dead) { const p = orbPos(hz, nw); hz.go = ang(p.x, p.y, t.x, t.y); } }
       if (nw >= hz.we && hz.pow > 0) {
-        const pw = hz.pow * (ENEMIES[mob.key]?.pwr ?? 1);
+        const pw = hz.pow * (ENEMIES[mob.key]?.pwr ?? 1) * hazardScale(mob.level);
         for (const S of this.sessions.values()) {
           if (S.map !== hz.map || S.dead) continue;
           if (hz.k === 'cone' && !hz.locked) continue;
           if (hz.tick) { if ((hz.next[S.id] ?? 0) > nw) continue; } else if (hz.hit.has(S.id)) continue;
           if (!hazHits(hz, S.x, S.y, nw)) continue;
           if (hz.tick) hz.next[S.id] = nw + hz.tick; else hz.hit.add(S.id);
-          this.hurtPlayer(S, Math.round(mobHit(pw, mob.atk, S.rt.def) * MOB_DMG * this.gapMult(mob, S)), { mob });
+          this.hurtPlayer(S, Math.round(mobHitFor(mob, pw, S.rt) * MOB_DMG * this.gapMult(mob, S)), { mob });
         }
       }
       keep.push(hz);

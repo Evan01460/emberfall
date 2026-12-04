@@ -6,6 +6,9 @@ import { GOLD_RATE, WARE_MARKUP } from '../src/economy.js';
 import { killsPerLevel, xpForLevel } from '../src/units.js';
 import { paraNeed, PARAGON_MAX } from '../src/rules.js';
 import { getMap } from '../src/world.js';
+import * as RU from '../src/rules.js';
+import { rtStats, enemyStats, mobHitFor, calcDamage, expectedTier, expectedUp, typicalPower, HP_SCALE } from '../src/units.js';
+import { fits } from '../src/data.js';
 
 // assumptions for an efficient player (per hour of play)
 const KILLS_PER_HOUR = 500, WALK_S_PER_NODE = 14, GATHER_HOURS_SHARE = 1;
@@ -34,12 +37,30 @@ export function shopRows() {
   const rows = []; for (const [key, w] of Object.entries(WARES)) for (const id of w.gear) { const it = ITEMS[id]; const gph = goldPerHour(w.level); rows.push({ key, town: w.town, level: w.level, item: it.n, slot: it.slot, price: it.v * WARE_MARKUP, hoursOfGold: gph ? +((it.v * WARE_MARKUP) / gph).toFixed(2) : null, power: (it.atk ?? 0) + (it.def ?? 0) * 2 + (it.hp ?? 0) / 4 }); }
   return rows;
 }
+// Gear vs enemies: how many hits a bare and a geared warrior survive, and how hard each hits back, per level and enemy role (the model is in src/units.js).
+export function fightRows(levels = [3, 8, 14, 20, 28, 36, 44, 52, 60, 72, 84, 100]) {
+  const SL = ['weapon', 'head', 'chest', 'legs', 'feet', 'ring', 'charm'];
+  const mkP = (L, geared) => { const P = RU.newPlayer({ id: 'x', name: 'x', classId: 'warrior' }); P.level = L; const t = geared ? expectedTier(L) : null;
+    if (t) for (const sl of SL) { let best = null, bs = -1; for (const [id, it] of Object.entries(ITEMS)) { if (!id.startsWith(`${t}_`) || it.slot !== sl || !fits(id, 'warrior')) continue; const sc = (it.atk ?? 0) * 3 + (it.def ?? 0) * 2 + (it.hp ?? 0) / 5; if (sc > bs) { bs = sc; best = id; } } if (best) RU.equip(P, RU.addGear(P, { id: best, q: 0.85, up: expectedUp(L) }).uid); }
+    return rtStats(P); };
+  const rows = [];
+  for (const L of levels) {
+    const z = Object.values(ZONES).find((q) => q.lvl >= L - 1 && q.enemies?.length && !q.dungeon && !q.raid && !q.spire); if (!z) continue;
+    for (const role of ['mob', 'elite', 'boss']) {
+      const key = role === 'mob' ? z.enemies[0] : role === 'elite' ? (z.elite ?? z.enemies[0]) : (z.boss ?? z.enemies[0]), lv = L + (role === 'mob' ? 0 : 2), st = enemyStats(key, lv, role), mob = { level: lv, role, atk: st.atk, atk0: st.atk, boss: role === 'boss', elite: role === 'elite' };
+      const pw = typicalPower(lv) * (role === 'boss' ? 1.5 : role === 'elite' ? 1.3 : 1), one = (g) => { const p = mkP(L, g); return { hits: +(p.maxHp / (mobHitFor(mob, pw, p) * 1.3 * HP_SCALE)).toFixed(1), dealt: +calcDamage(100, p.atk, st.def, 1, 1).toFixed(0) / 100 }; };
+      rows.push({ level: L, role, enemyHp: st.maxHp, enemyDef: Math.round(st.def), bare: one(false), geared: one(true) });
+    }
+  }
+  return rows;
+}
 if (process.argv[1] && process.argv[1].endsWith('balance.mjs')) {
   const json = process.argv.includes('--json');
   const ore = oreRows(), shop = shopRows(), gold = [5, 15, 30, 50, 70, 90].map((l) => ({ level: l, goldPerHour: goldPerHour(l), killsToNext: Math.round(killsPerLevel(l)) }));
   if (json) console.log(JSON.stringify({ ore, shop: shop.slice(0, 20), gold })); else {
     console.log('ORE (ideal gathering, per hour):'); for (const r of ore) console.log(`  ${r.tier.padEnd(11)} lvl ${String(r.lvl).padStart(2)}  qty ${r.avgQty}  gather ${r.gatherSec.toFixed(1)}s  respawn ${r.respawnSec}s  ~${r.orePerHourIdeal}/h  one piece (${r.oreForOnePiece} ore) = ${r.minutesPerPiece} min`);
     console.log('ORE a region can give ONE player per hour (all its veins, respawn-limited):'); for (const [k, v] of Object.entries(regionOreCap())) console.log(`  ${k.padEnd(11)} ${String(v.nodes).padStart(5)} nodes/region  ->  ${v.orePerHour} ore/h  (= ${(v.orePerHour / 16).toFixed(1)} gear pieces' ore per hour)`);
+    console.log('FIGHTS (warrior): hits survived / damage factor dealt, bare vs geared (best tier makeable at that level, +expected upgrades)'); for (const r of fightRows()) console.log(`  lvl ${String(r.level).padStart(3)} ${r.role.padEnd(5)} hp ${String(r.enemyHp).padStart(6)} def ${String(r.enemyDef).padStart(3)}   bare ${String(r.bare.hits).padStart(5)} hits, hits for ${r.bare.dealt.toFixed(2)}x   geared ${String(r.geared.hits).padStart(5)} hits, hits for ${r.geared.dealt.toFixed(2)}x`);
     console.log('GOLD per hour of killing:'); for (const g of gold) console.log(`  level ${String(g.level).padStart(3)}  ${g.goldPerHour} g/h   (${g.killsToNext} kills to next level)`);
     const kx = xpForLevel(100) / killsPerLevel(100);   /* what one same-level kill is worth once xpSlow has done its work */ console.log('PARAGON (after level 100): same-level kills needed for a Paragon level'); for (const n of [0, 24, 49, 99]) console.log(`  Paragon ${String(n + 1).padStart(3)}  ${Math.round(paraNeed({ para: n }) / kx)} kills  (~${(paraNeed({ para: n }) / kx / (KILLS_PER_HOUR)).toFixed(1)} h of killing)`); console.log(`  all ${PARAGON_MAX} levels: +${PARAGON_MAX}% HP and damage`);
     const byLvl = {}; for (const r of shop) (byLvl[Math.min(100, Math.round(r.level / 10) * 10)] ??= []).push(r); console.log('SHOP gear (cheapest piece per town band): hours of gold at that level');

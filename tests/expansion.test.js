@@ -49,7 +49,8 @@ test('gear balance: late-game flat bonuses scale with the metal, old tiers do no
   const old = gearBonuses([{ id: 'sun_aegis', q: 1, affix: 'lively' }]), expH = 110 * 1.5 + 15; assert.ok(Math.abs(old.hp - expH) < 1, 'old tier: affix unscaled');
   const nw = gearBonuses([{ id: 'worldsteel_plate', q: 1, affix: 'lively' }]); assert.ok(Math.abs(nw.hp - (1069 * 1.5 + 15 * flatScale('worldsteel_plate'))) < 1 && flatScale('worldsteel_plate') > 4, 'late tier: affix scales');
   for (const [p, a, d] of [[10, 6, 3], [10, 40, 10], [20, 68, 100], [5, 70, 0]]) assert.equal(mobHit(p, a, d), calcDamage(p, a, d), 'identical to the original formula up to attack 70');
-  assert.ok(mobHit(30, 230, 300) > calcDamage(30, 230, 300) * 0.99 - 1 && mobHit(30, 230, 150) < calcDamage(30, 230, 150), 'late game: gentler slope');
+  assert.ok(calcDamage(30, 230, 150) < Math.round(30 * 2.2) && calcDamage(30, 230, 150) > calcDamage(30, 230, 200) && mobHit(30, 230, 150) <= Math.round(30 * 2.2), 'late game: gentler slope (for your hits too, so attack gear still counts instead of everyone sitting on the cap)');
+  for (const [p, a, d] of [[10, 6, 3], [10, 40, 10], [20, 68, 100]]) assert.equal(calcDamage(p, a, d), Math.max(1, Math.round(p * Math.min(2.2, Math.max(0.4, 1 + (a - d) * 0.03)))), 'your hit is the original formula up to stat 70');
   assert.ok(mobHit(30, 230, 600) >= Math.round(30 * 0.55) - 1, 'the damage floor rises to 55% against late-game monsters');
 });
 

@@ -35,13 +35,29 @@ test('the old shortcuts are gone: the stats and items that used to be enough no 
   assert.equal(R.unlockHidden(a.P, 'transmuter').ok, false, 'one perfect brew and an ichor drop is not enough');
 });
 
+test('Archivist: ten pages gathered, the Lectern Warden slain, four spines in order, a margin written at dawn, then the lectern', () => {
+  const { srv, clock, advance } = world(); const c = client(srv, 'Reader', 'mage'); c.P.level = 20;
+  R.addItem(c.P, 'torn_page', 3); const lect = pt('archive', 'lectern'); c.teleport('archive', lect.x, lect.y - 1);
+  assert.equal(R.unlockHidden(c.P, 'archivist').ok, false, 'three pages are no longer enough'); assert.ok(!srv.pointVisible(c.P, lect), 'the lectern does not even show');
+  setNight(clock); c.P.stats.pagesFound = 9; search({ advance }, c, 'archive', 'search_inkwell'); assert.equal(step(c, 'archivist'), 0, 'nine pages found: not yet');
+  c.P.stats.pagesFound = 10; search({ advance }, c, 'archive', 'search_inkwell'); assert.equal(step(c, 'archivist'), 1);
+  srv.questKill(c.S, { key: 'lectern_warden', name: 'Lectern Warden' }); assert.equal(step(c, 'archivist'), 2);
+  touch({ advance }, c, 'archive', 'spine_note'); assert.equal(step(c, 'archivist'), 3);
+  touch({ advance }, c, 'archive', 'spine_2'); assert.equal(step(c, 'archivist'), 3, 'wrong order');
+  for (const n of [3, 1, 4, 2]) touch({ advance }, c, 'archive', `spine_${n}`); assert.equal(step(c, 'archivist'), 4);
+  R.addItem(c.P, 'ink', 6); R.addItem(c.P, 'parchment', 6); search({ advance }, c, 'archive', 'search_margin'); assert.equal(step(c, 'archivist'), 4, 'dawn only');
+  setDawn(clock); search({ advance }, c, 'archive', 'search_margin'); assert.ok(c.P.flags.trialArchivist); assert.equal(R.count(c.P, 'ink'), 0);
+  c.teleport('archive', lect.x, lect.y - 1); assert.ok(srv.pointVisible(c.P, lect)); c.send('interact', { id: lect.id }); assert.equal(c.last('ui').panel, 'secret');
+  c.send('hidden.unlock', { id: 'archivist' }); assert.equal(c.P.classId, 'archivist'); assert.equal(R.count(c.P, 'torn_page'), 0);
+});
+
 test('the trials are for the right classes, from level 18, and only the right steps ever count', () => {
   const { srv, clock, advance } = world(); setNight(clock);
   const low = client(srv, 'Low', 'warrior'); low.P.stats.lowSpWins = 40; low.P.level = 10; low.teleport('town', pt('town', 'search_table').x, pt('town', 'search_table').y);
   advance(1300); low.send('search'); assert.equal(step(low, 'desperado'), 0, 'level 10: nothing');
   const wrong = client(srv, 'Wrong', 'merchant'); wrong.P.level = 30; wrong.P.stats.lowSpWins = 40; wrong.teleport('town', pt('town', 'search_table').x, pt('town', 'search_table').y);
   advance(1300); wrong.send('search'); assert.equal(step(wrong, 'desperado'), 0, 'a merchant has no business with the card table');
-  for (const q of ['desperado', 'broker', 'soulsmith', 'transmuter']) assert.ok(QUESTS[q].minLevel >= 18 && QUESTS[q].steps.length >= 5, `${q} is a long trial`);
+  for (const q of ['archivist', 'desperado', 'broker', 'soulsmith', 'transmuter']) assert.ok(QUESTS[q].minLevel >= 18 && QUESTS[q].steps.length >= 5, `${q} is a long trial`);
 });
 
 test('Desperado: three bosses felled within a breath of death, a buy-in at night, the last hand at dawn', () => {

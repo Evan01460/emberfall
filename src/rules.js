@@ -333,7 +333,7 @@ const fromCombat = (P) => COMBAT_CLASSES.includes(P.classId);
 export const HIDDEN = {
   archivist: {
     kind: 'class', name: 'Archivist', point: 'archive.lectern',
-    available: (P) => fromCombat(P) && count(P, 'torn_page') >= 3,
+    available: (P) => fromCombat(P) && !!P.flags.trialArchivist && count(P, 'torn_page') >= 3,
     title: 'The Cracked Lectern',
     text: 'Three torn pages tremble in your satchel. Beneath the silt, a lectern lifts its cracked face to you. It does not ask you to read. It asks you to be read.',
     label: 'Lay the pages upon the lectern', cost: { items: { torn_page: 3 } },

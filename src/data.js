@@ -96,6 +96,7 @@ export const BASICS = {
 
 // Signature artwork for the hidden classes' basic attacks (drawn by client/skillfx.js): no hidden class borrows another's look.
 Object.assign(BASICS.desperado, { vi: 'card', vfxEnd: 'card_hit', quiet: true }); Object.assign(BASICS.archivist, { vi: 'quill', vfxEnd: 'ink_pop', quiet: true });
+Object.assign(BASICS.soulsmith, { vfx: 'forge_swing', quiet: true });
 Object.assign(BASICS.broker, { vi: 'cheque', vfxEnd: 'cash_pop', quiet: true }); Object.assign(BASICS.transmuter, { vi: 'prism', vfxEnd: 'prism_pop', quiet: true });
 
 // ── Enemy moves (telegraphed; the red shape on the ground is what will hit) ──
@@ -485,7 +486,8 @@ for (const it of Object.values(ITEMS)) if (typeof it.desc === 'string') it.desc 
 // ── Hidden-content journal hints (progressive, cryptic) ─────────────────────
 export const HINTS = [
   { id: 'h_page1', text: 'A torn page, damp and inked in a hand that is not quite handwriting: "…the Lectern remembers who reads…"', cond: (p) => p.stats.pagesFound >= 1 },
-  { id: 'h_page2', text: 'Two pages now. The margins are full of tallies — dice tallies. Something in the Drowned Archive wants these returned.', cond: (p) => p.stats.pagesFound >= 2 },
+  { id: 'h_page2', text: 'Two pages now. The margins are full of tallies — dice tallies. Something in the Drowned Archive wants these returned, but only from someone who has kept reading.', cond: (p) => p.stats.pagesFound >= 2 },
+  { id: 'h_page4', text: 'Ten pages found. In the far corner of the Drowned Archive an inkwell that never dried has begun to bead at night.', cond: (p) => p.stats.pagesFound >= 10 && COMBAT_CLASSES.includes(p.classId) && p.level >= 18 },
   { id: 'h_page3', text: 'Pages again - but not from the Archive. The embalmers under the old kings kept their own ledgers, and the damp has torn them the same way.', cond: (p) => p.stats.pagesFound >= 2 && p.level >= 10 },
   { id: 'h_forge1', text: 'The slag in the Quarry has a cold pocket where it should be hot. Smelting a great deal of iron might draw attention.', cond: (p) => p.stats.ingots >= 6 },
   { id: 'h_forge2', text: 'You uncovered a Cold Forge behind the slag. It wants something that fell from the sky.', cond: (p) => p.flags.coldForge },

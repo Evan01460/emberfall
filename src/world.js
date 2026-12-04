@@ -1245,6 +1245,12 @@ function addHiddenSpots(m) {
     for (const [n, x, y] of [[1, 48, 12], [2, 52, 14], [3, 58, 12]]) pt(m, 'secret', `bellows_${n}`, x, y, { name: 'Old Bellows', secret: 'q', q: 'soulsmith', qs: 'bellows', n });
     search(m, 'search_anvil', 54, 11, { q: 'soulsmith', qs: 'anvil' });
   }
+  if (m.id === 'archive') {                                                                    // the Archivist trial (quests.js: archivist): an inkwell, a note, four spines, a margin
+    search(m, 'search_inkwell', 14, 11, { q: 'archivist', qs: 'inkwell' });
+    pt(m, 'secret', 'spine_note', 28, 20, { name: 'Fluttering Note', secret: 'q', q: 'archivist', qs: 'note' });
+    for (const [n, x, y] of [[1, 22, 14], [2, 37, 12], [3, 20, 29], [4, 38, 29]]) pt(m, 'secret', `spine_${n}`, x, y, { name: 'Chained Book', secret: 'q', q: 'archivist', qs: 'spine', n });
+    search(m, 'search_margin', 28, 10, { q: 'archivist', qs: 'margin' });
+  }
   if (m.id === 'saltmere') {                                                                   // the Desperado's buy-in and the Broker's commission
     search(m, 'search_deadmans', 56, 42, { q: 'desperado', qs: 'deadmans' });
     search(m, 'search_dock', 72, 43, { q: 'broker', qs: 'dock' });

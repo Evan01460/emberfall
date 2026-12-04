@@ -112,6 +112,17 @@ export const QUESTS = {
   ] },
 
 
+  archivist: { title: 'Read Before You Are Read', minLevel: 18, classes: ['warrior', 'mage', 'archer'], steps: [
+    { id: 'inkwell', search: 'inkwell', night: true, stat: { pagesFound: 10 }, hintNo: 'In the Drowned Archive, an inkwell that was never dry, in a corner no shelf reaches. It is only ever opened after dark, and only for someone who has gathered many torn pages (ten at the least), not a handful.',
+      msg: 'The ink in the well lifts out of it and writes a single name on the air: the Lectern Warden. It was the last reader, and it never stopped.', log: 'The inkwell named the Lectern Warden of the Drowned Archive. Its reading must end.' },
+    { id: 'warden', kill: 'lectern_warden', msg: 'The Lectern Warden closes its book at last. Somewhere between the shelves a note flutters down onto the silt.', log: 'The Warden is dead. A note lies in the middle of the Archive.' },
+    { id: 'note', touch: 'note', msg: 'The note reads: "READ THE SPINES: THE THIRD, THEN THE FIRST, THEN THE FOURTH. THE SECOND IS READ LAST, IF AT ALL."', log: 'Riddle of the spines: third, first, fourth, second.' },
+    { id: 'spines', seq: [3, 1, 4, 2], qs: 'spine', msg: 'The fourth book shuts and the room breathes out. Ink gathers in the margins of a page that has been waiting for a pen.', log: 'The spines answered. A margin waits for six sheets of parchment and six measures of ink at first light.', wrong: 'The books snap shut on your fingers and the silt around them goes cold. Wrong order.' },
+    { id: 'margin', search: 'margin', dawn: true, have: { ink: 6, parchment: 6 }, consume: true, flag: 'trialArchivist', hintNo: 'A blank margin, and a pen that waits at first light for six measures of ink and six sheets of parchment.',
+      msg: 'You write in the margin until the ink runs out. By the end it is writing back. At the far end of the Archive, the Cracked Lectern lifts its face.', log: 'The margin is written. Go to the Cracked Lectern, with three torn pages.' },
+  ] },
+
+
   // ── The fallen star (SOLO worlds only) ──────────────────────────────────────────────────────────────
   // Starmetal otherwise comes only from a Blacksmith's Cold Forge, the world boss and raids. A solo adventurer of any class gets a way in: this quest, then the fallen star itself.
   starquest: { title: 'The Star That Fell Quiet', minLevel: 5, classes: null, solo: true, steps: [

@@ -171,7 +171,9 @@ test('hidden unlocks happen in-world, evolve your class, and are gated by class 
   f.teleport('archive', lect.x, lect.y - 1);
   assert.ok(!f.last('vis')?.vis.includes(lect.id) && !f.last('welcome').vis.includes(lect.id));
   R.addItem(f.P, 'torn_page', 3); f.S.conn.send({ t: 'x' }); srv.afterChange(f.S);
-  assert.ok(f.last('vis').vis.includes(lect.id), 'lectern appears once you hold 3 pages');
+  assert.ok(!f.last('vis').vis.includes(lect.id), 'three pages alone no longer show the lectern (tests/classtrials.test.js walks the whole trial)');
+  f.P.flags.trialArchivist = true; srv.afterChange(f.S);
+  assert.ok(f.last('vis').vis.includes(lect.id), 'lectern appears once the trial is done and you hold 3 pages');
   f.send('interact', { id: lect.id }); assert.equal(f.last('ui').panel, 'secret');
   f.send('hidden.unlock', { id: 'archivist' }); assert.equal(f.P.classId, 'archivist'); assert.equal(R.count(f.P, 'torn_page'), 0);
   // a blacksmith cannot take the archivist route even with pages

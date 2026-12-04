@@ -71,19 +71,19 @@ export function registerHM(add, sk, MYTHICS) {
       { t: 'rain', from: 'cursor', n: 16, area: 5.4, over: 1600, r: 1.4, power: 85, warn: 600, fall: 'quill', at: 1800 }] });
 
   // ═══ SOULSMITH — the Cold Forge in your hands ═════════════════════════════════════════════════════════════════════════════════════════
-  def(SS, 12, 'rivet_storm', 'Rivet Storm', { cd: 10000, mp: 22, cast: 150, power: 34, theme: 'ember', col: '#ff9f6b', type: 'pierce', g: 'flame',
+  def(SS, 12, 'rivet_storm', 'Rivet Storm', { vfxCast: 'rivet_cast', cd: 10000, mp: 22, cast: 150, power: 34, theme: 'ember', col: '#ff9f6b', type: 'pierce', g: 'flame',
     desc: 'The forge-gun spins up: a spiralling storm of red-hot rivets, two at a time, that pass through everything and leave enemies a little more vulnerable.',
     steps: [{ t: 'shots', rep: { n: 9, gap: 95, turn: 0.38 }, count: 2, spread: 14, speed: 19, range: 11, radius: 0.3, pierce: 2, power: 34, vi: 'rivet', type: 'pierce', vulnHit: { v: 0.1, ms: 4000 } }] });
-  def(SS, 24, 'anvil_chorus', 'Anvil Chorus', { cd: 15000, mp: 34, cast: 450, power: 82, at: 'cursor', range: 11, theme: 'ember', col: '#ff9f6b', type: 'blunt', g: 'anvil',
+  def(SS, 24, 'anvil_chorus', 'Anvil Chorus', { vfxCast: 'anvil_cast', cd: 15000, mp: 34, cast: 450, power: 82, at: 'cursor', range: 11, theme: 'ember', col: '#ff9f6b', type: 'blunt', g: 'anvil',
     desc: 'A line of anvils falls from the sky and marches toward the target one after another, each ringing like a bell and stunning what it crushes.',
     steps: [{ t: 'rain', from: 'self', path: 10, n: 8, over: 1500, r: 1.5, power: 82, warn: 520, fall: 'anvil', stun: 900 }] });
-  def(SS, 40, 'forge_hook', 'Forge Hook', { cd: 19000, mp: 38, cast: 300, power: 120, theme: 'ember', col: '#ffb84a', type: 'arcane', g: 'flame',
+  def(SS, 40, 'forge_hook', 'Forge Hook', { vfx: 'hook_cast', cd: 19000, mp: 38, cast: 300, power: 120, theme: 'ember', col: '#ffb84a', type: 'arcane', g: 'flame',
     desc: 'Throw a chain of glowing slag: every enemy near is hauled in to your feet, the forge floor ignites under them, and the blast of the quench throws them into a stun.',
     steps: [{ t: 'pull', r: 8.5, stop: 1.6, power: 50 }, { t: 'zone', from: 'self', r: 3.4, dur: 3200, tick: 380, power: 42, effect: 'burn', at: 150 }, { t: 'nova', from: 'self', r: 3.6, power: 120, stun: 1300, at: 450 }] });
-  def(SS, 60, 'forge_golem', 'Forge-Golem', { cd: 40000, mp: 50, cast: 500, power: 100, theme: 'hammer', col: '#ff9f6b', type: 'blunt', g: 'anvil',
+  def(SS, 60, 'forge_golem', 'Forge-Golem', { vfxCast: 'golem_cast', cd: 40000, mp: 50, cast: 500, power: 100, theme: 'hammer', col: '#ff9f6b', type: 'blunt', g: 'anvil',
     desc: 'You hammer a colossus out of slag. It follows you for twenty seconds, smashes everything in a wide arc, and its forge-heat draws the enemies\' attention while it cuts the damage you take.',
     steps: [{ t: 'summon', kind: 'golem', n: 1, dur: 20000, power: 100, every: 950, range: 2, melee: true, aoe: 2.0, aura: { taunt: 1, red: 0.25 }, r: 6 }, { t: 'buff', dur: 12000, buff: { red: 0.15, dmg: 0.2 } }] });
-  def(SS, 80, 'starforged_apotheosis', 'Starforged Apotheosis', { cd: 64000, mp: 78, cast: 400, power: 250, theme: 'ember', col: '#ffd0a0', type: 'arcane', g: 'star',
+  def(SS, 80, 'starforged_apotheosis', 'Starforged Apotheosis', { vfxCast: 'star_cast', cd: 64000, mp: 78, cast: 400, power: 250, theme: 'ember', col: '#ffd0a0', type: 'arcane', g: 'star',
     desc: 'You become the forge. Leap into the air and come down like a star: a stunning crater, three shockwaves, and for four seconds three beams of starfire spin around you while you are hardened and empowered.',
     steps: [{ t: 'leap', dist: 8, power: 250, r: 5, stun: 1700, rings: 3 }, { t: 'beams', from: 'self', n: 3, len: 8.5, w: 1.4, spin: 1.5, dur: 4600, tick: 220, power: 62, follow: true, warn: 300, at: 420 },
       { t: 'buff', dur: 8000, buff: { dmg: 0.4, red: 0.3 }, at: 300 }] });
@@ -108,19 +108,19 @@ export function registerHM(add, sk, MYTHICS) {
       { t: 'nova', from: 'self', r: 7, power: 280, stun: 1400, at: 3600 }] });
 
   // ═══ TRANSMUTER — the cauldron answers to you ═════════════════════════════════════════════════════════════════════════════════════════
-  def(TR, 12, 'caustic_mines', 'Caustic Mines', { cd: 12000, mp: 24, cast: 250, power: 62, at: 'cursor', range: 8, theme: 'potion', col: '#d0a0ff', g: 'drop',
+  def(TR, 12, 'caustic_mines', 'Caustic Mines', { vfxCast: 'caustic_cast', cd: 12000, mp: 24, cast: 250, power: 62, at: 'cursor', range: 8, theme: 'potion', col: '#d0a0ff', g: 'drop',
     desc: 'Lob four unstable flasks onto the ground around the target. Each one bursts in corrosive vapour when an enemy walks near it, slowing and weakening what it catches.',
     steps: [{ t: 'mine', place: 'cursor', n: 4, R: 3.2, r: 1.9, power: 62, slow: 2600, vuln: 0.2, dur: 16000, gap: 130 }] });
-  def(TR, 24, 'homunculi', 'Homunculi', { cd: 30000, mp: 40, cast: 450, power: 44, theme: 'potion', col: '#d0a0ff', g: 'drop',
+  def(TR, 24, 'homunculi', 'Homunculi', { vfxCast: 'homunculi_cast', cd: 30000, mp: 40, cast: 450, power: 44, theme: 'potion', col: '#d0a0ff', g: 'drop',
     desc: 'Two little bottled creatures of your own making follow you and hurl flasks that burst in a cloud. They last sixteen seconds.',
     steps: [{ t: 'summon', kind: 'homunculus', n: 2, dur: 16000, power: 44, every: 900, range: 8.5, vi: 'vial', aoe: 1.5 }] });
-  def(TR, 40, 'phase_change', 'Phase Change', { cd: 22000, mp: 44, cast: 450, power: 170, at: 'cursor', range: 8, theme: 'gem', col: '#bfe8ff', g: 'frost',
+  def(TR, 40, 'phase_change', 'Phase Change', { vfx: 'phase_change', cd: 22000, mp: 44, cast: 450, power: 170, at: 'cursor', range: 8, theme: 'gem', col: '#bfe8ff', g: 'frost',
     desc: 'Flash-freeze the target: everything inside is locked solid and 30% more fragile... and when the ice reaches its limit it SHATTERS for enormous damage.',
     steps: [{ t: 'zone', from: 'cursor', r: 4.2, dur: 2700, tick: 350, effect: 'slow', hold: 600, vuln: 0.3, then: { r: 4.4, power: 170, stun: 1200 } }] });
-  def(TR, 60, 'aqua_regia', 'Aqua Regia', { cd: 30000, mp: 54, cast: 500, power: 70, at: 'cursor', range: 9, theme: 'potion', col: '#9ae06a', g: 'drop',
+  def(TR, 60, 'aqua_regia', 'Aqua Regia', { vfx: 'aqua_wave', cd: 30000, mp: 54, cast: 500, power: 70, at: 'cursor', range: 9, theme: 'potion', col: '#9ae06a', g: 'drop',
     desc: 'A wave of acid sweeps outward, shoving and burning everything, and leaves a pool that keeps eating: enemies in it take damage every moment and 25% more from everything else.',
     steps: [{ t: 'wall', span: 8.5, w: 1.6, speed: 5.2, dur: 2700, power: 70, push: 1.4 }, { t: 'zone', from: 'cursor', r: 3.7, dur: 6000, tick: 350, effect: 'burn', power: 38, vuln: 0.25, at: 500 }] });
-  def(TR, 80, 'magnum_opus', 'Magnum Opus', { cd: 64000, mp: 76, cast: 700, power: 150, theme: 'gem', col: '#e8c8ff', g: 'drop',
+  def(TR, 80, 'magnum_opus', 'Magnum Opus', { vfxCast: 'opus_cast', vfx: 'opus', cd: 64000, mp: 76, cast: 700, power: 150, theme: 'gem', col: '#e8c8ff', g: 'drop',
     desc: 'The Great Work completes. Your whole party is healed by 40% and empowered by 45% for nine seconds, a rain of philosopher\'s gems falls and heals as it lands, and a transmutation blast tears outward.',
     steps: [{ t: 'heal', pct: 0.4, radius: 11 }, { t: 'buff', dur: 9000, buff: { dmg: 0.45, regen: 0.04, mpRegen: 3 }, radius: 11 }, { t: 'rain', from: 'self', n: 22, area: 6.5, over: 3200, r: 1.3, power: 70, warn: 600, fall: 'gem', healAllies: 0.03, at: 300 },
       { t: 'nova', from: 'self', r: 5.6, power: 150, stun: 1300, at: 700 }] });

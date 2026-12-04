@@ -229,7 +229,9 @@ export const progressMethods = {
     for (const [qid, q] of Object.entries(QUESTS)) {
       if (!eligible(S.P, q, this.solo) || questDone(S.P, qid)) continue;
       const i = stepIndex(S.P, qid), st = q.steps[i];
-      if (st?.kill === mob.key) this.completeStep(S, qid, i, st);
+      if (st?.kill !== mob.key) continue;
+      if (st.lowHp && !(S.hp < S.rt.maxHp * 0.25)) { this.toast(S, `${mob.name ?? 'It'} falls, but you were never close enough to death. It does not count: it must be done within a breath of dying (under 25% health).`, 'secret'); continue; }
+      this.completeStep(S, qid, i, st);
     }
   },
 

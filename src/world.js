@@ -1226,12 +1226,30 @@ function addHiddenSpots(m) {
     search(m, 'search_vault', 46, 7, { q: 'gilded', qs: 'vault' });
     search(m, 'search_altar', 41, 9, { q: 'philosopher', qs: 'altar' });
     pt(m, 'secret', 'rootwell_door', 33, 16, { name: 'The Well Shaft', secret: 'q', q: 'apostle', qs: 'door' });
+    // the class trials (quests.js: desperado / broker / transmuter): the card table by the Tavern, a lamp in the Exchange hall, the Brewmaster's cold cauldron
+    search(m, 'search_table', 14, 31, { q: 'desperado', qs: 'table' });
+    search(m, 'search_ledger', 29, 11, { q: 'broker', qs: 'ledger' });
+    pt(m, 'secret', 'broker_note', 25, 12, { name: 'Margin Note', secret: 'q', q: 'broker', qs: 'note' });
+    for (const [n, x, y] of [[1, 21, 17], [2, 29, 15], [3, 26, 19]]) pt(m, 'secret', `scale_${n}`, x, y, { name: 'Brass Scale', secret: 'q', q: 'broker', qs: 'scale', n });
+    search(m, 'search_cauldron', 44, 11, { q: 'transmuter', qs: 'cauldron' });
+    pt(m, 'secret', 'vial_note', 38, 11, { name: 'Sooty Note', secret: 'q', q: 'transmuter', qs: 'note' });
+    for (const [n, x, y] of [[1, 36, 15], [2, 41, 16], [3, 48, 18], [4, 49, 12]]) pt(m, 'secret', `vial_${n}`, x, y, { name: 'Stoppered Vial', secret: 'q', q: 'transmuter', qs: 'vial', n });
   }
   if (m.id === 'quarry') {
     search(m, 'search_scorch', 29, 16, { q: 'starquest', qs: 'scorch' });          // a ring of scorched stones: the star-glass (solo quest)
     search(m, 'search_wall', 7, 34, { q: 'vault', qs: 'wall' });
     pt(m, 'secret', 'vault_door', 8, 34, { name: 'Cracked Wall', secret: 'q', q: 'vault', qs: 'door' });
+    // the Soulsmith trial (quests.js: soulsmith): warm cinders, a carved riddle, three bellows, an anvil that rings at dawn
+    search(m, 'search_quench', 54, 6, { q: 'soulsmith', qs: 'quench' });
+    pt(m, 'secret', 'forge_note', 50, 8, { name: 'Carved Inscription', secret: 'q', q: 'soulsmith', qs: 'note' });
+    for (const [n, x, y] of [[1, 48, 12], [2, 52, 14], [3, 58, 12]]) pt(m, 'secret', `bellows_${n}`, x, y, { name: 'Old Bellows', secret: 'q', q: 'soulsmith', qs: 'bellows', n });
+    search(m, 'search_anvil', 54, 11, { q: 'soulsmith', qs: 'anvil' });
   }
+  if (m.id === 'saltmere') {                                                                   // the Desperado's buy-in and the Broker's commission
+    search(m, 'search_deadmans', 56, 42, { q: 'desperado', qs: 'deadmans' });
+    search(m, 'search_dock', 72, 43, { q: 'broker', qs: 'dock' });
+  }
+  if (m.id === 'gloomwood') search(m, 'search_dew', 29, 25, { q: 'transmuter', qs: 'dew' });   // (in the map's own frame: the Transmuter's dew)
   if (m.id === 'gloomwood') {
     search(m, 'search_graves', 52, 33, { q: 'bell', qs: 'grave' });
     search(m, 'search_seed', 8, 12, { q: 'apostle', qs: 'plant' });

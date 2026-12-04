@@ -176,12 +176,14 @@ test('hidden unlocks happen in-world, evolve your class, and are gated by class 
   f.send('hidden.unlock', { id: 'archivist' }); assert.equal(f.P.classId, 'archivist'); assert.equal(R.count(f.P, 'torn_page'), 0);
   // a blacksmith cannot take the archivist route even with pages
   R.addItem(sm.P, 'torn_page', 3); assert.equal(R.unlockHidden(sm.P, 'archivist').ok, false);
-  // soulsmith path
+  // soulsmith: finding the Cold Forge and a shard is no longer enough (tests/classtrials.test.js walks the whole trial)
   sm.P.stats.ingots = 6; const cf = getMap('quarry').points.find((p) => p.secret === 'coldforge');
   sm.teleport('quarry', cf.x - 1, cf.y); sm.send('interact', { id: cf.id }); assert.ok(sm.P.flags.coldForge);
   const sf = getMap('quarry').points.find((p) => p.secret === 'starfall'); sm.teleport('quarry', sf.x - 1, sf.y); sm.send('interact', { id: sf.id });
   assert.equal(R.count(sm.P, 'starmetal'), 1);
-  sm.teleport('quarry', cf.x - 1, cf.y); sm.send('interact', { id: cf.id }); assert.equal(sm.last('ui').panel, 'secret');
+  sm.teleport('quarry', cf.x - 1, cf.y); sm.send('interact', { id: cf.id }); assert.notEqual(sm.last('ui')?.panel, 'secret');
+  sm.send('hidden.unlock', { id: 'soulsmith' }); assert.equal(sm.P.classId, 'blacksmith');
+  sm.P.flags.trialSoulsmith = true; sm.send('interact', { id: cf.id }); assert.equal(sm.last('ui').panel, 'secret');
   sm.send('hidden.unlock', { id: 'soulsmith' }); assert.equal(sm.P.classId, 'soulsmith');
 });
 
@@ -223,14 +225,16 @@ test('fuzz: 300 random client actions from 4 players never throw or corrupt stat
   for (const c of cs) { assert.ok(Number.isFinite(c.P.gilt) && c.P.gilt >= 0); for (const [id, n] of Object.entries(c.P.items)) { assert.ok(ITEMS[id] && n > 0); } }
 });
 
-test('class rules: trade classes still have combat skills; hidden classes require the right base; transmuter needs ichor + perfect brew', () => {
+test('class rules: trade classes still have combat skills; hidden classes require the right base and a finished trial', () => {
   const { srv } = world();
   for (const c of ['blacksmith', 'alchemist', 'merchant']) { const a = client(srv, `T_${c}`, c); assert.ok(a.last('welcome').me.unit.skills.length >= 1 && a.last('welcome').me.unit.maxHp >= 66, `${c} can defend itself`); }
   const al = client(srv, 'Brewer2', 'alchemist'); al.P.stats.perfectBrews = 1; R.addItem(al.P, 'hollow_ichor', 1);
-  assert.equal(R.unlockHidden(al.P, 'transmuter').ok, true); assert.equal(al.P.classId, 'transmuter');
-  const m = client(srv, 'Trader2', 'merchant'); m.P.stats.profit = 900; m.P.stats.haggleWins = 6; m.P.gilt = 500;
+  assert.equal(R.unlockHidden(al.P, 'transmuter').ok, false, 'ichor and a perfect brew alone are no longer enough');
+  al.P.flags.trialTransmuter = true; assert.equal(R.unlockHidden(al.P, 'transmuter').ok, true); assert.equal(al.P.classId, 'transmuter');
+  const m = client(srv, 'Trader2', 'merchant'); m.P.stats.profit = 900; m.P.stats.haggleWins = 6; m.P.gilt = 5000;
   assert.equal(R.unlockHidden(m.P, 'desperado').ok, false, 'a merchant cannot become a desperado');
-  assert.equal(R.unlockHidden(m.P, 'broker').ok, true);
+  assert.equal(R.unlockHidden(m.P, 'broker').ok, false, 'profit and haggles alone are no longer enough');
+  m.P.flags.trialBroker = true; assert.equal(R.unlockHidden(m.P, 'broker').ok, true);
 });
 
 

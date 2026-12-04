@@ -63,6 +63,55 @@ export const QUESTS = {
   ] },
 
 
+  // ── The four hidden CLASS trials (Desperado, Broker, Soulsmith, Transmuter) ─────────────────────────────
+  // None of these can happen by playing on or by luck: every one needs a long, deliberate stretch of the class's own craft (a stat that only moves when you chase it), something found at night or at
+  // dawn, a riddle in the world, a fight set on the trial's terms or a tribute, and only then does the figure at the end (rules.js HIDDEN) answer. Each trial ends by setting a flag, nothing more.
+  desperado: { title: 'Three Deaths Owed', minLevel: 18, classes: ['warrior', 'mage', 'archer'], steps: [
+    { id: 'table', search: 'table', night: true, stat: { lowSpWins: 25 }, hintNo: 'A scarred card table by the Tavern wall. The stranger who sits there does not look up. He deals only after dark, and only to those who have won again and again with a single breath left.',
+      msg: 'You sit. He slides one black card across the wood. Three names are scratched into it, in a crooked hand. "Three owed. Settle them on the edge, or do not bother."', log: 'The Corner-Table Stranger named three debts: the Hag Queen of Mistfen, the Frost Giant of Frostpeak and the Magma Lord of the Emberwaste. Each must fall while you are within a breath of death.' },
+    { id: 'queen', kill: 'hag_queen', lowHp: true, msg: 'The Hag Queen goes down, and so nearly do you. One name is crossed off the card.', log: 'The Hag Queen is settled.' },
+    { id: 'giant', kill: 'frost_giant', lowHp: true, msg: 'The Frost Giant topples as your own vision tunnels to a point. The second name is crossed off.', log: 'The Frost Giant is settled.' },
+    { id: 'magma', kill: 'magma_lord', lowHp: true, msg: 'The Magma Lord cracks open while you stand in the heat of your last breath. The third name is crossed off.', log: 'The Magma Lord is settled. One thing is left: the buy-in, paid on the Saltmere pier after dark.' },
+    { id: 'buyin', search: 'deadmans', night: true, pay: 2000, hintNo: 'The planks on the Saltmere pier have a card-shaped hollow worn into them. A stake goes in it: two thousand gilt, after dark. Not before.',
+      msg: 'You lay two thousand gilt in the hollow. The tide takes it without a splash. Somewhere behind you a coin that never lands starts to spin.', log: 'The buy-in is paid. The stranger will deal the last hand at first light.' },
+    { id: 'hand', search: 'table', dawn: true, flag: 'trialDesperado', hintNo: 'The table is empty. He deals the last hand only at first light.',
+      msg: 'At first light the stranger is still there, shuffling a deck with no faces. "Paid in blood and paid in coin. Come and sit. Talk to me."', log: 'The stranger will take you on. Speak to him.' },
+  ] },
+
+  broker: { title: 'The Weight of a Rumor', minLevel: 18, classes: ['merchant'], steps: [
+    { id: 'ledger', search: 'ledger', night: true, stat: { profit: 2500, haggleWins: 20 }, hintNo: 'A lamp-lit corner of the Exchange hall where no stall stands, and the air smells of old ink. Whoever keeps books here reads yours first: a heavy ledger (real profit and many haggles won outright) and only after dark.',
+      msg: 'A page lies folded under the lamp. In your own hand it lists every deal you ever struck. Under the last line, a different hand: "Read the margin note."', log: 'A margin note has appeared somewhere in the Exchange hall.' },
+    { id: 'note', touch: 'note', msg: 'The note reads: "THE HONEST SCALE IS SECOND. THE GREEDY ONE IS THIRD. THE FOOL WHO FOLLOWS IS FIRST."', log: 'Riddle of the scales: second, third, first.' },
+    { id: 'scales', seq: [2, 3, 1], qs: 'scale', msg: 'The last scale settles level. Something in the hall exhales, and a coin of silver mesh drops through the grating.', log: 'The three scales answered. A silver coin points to Saltmere, to the counting-house pier at first light.', wrong: 'The scale slams down. The weights were not honest, and the hall remembers.' },
+    { id: 'dock', search: 'dock', dawn: true, pay: 3000, hintNo: 'The coin points at the Saltmere counting-house pier. At first light, and with three thousand gilt of commission in hand.',
+      msg: 'You pay the commission to nobody. A harbour-master\'s ghost stamps your ledger "RECEIVED" and goes back to counting waves.', log: 'The commission is paid. Return to the lamp in the Exchange hall after dark.' },
+    { id: 'veil', search: 'ledger', night: true, flag: 'trialBroker', hintNo: 'The lamp is out. Whoever waits in the hall comes only after dark.',
+      msg: 'The lamp flares. A figure in a veil of silver mesh is standing where nobody stood. "Tomorrow is a rumor," they say. "Come. I will sell it to you."', log: 'The Veiled Broker will deal with you now. Speak to them.' },
+  ] },
+
+  soulsmith: { title: 'A Forge That Remembers', minLevel: 18, classes: ['blacksmith'], steps: [
+    { id: 'quench', search: 'quench', night: true, stat: { masterworks: 8 }, have: { starmetal: 2 }, consume: true, hintNo: 'The cinders near the Cold Forge are warm in one spot only. It wants proof of mastery (eight masterworks) and two shards of fallen star, and it wakes only after dark.',
+      msg: 'You quench two starmetal shards in the cinders. The slag screams a thin note and a name rises out of it: Foreman Gor, who forged a thousand blades and never put a thing of himself in one.', log: 'The cinders named Foreman Gor of the Ironhold Mines. The forge wants his hammer silenced.' },
+    { id: 'gor', kill: 'foreman_gor', msg: 'Foreman Gor drops his hammer and, for the first time, looks at it. A line of script glows on the Cold Forge wall.', log: 'Gor is silenced. An inscription has appeared near the Cold Forge.' },
+    { id: 'note', touch: 'note', msg: 'Carved in the stone: "THE BELLOWS BREATHE THIRD, THEN FIRST, THEN SECOND. A FORGE TAUGHT OUT OF ORDER FORGETS."', log: 'Riddle of the bellows: third, first, second.' },
+    { id: 'bellows', seq: [3, 1, 2], qs: 'bellows', msg: 'The last bellows sighs. The Cold Forge breathes in and, for a heartbeat, it is warm.', log: 'The bellows answered. The anvil beyond waits for a dawn.', wrong: 'The bellows gust cold ash into your face. It was the wrong order.' },
+    { id: 'anvil', search: 'anvil', dawn: true, stat: { masterworks: 12 }, have: { starmetal: 3 }, consume: true, flag: 'trialSoulsmith', hintNo: 'The anvil rings only at first light, for a smith with twelve masterworks behind them and three more shards of star.',
+      msg: 'At first light you lay three shards on the anvil. It rings a note you have heard in every blade you ever made. The Cold Forge wants to speak to you.', log: 'The anvil rang. Go to the Cold Forge.' },
+  ] },
+
+  transmuter: { title: 'The Cauldron Listens', minLevel: 18, classes: ['alchemist'], steps: [
+    { id: 'cauldron', search: 'cauldron', night: true, stat: { perfectBrews: 8 }, hintNo: 'An old cauldron by the Brewmaster\'s hut, cold for years. Its rim hums only for someone who has brewed perfectly again and again (eight perfect batches) and only after dark.',
+      msg: 'The cauldron hums. In the soot on its rim: "THREE DROPS OF THE SHADOWFELL. FIVE GHOSTBLOOM. LAID IN GLOOMWOOD DEW AT FIRST LIGHT."', log: 'The cauldron wants three Shadow Ichor and five Ghostbloom, laid in Gloomwood at first light.' },
+    { id: 'dew', search: 'dew', dawn: true, have: { hollow_ichor: 3, ghostbloom: 5 }, consume: true, hintNo: 'The grass in this clearing in Gloomwood beads with dew at first light. Three Shadow Ichor and five Ghostbloom would be laid here, and not before dawn.',
+      msg: 'You tip the ichor and the ghostbloom into the dew. The grass drinks, and a bitter green smell turns toward Mistfen. The only other cauldron that remembers is the Hag Queen\'s.', log: 'The dew pointed to Mistfen: the Hag Queen\'s cauldron must be taken.' },
+    { id: 'hag', kill: 'hag_queen', msg: 'The Hag Queen is dead. Her cauldron cracks, and the knowledge it held spills into your hands. A note appears by the Brewmaster\'s cauldron.', log: 'The Hag Queen is dead. A note has appeared in town.' },
+    { id: 'note', touch: 'note', msg: 'The note reads: "THE SECOND WAKES IT. THE FOURTH FEEDS IT. THE FIRST QUIETS IT. THE THIRD LETS IT GO."', log: 'Riddle of the vials: second, fourth, first, third.' },
+    { id: 'vials', seq: [2, 4, 1, 3], qs: 'vial', msg: 'The last vial seats itself. Four colours spiral into one, and the old cauldron\'s heat comes back.', log: 'The vials answered. Return to the cauldron at first light.', wrong: 'The vial shatters and a green fume bites your lungs. It was the wrong order.' },
+    { id: 'listen', search: 'cauldron', dawn: true, flag: 'trialTransmuter', hintNo: 'The cauldron wakes fully only at first light.',
+      msg: 'At first light the cauldron is warm. The Old Brewmaster is leaning on it. "Well. It never listened to me. Come here."', log: 'The Old Brewmaster will teach you. Speak to him.' },
+  ] },
+
+
   // ── The fallen star (SOLO worlds only) ──────────────────────────────────────────────────────────────
   // Starmetal otherwise comes only from a Blacksmith's Cold Forge, the world boss and raids. A solo adventurer of any class gets a way in: this quest, then the fallen star itself.
   starquest: { title: 'The Star That Fell Quiet', minLevel: 5, classes: null, solo: true, steps: [

@@ -10,6 +10,7 @@ import { IMBUE_STATS } from './imbue.js';
 import { upMult } from './upgrade.js';
 import { SLOTS } from './gearsets.js';
 import { GOLD_RATE } from './economy.js';
+import { trainMods, trainUnlocked, DISCIPLINES, BST_TIERS, BST_DEALT, BST_TAKEN } from './growth.js';
 
 export { MAX_LEVEL, HP_SCALE };
 // Beyond level 30 each level takes progressively longer, so the road to 100 is a real journey.
@@ -21,17 +22,22 @@ export const xpForLevel = (lvl) => Math.round(40 * Math.pow(lvl, 1.55) * (lvl > 
 // "kills we want" x "what a kill pays".
 const KILL_XP = [[1, 22], [5, 59], [9, 190], [16, 700], [25, 1985], [34, 3597], [40, 4604], [46, 6137], [55, 8439], [67, 11595], [75, 14722], [84, 18610], [92, 21705], [100, 25152]];
 const KILLS_BASE = [[1, 5.5], [30, 25.8], [50, 69], [75, 222], [88, 608], [100, 1592]];
-// The long road: kills per level are the old curve stretched by 1.5x at level 1 up to 1.9x at level 100 (about 550 kills to level 30, 2,000 to 50, 8,000 to 75, ~40,000 to 100 - roughly
-// 130 hours of nothing but killing). Fights are 7-10 s now, so a level is still a handful of minutes early and a real evening late; quests, dungeons, raids and region goals keep
-// their old, absolute payouts (see xpSlowActivity), which makes them the fast lane and gives the road its variety.
-export const PACE = (lvl) => 1.5 + 0.4 * (Math.max(1, Math.min(100, lvl)) - 1) / 99;
+// The long road: kills per level are the old curve stretched by PACE - 1.8x at level 1 rising to ~9x around level 50 and easing back to 4x at 100. At a steady 300 kills an hour
+// that is about 1,200 kills (4 h) to level 30, ~9,000 (30 h of pure grinding, "days" of real play) to level 50, and several hundred hours to 100. Fights are 7-10 s, so the first levels
+// still come in minutes; the long middle is padded with things to do (activityXp: dungeons, raids, region goals, bounties and requests pay 1.5x what the same minutes of grinding would), and
+// with growth that is not a level at all - Training, the Bestiary and Workshops (src/growth.js).
+const PACE_T = [[1, 1.8], [10, 3.2], [30, 6.2], [50, 9.2], [75, 6.8], [100, 4.0]];
+export const PACE = (lvl) => { const L = Math.max(1, Math.min(100, lvl)); let i = 1; while (i < PACE_T.length - 1 && PACE_T[i][0] < L) i++; const [l0, x0] = PACE_T[i - 1], [l1, x1] = PACE_T[i]; return x0 + (x1 - x0) * (L - l0) / (l1 - l0); };
 const KILLS = KILLS_BASE.map(([l, k]) => [l, k * PACE(l)]);
 const lerpLog = (T, lvl) => { const L = Math.max(1, Math.min(100, lvl)); let i = 1; while (i < T.length - 1 && T[i][0] < L) i++; const [l0, x0] = T[i - 1], [l1, x1] = T[i]; return Math.exp(Math.log(x0) + (Math.log(x1) - Math.log(x0)) * (L - l0) / (l1 - l0)); };
 export const killXpAt = (lvl) => lerpLog(KILL_XP, lvl);
 export const killsPerLevel = (lvl) => lerpLog(KILLS, lvl);
 export const xpSlow = (lvl) => Math.min(3, xpForLevel(Math.max(1, Math.min(100, Math.round(lvl)))) / (killsPerLevel(lvl) * killXpAt(lvl)));
-// Dungeon clears, raids and region goals pay what they paid before the road got longer, so by comparison they are worth more levels per hour than grinding
-export const xpSlowActivity = (lvl) => xpSlow(lvl) * PACE(Math.round(lvl));
+// Activities (dungeons, raids, region goals, bounties, requests) pay "minutes of grinding x VARIETY": the XP a steady grinder earns per minute at that level, times 1.5.
+// So a 12 minute dungeon is worth ~18 minutes of kills - variety is faster than the grind, but never by an order of magnitude, however long the road gets.
+export const GRIND_KILLS_PER_HOUR = 300, VARIETY = 1.5;
+export const grindXpPerMinute = (lvl) => xpForLevel(Math.max(1, Math.min(100, Math.round(lvl)))) * (GRIND_KILLS_PER_HOUR / 60) / killsPerLevel(lvl);
+export const activityXp = (lvl, minutes) => Math.max(1, Math.round(grindXpPerMinute(lvl) * minutes * VARIETY));
 
 export function gearBonuses(gearList, classId = null) {
   const b = { atk: 0, def: 0, hp: 0, mp: 0, spd: 0, dmg: 0, power: 0, wtype: null, crit: 0, ls: 0, thorns: 0, regen: 0, mpOnHit: 0, slowOnHit: 0, stun: 0 };
@@ -56,16 +62,16 @@ export const equippedGear = (P) => SLOTS.map((s) => P.gear.find((g) => g.uid ===
 
 // Everything the real-time simulation needs to know about a player's combat strength.
 export function rtStats(P) {
-  const cls = CLASSES[P.classId], b = gearBonuses(equippedGear(P), P.classId), L = P.level, m = modsOf(P), st = statusOf(P), par = 1 + (P.para ?? 0) * 0.01;   // Paragon levels (rules.js): +1% HP and damage each, with no ceiling (each one costs more than the last)
+  const cls = CLASSES[P.classId], b = gearBonuses(equippedGear(P), P.classId), L = P.level, m = modsOf(P), st = statusOf(P), par = 1 + (P.para ?? 0) * 0.01, tm = trainMods(P);   // Paragon levels (rules.js): +1% HP and damage each, with no ceiling (each one costs more than the last)
   return {
-    maxHp: Math.round((cls.hp + (L - 1) * cls.hpPer + b.hp) * m.hp * HP_SCALE * par),
-    maxMp: Math.round((60 + 6 * (L - 1) + b.mp) * m.mp),
-    atk: (cls.atk + 2 * (L - 1) + b.atk) * m.atk,
-    def: (cls.def + 1.5 * (L - 1) + b.def) * m.def,
+    maxHp: Math.round((cls.hp + (L - 1) * cls.hpPer + b.hp) * m.hp * HP_SCALE * par * tm.hp),
+    maxMp: Math.round((60 + 6 * (L - 1) + b.mp) * m.mp * tm.mp),
+    atk: (cls.atk + 2 * (L - 1) + b.atk) * m.atk * tm.atk,
+    def: (cls.def + 1.5 * (L - 1) + b.def) * m.def * tm.def,
     dmgMult: (1 + b.dmg + b.power * 0.08) * m.dmg * (1 + Math.max(0, L - 30) * 0.03) * par,   // past level 30 you hit harder with every level, keeping fights a sensible length against the tougher monsters
-    wtype: b.wtype, move: ((cls.move ?? 1) + b.spd * 0.04) * m.move,
+    wtype: b.wtype, move: ((cls.move ?? 1) + b.spd * 0.04) * m.move * tm.move,
     mpRegen: (cls.mpRegen ?? 1.2) * m.mpRegen, taintImmune: !!cls.taintImmune,
-    passives: cls.passives ?? [], status: st, lifesteal: b.ls, crit: b.crit, thorns: b.thorns, regen: b.regen, mpOnHit: b.mpOnHit, slowOnHit: Math.round(b.slowOnHit), stunChance: b.stun,
+    passives: cls.passives ?? [], status: st, lifesteal: b.ls, crit: b.crit + tm.crit, thorns: b.thorns, regen: b.regen, mpOnHit: b.mpOnHit, slowOnHit: Math.round(b.slowOnHit), stunChance: b.stun,
   };
 }
 
@@ -95,12 +101,21 @@ function pieceFor(tier, slot, cls) {
 export const expectedTier = (L) => [...TIERS].filter((t) => t.lvl <= L - 3).pop()?.id ?? null;     // what a player of level L has had time to make
 export const expectedUp = (L) => Math.floor(L / 4);                     // (the forge itself stops at +99)
 export const expectedParagon = (L) => Math.max(0, Math.round((L - 100) * 1.5));   // past level 100 the expected player has been earning Paragon levels
+// Growth that is not a level (growth.js). The expected player has bought about half of the Training their level allows, and has hunted the creatures of the road long enough to know them.
+export const expectedTrainShare = 0.5;
+export const expectedTrain = (L) => { const r = trainUnlocked(L) * expectedTrainShare, o = {}; for (const d of DISCIPLINES) o[d.id] = r; return o; };
+let cumKills = null;
+const cumulativeKills = (L) => { if (!cumKills) { cumKills = [0, 0]; for (let l = 1; l <= 100; l++) cumKills[l + 1] = cumKills[l] + killsPerLevel(l); } return cumKills[clamp(Math.round(L), 1, 100)]; };
+export const ACTIVE_FAMILIES = 12;                                    // about this many creature families make up the road so far
+export const expectedBestiaryTier = (L) => { const pts = cumulativeKills(L) / ACTIVE_FAMILIES; let t = 0; for (let i = 0; i < BST_TIERS.length; i++) { const lo = i ? BST_TIERS[i - 1] : 0; if (pts >= BST_TIERS[i]) t = i + 1; else { t += clamp((pts - lo) / (BST_TIERS[i] - lo), 0, 1); break; } } return t; };
+export const expectedTaken = (L) => 1 - BST_TAKEN * expectedBestiaryTier(L);
+export const expectedDealt = (L) => 1 + BST_DEALT * expectedBestiaryTier(L);
 const refSide = new Map();
 function refStatsAt(L, geared) {
   const tier = geared ? expectedTier(L) : null, k = `${L}|${tier}`; if (refSide.has(k)) return refSide.get(k);
   let hp = 0, atk = 0, def = 0, dm = 0;
   for (const cls of REF_CLASSES) {
-    const P = { classId: cls, level: Math.min(L, MAX_LEVEL), para: geared ? expectedParagon(L) : 0, gear: [], equip: {} };
+    const P = { classId: cls, level: Math.min(L, MAX_LEVEL), para: geared ? expectedParagon(L) : 0, train: expectedTrain(L), gear: [], equip: {} };
     if (tier) GEAR_SLOTS.forEach((sl, i) => { const id = pieceFor(tier, sl, cls); if (id) { P.gear.push({ uid: i + 1, id, q: 0.85, up: expectedUp(L), affix: null }); P.equip[sl] = i + 1; } });
     const r = rtStats(P); hp += r.maxHp; atk += r.atk; def += r.def; dm += r.dmgMult;
   }
@@ -129,9 +144,9 @@ const defShare = (L) => 0.3 + 0.3 * clamp((L - 15) / 65, 0, 1);
 // Only the standing world (zone spawns, dungeon floors) uses it; raid bosses, summons and help-request fights keep their own, group-sized numbers.
 export const CAL_LEVELS = [1, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100];
 export const HP_CAL = {
-  mob: [1.0, 1.0, 2.01, 1.278, 0.939, 0.365, 0.296, 0.245, 0.409, 0.395, 0.561, 0.661, 0.569, 0.65],
-  elite: [0.375, 0.09, 0.398, 0.276, 0.182, 0.08, 0.087, 0.068, 0.1, 0.117, 0.14, 0.162, 0.169, 0.162],
-  boss: [1.0, 1.0, 1.4, 1.063, 1.0, 0.45, 0.332, 0.286, 0.414, 0.465, 0.577, 0.662, 0.726, 0.648],
+  mob: [0.85, 0.95, 2.123, 1.162, 1.081, 0.35, 0.324, 0.233, 0.426, 0.411, 0.574, 0.679, 0.582, 0.66],
+  elite: [0.375, 0.09, 0.43, 0.251, 0.21, 0.08, 0.089, 0.064, 0.103, 0.121, 0.147, 0.167, 0.173, 0.163],
+  boss: [1.0, 1.0, 1.656, 1.042, 1.0, 0.367, 0.342, 0.26, 0.422, 0.488, 0.595, 0.674, 0.714, 0.65],
 };
 export function calFor(role, L) {
   const t = HP_CAL[role] ?? HP_CAL.mob; L = clamp(L, 1, 100); let i = 0; while (i < CAL_LEVELS.length - 2 && L > CAL_LEVELS[i + 1]) i++;
@@ -155,7 +170,7 @@ export function mobHitFor(mob, power, rt) {
   const up = mob.atk0 ? Math.max(0.1, mob.atk / mob.atk0) : 1;                                // enrage, heroic and raid tuning move the atk of a live monster
   const pool = Math.sqrt(ref.hp * Math.max(1, rt.maxHp));                                      // half of it follows your own health, so robes and plate are not worlds apart
   const hpDmg = (pool / hitsToKill(rl, L)) * (power / typicalPower(L)) * ratio * up;
-  return Math.max(1, hpDmg / (HP_SCALE * MOB_DMG_NOMINAL));
+  return Math.max(1, hpDmg / (HP_SCALE * MOB_DMG_NOMINAL * expectedTaken(L)));   // (a hit is sized for the player who has met this family before; a stranger to it takes a little more)
 }
 export function shadeStats(P, level) {
   const st = rtStats(P), cls = CLASSES[P.classId];

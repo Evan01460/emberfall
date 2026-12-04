@@ -9,6 +9,8 @@ import { getMap } from '../src/world.js';
 import * as RU from '../src/rules.js';
 import { rtStats, enemyStats, calFor, mobHitFor, calcDamage, expectedTier, expectedUp, typicalPower, HP_SCALE } from '../src/units.js';
 import { fits } from '../src/data.js';
+import * as GR from '../src/growth.js';
+import { expectedBestiaryTier, activityXp } from '../src/units.js';
 
 // assumptions for an efficient player (per hour of play)
 const REAL_KILLS_PER_HOUR = 300, KILLS_PER_HOUR = 500, WALK_S_PER_NODE = 14, GATHER_HOURS_SHARE = 1;
@@ -65,6 +67,9 @@ if (process.argv[1] && process.argv[1].endsWith('balance.mjs')) {
       console.log(`PACING (about ${REAL_KILLS_PER_HOUR} kills an hour: an ~8 s fight plus walking and finding the next monster; no quests, no group play):`); for (const r of rows) console.log(r); }
     console.log('GOLD per hour of killing:'); for (const g of gold) console.log(`  level ${String(g.level).padStart(3)}  ${g.goldPerHour} g/h   (${g.killsToNext} kills to next level)`);
     const kx = xpForLevel(100) / killsPerLevel(100);   /* what one same-level kill is worth once xpSlow has done its work */ console.log('PARAGON (after level 100): same-level kills needed for a Paragon level'); for (const n of [0, 24, 49, 99]) console.log(`  Paragon ${String(n + 1).padStart(3)}  ${Math.round(paraNeed({ para: n }) / kx)} kills  (~${(paraNeed({ para: n }) / kx / (KILLS_PER_HOUR)).toFixed(1)} h of killing)`); console.log('  no last level: each costs ~8,000 more XP than the one before (+1% HP and damage each)');
+    console.log('GROWTH beyond levels (src/growth.js): what a rank costs in hours of a grinder\'s gold, and what the model expects of the hero at each level');
+    for (const L of [10, 30, 50, 75, 100]) { const r = Math.min(GR.TRAIN_MAX, Math.max(1, GR.trainUnlocked(L))), gph = GR.grindGoldPerHour(L); console.log(`  level ${String(L).padStart(3)}  ${GR.trainUnlocked(L)} ranks unlocked (model: ${(GR.trainUnlocked(L) / 2).toFixed(1)} each)  rank ${r} Might ${GR.trainCost('might', r).toLocaleString('en-US')}g = ${(GR.trainCost('might', r) / gph).toFixed(2)} h  ·  bestiary tier expected ${expectedBestiaryTier(L).toFixed(1)}  ·  Anvil rank ${Math.max(1, Math.floor(L / 10))} ${GR.workshopCost('anvil', Math.max(1, Math.floor(L / 10))).toLocaleString('en-US')}g  ·  a 14 min dungeon pays ${activityXp(L, 14)} XP`); }
+    console.log(`  the whole Training tree costs ${GR.DISCIPLINES.reduce((a, d) => a + GR.trainTotalCost(d.id), 0).toLocaleString('en-US')}g`);
     const byLvl = {}; for (const r of shop) (byLvl[Math.min(100, Math.round(r.level / 10) * 10)] ??= []).push(r); console.log('SHOP gear (cheapest piece per town band): hours of gold at that level');
     for (const [l, rs] of Object.entries(byLvl).sort((a, b) => a[0] - b[0])) { const r = rs.filter((x) => x.hoursOfGold != null).sort((a, b) => a.hoursOfGold - b.hoursOfGold)[0]; if (r) console.log(`  ~lvl ${l}: ${r.item} ${r.price}g = ${r.hoursOfGold} h of gold, power ${Math.round(r.power)}`); }
   }

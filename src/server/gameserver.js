@@ -20,16 +20,19 @@ import { RAID_ARENA_IDS, RAIDS } from '../raids.js';
 import { pvpMethods } from './pvp.js';
 import { requestMethods } from './requests.js';
 import { PROTOCOL } from '../version.js';
-import { ensureSkillState, eligibleTomes } from '../loadout.js';
+import { ensureSkillState, eligibleTomes, perkOf } from '../loadout.js';
 import { questPointVisible, QUESTS, stepIndex, questDone, eligible } from '../quests.js';
 import { ITEMS, CLASSES, ZONES, NODE_TYPES, RECIPES, RUMORS, BASE_CLASSES, ENEMIES, TOMES, MAX_LEVEL } from '../data.js';
 import { getMap, MAP_IDS, blockedAt, portalAt, portalDest, inSafeZone, stepMove, dist, PLAYER_SPEED, realmOf, TOWN_HOME } from '../world.js';
 import { createMarket, tickMarket, listItem, cancelListing, takeFromListing, valueOf, listingValue, trend, gearFactor, GOLD_RATE, WARE_MARKUP, VENDOR_DAILY_CAP } from '../economy.js';
 import * as R from '../rules.js';
+import { activityXp } from '../units.js';
+import * as G from '../growth.js';
 import { WARES, renownTier } from '../wares.js';
 import { DRAUGHT_FX } from '../custom.js';
 import { livingMethods } from './living.js';
 import { helpMethods } from './help.js';
+import { growthMethods } from './growthsrv.js';
 import { gimmickMethods } from './gimmicks.js';
 
 export const DAY_MS = 60000;
@@ -57,7 +60,7 @@ export class GameServer {
     this.nextId = state?.nextId ?? 1; this.orders = state?.orders ?? []; this.nextOrder = state?.nextOrder ?? 1;
     this.markets = { main: null, hollow: null };
     if (state) {
-      for (const P of Object.values(state.players)) { P.mail ??= []; ensureSkillState(P); R.normalizeGear(P); this.players.set(P.id, P); this.byName.set(P.name.toLowerCase(), P.id); }
+      for (const P of Object.values(state.players)) { P.mail ??= []; ensureSkillState(P); R.normalizeGear(P); G.ensureGrowth(P); this.players.set(P.id, P); this.byName.set(P.name.toLowerCase(), P.id); }
       this.markets = state.markets;
     } else {
       this.markets = { main: createMarket(this.rng, 'main'), hollow: createMarket(this.rng, 'hollow') };
@@ -278,6 +281,7 @@ export class GameServer {
   interactNpc(S, p) {
     const P = S.P;
     if (p.role === 'vendor') { S.vendor = { x: p.x, y: p.y, ware: p.ware ?? null }; return S.conn.send({ t: 'ui', panel: 'vendor', name: p.name, town: p.town ?? null, ware: this.wareView(p.ware, S.P) }); }
+    if (p.role === 'trainer') return this.openTrainer(S, p);
     if (p.role === 'tavern') { S.tavern = { x: p.x, y: p.y }; return S.conn.send({ t: 'ui', panel: 'tavern' }); }
     if (p.role === 'hidden') return this.offerHidden(S, p);
     if (p.role === 'graid') return S.conn.send({ t: 'ui', panel: 'graid', name: p.name, status: this.graidStatus(S) });
@@ -516,7 +520,7 @@ export class GameServer {
     if (!S.market || !this.marketOk(S, S.market.id) || S.dead) return this.toast(S, 'Step up to the board first.', 'bad');
     const P = S.P, mk = this.markets[S.market.id], it = ITEMS[m.itemId];
     if (!it || it.k === 'quest') return this.toast(S, 'Quest items cannot be traded.', 'bad');
-    if (mk.listings.filter((l) => l.sellerId === P.id).length >= 20) return this.toast(S, 'You may hold at most 20 listings.', 'bad');
+    const slots = R.listingSlots(P); if (mk.listings.filter((l) => l.sellerId === P.id).length >= slots) return this.toast(S, `You may hold at most ${slots} listings.`, 'bad');
     let qty = clamp(Math.floor(+m.qty) || 1, 1, 9999); const price = Math.round(+m.price);
     if (!(price >= 1 && price <= 1e7)) return this.toast(S, 'Set a sensible price.', 'bad');
     const fee = Math.ceil(price * (it.k === 'gear' ? 1 : qty) * R.feeRate(P));
@@ -561,7 +565,7 @@ export class GameServer {
   credit(playerId, gross, note) {
     const P = this.players.get(playerId); if (!P) return;
     P.gilt += gross; P.stats.profit += gross;
-    const ups = R.isMerchant(P) ? R.gainXp(P, 3 + gross / 25) : [];
+    const ups = R.isMerchant(P) ? R.gainXp(P, activityXp(P.level, 0.1 + Math.min(3, gross / (G.grindGoldPerMinute(P.level) || 1)))) : [];   /* a sale is worth the minutes of grinding its gold would have taken */
     const S = this.sessions.get(playerId);
     if (S) { this.toast(S, ` ${note} for ${gross}g`, 'good'); if (ups.length) this.toast(S, `* Level ${ups.at(-1)}!`, 'good'); R.checkHints(P); this.touch(S); }
     else { P.mail.push(` ${note} for ${gross}g`); if (P.mail.length > 25) P.mail.shift(); }
@@ -611,14 +615,14 @@ export class GameServer {
   finishHaggle(S) {
     const { c, h, item } = S.haggle; S.haggle = null; const P = S.P;
     if (h.walked) { S.conn.send({ t: 'haggle.done', ok: false, msg: `${c.name} walks away.` }); return; }
-    const price = Math.round(h.base * h.mult);
+    const price = Math.round(h.base * h.mult * (1 + (perkOf(P).customer ?? 0)));     // a Gilded Signboard (or a path) makes walk-in customers pay a little more
     if (ITEMS[item.itemId].k === 'gear') {
       const g = P.gear.find((x) => x.uid === item.uid); if (!g || R.isEquipped(P, g.uid)) return S.conn.send({ t: 'haggle.done', ok: false, msg: 'The item is gone.' });
       P.gear.splice(P.gear.indexOf(g), 1);
     } else if (!R.removeItem(P, item.itemId, 1)) return S.conn.send({ t: 'haggle.done', ok: false, msg: 'The item is gone.' });
     P.gilt += price; P.stats.profit += price;
     if (h.mult > 0.95) P.stats.haggleWins++;
-    const ups = R.gainXp(P, 8 + Math.round(h.mult * 10) + (R.isMerchant(P) ? 6 : 0));
+    const ups = R.gainXp(P, activityXp(P.level, 0.5 + h.mult * 0.5 + (R.isMerchant(P) ? 0.3 : 0)));
     S.conn.send({ t: 'haggle.done', ok: true, price, msg: `${c.name} pays ${price}g.`, levelUps: ups });
     this.afterChange(S);
   }
@@ -687,7 +691,7 @@ export class GameServer {
     else { const c = Math.min(units.length, R.lockedStack(P, o.itemId)); if (c) P.crafted[o.itemId] -= c; R.removeItem(P, o.itemId, units.length); if (poster) R.addItem(poster, o.itemId, units.length); }
     P.gilt += pay; P.stats.profit += pay; o.left -= units.length; if (o.kind !== 'bot') o.escrow = Math.max(0, o.escrow - pay);
     if (o.left <= 0) this.orders.splice(this.orders.indexOf(o), 1);
-    const ups = R.gainXp(P, 4 + units.length * 4); if (ups.length) this.toast(S, `* Level ${ups.at(-1)}!`, 'good');
+    const ups = R.gainXp(P, activityXp(P.level, 0.4 + units.length * 0.25)); if (ups.length) this.toast(S, `* Level ${ups.at(-1)}!`, 'good');
     this.toast(S, `Delivered ${units.length}× ${it.n} to ${o.byName} for ${pay}g.`, 'good');
     if (poster) { const note = `${P.name} delivered ${units.length}× ${it.n} to your ${o.kind} order.`; const PS = this.sessions.get(poster.id); if (PS) { this.toast(PS, ' ' + note, 'good'); this.touch(PS); } else poster.mail.push(' ' + note); }
     R.checkHints(P); this.afterChange(S); this.pushMarket('main'); this.pushMarket('hollow');
@@ -865,4 +869,4 @@ export class GameServer {
   on_who(S) { S.conn.send({ t: 'who', players: [...this.sessions.values()].map((o) => ({ n: o.P.name, c: o.P.classId, l: o.P.level, map: getMap(o.map).name })) }); }
 }
 
-Object.assign(GameServer.prototype, gimmickMethods, combatMethods, progressMethods, liveMethods, raidMethods, bossMethods, serpentMethods, kitMethods, upgradeMethods, adventureMethods, scriptMethods, pvpMethods, requestMethods, livingMethods, helpMethods);
+Object.assign(GameServer.prototype, gimmickMethods, combatMethods, progressMethods, liveMethods, raidMethods, bossMethods, serpentMethods, kitMethods, upgradeMethods, adventureMethods, scriptMethods, pvpMethods, requestMethods, livingMethods, helpMethods, growthMethods);

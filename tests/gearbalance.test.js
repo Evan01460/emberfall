@@ -4,12 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../src/rules.js';
 import { ITEMS, ZONES, fits } from '../src/data.js';
-import { rtStats, enemyStats, mobHitFor, calcDamage, refPlayer, gearReliance, expectedTier, expectedUp, typicalPower, hitsToKill, HP_SCALE } from '../src/units.js';
+import { rtStats, enemyStats, mobHitFor, calcDamage, refPlayer, gearReliance, expectedTier, expectedUp, expectedTrain, typicalPower, hitsToKill, HP_SCALE } from '../src/units.js';
 import { GameServer } from '../src/server/gameserver.js';
 
 const SL = ['weapon', 'head', 'chest', 'legs', 'feet', 'ring', 'charm'];
 function player(L, geared, cls = 'warrior', up = expectedUp(L), para = 0) {
-  const P = R.newPlayer({ id: 'x', name: 'x', classId: cls }); P.level = L; P.para = para;
+  const P = R.newPlayer({ id: 'x', name: 'x', classId: cls }); P.level = L; P.para = para; P.train = expectedTrain(L);   // (the model's hero has done about half of the Training his level allows)
   const t = geared ? expectedTier(L) : null;
   if (t) for (const s of SL) { let best = null, bs = -1; for (const [id, it] of Object.entries(ITEMS)) { if (!id.startsWith(`${t}_`) || it.slot !== s || !fits(id, cls)) continue; const sc = (it.atk ?? 0) * 3 + (it.def ?? 0) * 2 + (it.hp ?? 0) / 5; if (sc > bs) { bs = sc; best = id; } } if (best) R.equip(P, R.addGear(P, { id: best, q: 0.85, up }).uid); }
   return rtStats(P);

@@ -29,7 +29,7 @@ import { drawBoss } from './bossview.js';
 import { serpentItems } from './serpentview.js';
 import { showGearPlate, hideGearPlate } from './gearplate.js';
 
-const NPC_COLORS = { vendor: '#8a5a2b', lore: '#3d5a8a', tavern: '#8a3d3d', hidden: '#6a3d8a' };
+const NPC_COLORS = { trainer: '#a8472b', vendor: '#8a5a2b', lore: '#3d5a8a', tavern: '#8a3d3d', hidden: '#6a3d8a' };
 const NPC_CLS = (id) => (id.includes('vendor') ? 'merchant' : id.includes('warden') ? 'warrior' : id.includes('innkeeper') ? 'blacksmith' : id.includes('keeper') ? 'archivist' : id.includes('broker') ? 'broker' : id.includes('brew') ? 'alchemist' : id.includes('stranger') ? 'desperado' : 'warrior');
 const flipCache = new WeakMap();
 const SEARCHABLE = { berrybush: 'Berry bush (pick)', mushroomring: 'Fairy ring (step in)', beehive: 'Beehive (harvest)', fishspot: 'Fishing spot (cast / reel in)', scarecrow: 'Scarecrow (read)', signpost: 'Signpost (read)', cookfire: 'Cooking fire (cook a meal)', barrel: 'Barrel (search)', crates: 'Crates (search)', bookshelf: 'Bookshelf (search)', coalbin: 'Coal bin (search)', herbs: 'Herb rack (gather)', potions: 'Potion shelf (search)', cart: 'Old cart (search)', rack: 'Weapon rack (search)', grave: 'Grave (search)', well: 'Well (drink)', bench: 'Bench (rest)', fountain: 'Fountain (toss a coin)' };

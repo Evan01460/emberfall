@@ -17,6 +17,7 @@ import { dayPhase, isNight } from '../world.js';
 import { openWorldMap } from './worldmap.js';
 import { startUpgrade, showUpgradeResult } from './upgradeui.js';
 import { openAdventure, onAdvList, onAdvCur, onRecall, paintTracker } from './adventureui.js';
+import { openGrowth } from './growthui.js';
 import { openCharacter, openWindow, closeWindow, closeAll, refreshWindow, isOpen, topWindow, showDialog, showSecret, showSecretDone, showLegends, showLoot, openWaystone, openRaid, openRaid2, openGraid, openBounty, showLeaderboard, openVendor, openTavern, openCraft, openExchange, updateExchange, startForge, startBrew, showCraftResult, startHaggle, openHelp } from './panels.js';
 import { ingest, syncProjectiles, hooks as fxHooks } from './fx.js';
 import { h, $, toast, modal } from '../ui-lib.js';
@@ -178,7 +179,7 @@ function enter({ net, welcome }) {
   view = new WorldView(canvas); view.setMap(G.map); setTimeout(() => prefetch(neighboursOf(G.map)), 600);
   view.onPrompt = setPrompt; view.onClickPlayer = (p, e) => playerMenu(p, e);
   buildHud(app, { character: () => openCharacter(), journal: () => openCharacter('journal'), help: openHelp, worldmap: () => openWorldMap(), adventure: () => openAdventure(), recall: () => G.net.send({ t: 'recall' }), leave: leave, escape: () => { const t = topWindow(); if (t) closeWindow(t); }, touchKey: (k, d) => { view.keys[k] = d; }, interact: () => view.interact(), touchAttack: (d) => { view.touchAtk = d; }, touchSkill: (i) => view.useSkill(i), touchDodge: () => view.dodge() });
-  G.refresh = refreshWindow; G.openAscend = () => openCharacter('ascend'); G.openTrading = () => openCharacter('trading'); G.reqs = []; G.crafters = []; G.buffs = {}; G.guild = null; G.guildLoaded = false;
+  G.refresh = refreshWindow; G.openAscend = () => openCharacter('ascend'); G.openGrowth = (tab) => openGrowth({ tab }); G.openTrading = () => openCharacter('trading'); G.reqs = []; G.crafters = []; G.buffs = {}; G.guild = null; G.guildLoaded = false;
   listen(document, 'click', (e) => { if (e.target.closest?.('.btn, .choice, .chat-tab')) sfx('click', 30); });
   wire(net); updateHud(); setTimeout(() => { if (running) startTutorial(G.me); }, 1800);
   for (const m of welcome.mail ?? []) toast(m, 'good');
@@ -225,7 +226,7 @@ function wire(net) {
     G.me = m.me; updateHud();
     // re-render open windows with fresh inventory, but never while the player is typing in one
     const typing = document.activeElement?.closest?.('.win-body') && /INPUT|SELECT/.test(document.activeElement.tagName);
-    if (!typing) for (const w of ['character', 'craft', 'vendor', 'trade', 'exchange']) if (isOpen(w)) refreshWindow(w);
+    if (!typing) for (const w of ['character', 'craft', 'vendor', 'trade', 'exchange', 'growth']) if (isOpen(w)) refreshWindow(w);
   });
   net.on('correct', (m) => { G.pos.x = m.x; G.pos.y = m.y; });
   net.on('map', (m) => {
@@ -251,6 +252,7 @@ function wire(net) {
       case 'raid2': return openRaid2(m);
       case 'graid': return openGraid(m);
       case 'bounty': return openBounty(m);
+      case 'trainer': return openGrowth(m);
       case 'dialog': return showDialog(m);
       case 'secret': return showSecret(m);
       default: return undefined;

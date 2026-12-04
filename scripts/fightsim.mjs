@@ -7,7 +7,7 @@
 import { GameServer } from '../src/server/gameserver.js';
 import { CLASSES, SKILLS, ZONES, ITEMS, PATHS, ENEMIES, MOVES, fits } from '../src/data.js';
 import { loadoutOf } from '../src/loadout.js';
-import { expectedTier, expectedUp, expectedParagon, dmgFactor, enemyStats, mobHitFor, typicalPower, hitsToKill, refPlayer, calFor } from '../src/units.js';
+import { expectedTier, expectedUp, expectedParagon, expectedTrain, expectedDealt, expectedTaken, dmgFactor, enemyStats, mobHitFor, typicalPower, hitsToKill, refPlayer, calFor } from '../src/units.js';
 import * as R from '../src/rules.js';
 import { PLAYER_SPEED } from '../src/world.js';
 
@@ -43,7 +43,7 @@ fresh();
 
 export function fight(v, L, role, gear) {
   fresh();
-  P.classId = v.cls; P.level = L; P.para = gear === 'expected' ? expectedParagon(L) : 0; P.gear = []; P.equip = Object.fromEntries(Object.keys(P.equip).map((k) => [k, null])); P.asc = v.path ? { path: v.path, mastery: null } : undefined; P.learned = []; P.loadout = null;
+  P.classId = v.cls; P.level = L; P.para = gear === 'expected' ? expectedParagon(L) : 0; P.train = expectedTrain(L);   /* the expected hero has bought about half of the Training their level allows */ P.gear = []; P.equip = Object.fromEntries(Object.keys(P.equip).map((k) => [k, null])); P.asc = v.path ? { path: v.path, mastery: null } : undefined; P.learned = []; P.loadout = null;
   if (v.path && L >= 16) P.asc.mastery = PATHS[v.path].masteries?.[0]?.id ?? null;
   const tier = gear === 'expected' ? expectedTier(L) : null;
   if (tier) for (const sl of SLOTS) { const id = piece(tier, sl, v.cls); if (id) R.equip(P, R.addGear(P, { id, q: 0.85, up: expectedUp(L) }).uid); }
@@ -117,8 +117,8 @@ export function audit(v, L, gear) {
   res.maxHp = d.maxHp; res.def = d.def; res.atk = d.atk; res.kit = d.kit;
   for (const role of ROLES) {
     const mons = monstersAt(L, role); if (!mons.length) { res[role] = null; continue; }
-    const dps = (m) => Math.max(1, d.dps * dmgFactor(d.atk, m.def) / dmgFactor(d.atk, d.enemyDef));
-    const ttk = mons.map((m) => m.hp / dps(m)), hit = mons.map((m) => 100 * mobHitFor({ atk: m.atk, atk0: m.atk, level: m.level, role }, m.power, d.rt) * 1.3 * 10 / d.maxHp);
+    const dps = (m) => Math.max(1, d.dps * expectedDealt(L) * dmgFactor(d.atk, m.def) / dmgFactor(d.atk, d.enemyDef));   // (the Bestiary: the expected hero knows the families of the road)
+    const ttk = mons.map((m) => m.hp / dps(m)), hit = mons.map((m) => 100 * mobHitFor({ atk: m.atk, atk0: m.atk, level: m.level, role }, m.power, d.rt) * expectedTaken(L) * 1.3 * 10 / d.maxHp);
     res[role] = { ttk: median(ttk), ttkMax: Math.max(...ttk), hitPct: median(hit), dps: median(mons.map(dps)), n: mons.length };
   }
   return res;

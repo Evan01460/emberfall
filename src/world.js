@@ -214,6 +214,7 @@ function buildTown() {
   pt(m, 'npc', 'vendor', 22, 14, { name: 'Pell the Vendor', icon: '', role: 'vendor', ware: 'town', town: 'Lanternfall', lines: ['Raw goods at honest prices! Ore, coal, hide, herbs, ink, parchment — I sell high and buy low, so check the Exchange first.'] });
   pt(m, 'npc', 'warden', 29, 21, { name: 'Warden Hale', icon: '', role: 'lore', lines: ['Welcome to Lanternfall. Fighters bring back what the wilds hide; smiths and brewers turn it into gear; merchants move it. Nobody here thrives alone.', 'East: the Whispering Quarry. West: Gloomwood. South: the Drowned Archive — and rumour says it sits on a sealed gate to somewhere else.'] });
   pt(m, 'npc', 'innkeeper', 9, 26, { name: 'Marta the Innkeeper', icon: '', role: 'tavern' });
+  pt(m, 'npc', 'trainer', 36, 25, { name: 'Drillmaster Korvan', icon: '', role: 'trainer', lines: ['Levels are what the world gives you. Strength is what you take from it.'] });
   pt(m, 'npc', 'broker_figure', 29, 6, { name: 'The Veiled Broker', icon: '', role: 'hidden', hidden: 'broker' });
   pt(m, 'npc', 'brewmaster', 43, 7, { name: 'Old Brewmaster', icon: '', role: 'hidden', hidden: 'transmuter' });
   pt(m, 'npc', 'stranger', 13, 28, { name: 'Corner-Table Stranger', icon: '', role: 'hidden', hidden: 'desperado' });
@@ -441,6 +442,7 @@ const LM = {
     if (style === 'grove') for (let k = 0; k < 14; k++) { const tx = x0 + rng.int(0, W - 1), ty = y0 + rng.int(8, 16); if (Math.abs(tx - x) > 3 && Math.abs(ty - (y0 + 11)) > 2 && tileAt(m, tx, ty) === T.GRASS && !m.decor.some((d) => d.x === tx && d.y === ty)) set(m, tx, ty, T.TREE); }
     pt(m, 'waystone', 'waystone', x + 1, y0 + 12, { name: 'Waystone' });
     pt(m, 'npc', 'vendor', x - 5, y0 + 11, { name: L.vendor ?? 'Village Vendor', role: 'vendor', ware: L.ware ?? null, town: L.town ?? null, lines: ['Fair prices. Fairer than the city, some say.'] });
+    pt(m, 'npc', 'trainer', x - 2, y0 + 10, { name: L.trainer ?? 'Veteran Trainer', role: 'trainer', lines: ['Coin well spent here stays with you for life.'] });
     pt(m, 'npc', 'inn', x + 6, y0 + 11, { name: L.inn ?? 'Innkeeper', role: 'tavern', inn: L.innName ?? null });
     pt(m, 'npc', 'elder', x + 11, y0 + 11, { name: L.elder ?? 'Village Elder', role: 'lore', lines: L.lines ?? ['Travellers are always welcome. The roads are getting worse.'] });
     if (L.rumor) pt(m, 'npc', 'traveller', x - 11, y0 + 11, { name: L.traveller ?? 'Traveller', role: 'lore', lines: [L.rumor] });
@@ -468,6 +470,7 @@ const LM = {
     pt(m, 'npc', 'armourer', x0 + 33, y0 + 24, { name: 'Master Brennick, Royal Armourer', role: 'vendor', ware: L.ware, town: 'Aurelion', lines: ['Royal steel, royal prices.'] });
     pt(m, 'npc', 'apothecary', x0 + 38, y0 + 24, { name: 'Sister Maren, Court Apothecary', role: 'vendor', ware: L.apoth, town: 'Aurelion Court', lines: ['Everything is brewed within the hour.'] });
     pt(m, 'npc', 'innkeeper', x0 + 7, y0 + 24, { name: 'Gilda of the Crown Inn', role: 'tavern', inn: 'The Gilded Crown' });
+    pt(m, 'npc', 'trainer', x0 + 18, y0 + 22, { name: 'Royal Drillmaster Aldric', role: 'trainer', lines: ['The crown pays for the finest instruction. You pay for the rest.'] });
     for (const b of [cath, barr, inn, shop]) pt(m, 'chest', `cchest${b.x}`, b.x + 2, b.y + 2, { name: 'Cupboard' });
     m.safe.push({ x: x0 - 1, y: y0 - 2, w: W + 2, h: H + 3 });
     return { x, y: y0 + 31, village: { x: x - 15, y: y - 8, w: 30, h: 20 } };

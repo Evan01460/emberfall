@@ -4,7 +4,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { Rng } from '../rng.js';
 import { ENEMIES, ZONES, ITEMS, AFFIXES, TOMES, SKILLS, NODE_TYPES, CLASSES, BASE_CLASSES, PATHS, HP_SCALE } from '../data.js';
-import { rtStats } from '../units.js';
+import { rtStats, activityXp } from '../units.js';
 import { valueOf } from '../economy.js';
 import { getMap, dist, TW } from '../world.js';
 import { eligibleTomes } from '../loadout.js';
@@ -91,7 +91,7 @@ export const liveMethods = {
   raidExit() { const g = getMap('emberwaste').points.find((p) => p.role === 'raid'); return [g.x, g.y + 1.5]; },
   raidLoot(S) {
     const P = S.P, got = []; P.stats.raids = (P.stats.raids ?? 0) + 1;
-    const gilt = this.rng.int(800, 1200); P.gilt += gilt; got.push(`${gilt}g`); const xp = R.gainXp(P, 2500); if (xp.length) this.toast(S, `* Level ${xp.at(-1)}!`, 'good');
+    const gilt = this.rng.int(800, 1200); P.gilt += gilt; got.push(`${gilt}g`); const xp = R.gainXp(P, activityXp(P.level, 30)); if (xp.length) this.toast(S, `* Level ${xp.at(-1)}!`, 'good');
     const gearId = this.rng.pick(['sun_blade', 'sun_maul', 'sun_rod', 'sun_aegis', 'hollow_blade', 'hollow_aegis']), t3 = Object.entries(GEAR_FX).filter(([, f]) => f.tier === 3 && f.slots.includes(ITEMS[gearId].slot)).map(([id]) => id);
     const g = R.addGear(P, { id: gearId, q: this.rng.range(0.78, 0.96), affix: this.rng.pick(AFFIXES).id, fx: t3.length ? [{ id: this.rng.pick(t3), k: 1.15 }] : [], cname: `Tyrant's ${ITEMS[gearId].n}` }); got.push(R.gearName(g));
     if (this.rng.chance(0.6)) { R.addItem(P, 'starmetal', 1); got.push('Starmetal Shard'); }
@@ -111,12 +111,12 @@ export const liveMethods = {
     const rng = new Rng(hashStr(P.id) ^ (day * 2654435761)), L = P.level, offers = [];
     const zones = Object.values(ZONES).filter((z) => z.enemies.length && !SECRET_ZONES.has(z.id) && z.lvl <= L + 2 && z.lvl >= Math.max(1, L - 9)), zs = zones.length ? zones : [ZONES.greenmeadow];
     const z = rng.pick(zs), e = rng.pick(z.enemies), n1 = rng.int(6, 12);
-    offers.push({ type: 'kill', key: e, need: n1, text: `Slay ${n1} ${ENEMIES[e].name}`, gilt: Math.round((12 + L * 3) * n1), xp: Math.round((25 + L * 12) * n1 / 3) });
+    offers.push({ type: 'kill', key: e, need: n1, text: `Slay ${n1} ${ENEMIES[e].name}`, gilt: Math.round((12 + L * 3) * n1), xp: activityXp(L, 0.4 * n1) });
     const z2 = rng.pick(zs), pool2 = z2.enemies.filter((x) => x !== e), e2 = rng.pick(pool2.length ? pool2 : z2.enemies), n2 = rng.int(4, 9);
-    offers.push({ type: 'kill', key: e2, need: n2, text: `Slay ${n2} ${ENEMIES[e2].name}`, gilt: Math.round((16 + L * 3.5) * n2), xp: Math.round((30 + L * 14) * n2 / 3) });
+    offers.push({ type: 'kill', key: e2, need: n2, text: `Slay ${n2} ${ENEMIES[e2].name}`, gilt: Math.round((16 + L * 3.5) * n2), xp: activityXp(L, 0.45 * n2) });
     const nodeTypes = Object.entries(NODE_TYPES).filter(([, d]) => (ITEMS[d.item]?.tier !== 'hollow')); const [, nd] = rng.pick(nodeTypes), n3 = rng.int(8, 16);
-    offers.push({ type: 'gather', key: nd.item, need: n3, text: `Gather ${n3} ${ITEMS[nd.item].n}`, gilt: Math.round((8 + L * 2) * n3), xp: Math.round((12 + L * 5) * n3 / 2) });
-    if (R.isCrafter(P)) { const n4 = rng.int(3, 6); offers.push({ type: 'craft', key: 'any', need: n4, text: `Craft ${n4} items at your station`, gilt: Math.round((40 + L * 8) * n4), xp: Math.round((40 + L * 10) * n4 / 2) }); }
+    offers.push({ type: 'gather', key: nd.item, need: n3, text: `Gather ${n3} ${ITEMS[nd.item].n}`, gilt: Math.round((8 + L * 2) * n3), xp: activityXp(L, 0.3 * n3) });
+    if (R.isCrafter(P)) { const n4 = rng.int(3, 6); offers.push({ type: 'craft', key: 'any', need: n4, text: `Craft ${n4} items at your station`, gilt: Math.round((40 + L * 8) * n4), xp: activityXp(L, 1.2 * n4) }); }
     const have = new Set(kept.map((x) => `${x.type}:${x.key}`));
     const list = [...kept, ...offers.filter((o) => !have.has(`${o.type}:${o.key}`)).map((o) => ({ id: nextId++, got: 0, accepted: false, ...o }))];
     P.bounties = { day, list, nextId }; return P.bounties;
@@ -237,7 +237,7 @@ export const liveMethods = {
   },
   graidLoot(S, g) {
     const P = S.P, got = []; P.stats.graids = (P.stats.graids ?? 0) + 1;
-    P.gilt += 1500; got.push('1500g'); R.gainXp(P, 4000); this.guildXp(S, 600);
+    P.gilt += 1500; got.push('1500g'); R.gainXp(P, activityXp(P.level, 45)); this.guildXp(S, 600);
     const t4 = Object.entries(GEAR_FX).filter(([, f]) => f.tier === 4).map(([id]) => id), gearId = this.rng.pick(['sun_blade', 'sun_maul', 'sun_rod', 'sun_aegis', 'hollow_blade', 'hollow_aegis']), slot = ITEMS[gearId].slot, ok = t4.filter((id) => GEAR_FX[id].slots.includes(slot));
     const gg = R.addGear(P, { id: gearId, q: this.rng.range(0.85, 0.99), affix: this.rng.pick(AFFIXES).id, fx: ok.length ? [{ id: this.rng.pick(ok), k: 1.2 }] : [], cname: `Titan-forged ${ITEMS[gearId].n}`, by: g?.name ? `the ${g.name} guild` : undefined }); got.push(R.gearName(gg));
     if (this.rng.chance(0.7)) { R.addItem(P, 'starmetal', 1); got.push('Starmetal Shard'); }

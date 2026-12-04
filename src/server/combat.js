@@ -6,6 +6,7 @@
 import { clamp } from '../rng.js';
 import { ITEMS, ENEMIES, CLASSES, SKILLS, BASICS, MOVES, ZONES } from '../data.js';
 import { getMap, blockedAt, inSafeZone, realmOf, dist, TS, TOWN_HOME } from '../world.js';
+import * as G from '../growth.js';
 import { rtStats, enemyStats, shadeStats, enemyLevel, computeRewards, calcDamage, mobHit, mobHitFor, calFor } from '../units.js';
 import { HP_SCALE } from '../data.js';
 import { loadoutOf, basicOf, comboOf, perkOf } from '../loadout.js';
@@ -41,7 +42,7 @@ export const combatMethods = {
   classSkills(S) { return loadoutOf(S.P).map((id) => (id ? SKILLS[id] : null)); },
   inCombat(S) { return this.now() - S.lastHurt < REGEN_DELAY || this.now() - S.lastAct < 3000; },
   // Fighting above your level is punished both ways: you deal much less and they deal more.
-  gapMult(mob, S) { const g = (mob?.level ?? 0) - S.P.level; return g > 0 ? 1 + 0.1 * g : 1; },
+  gapMult(mob, S) { const g = (mob?.level ?? 0) - S.P.level; return (g > 0 ? 1 + 0.1 * g : 1) * (mob?.key ? G.bstTaken(S.P, mob.key) : 1); },   // a bigger monster hits harder; one whose family you have studied hits softer (Bestiary)
   buffOf(S) { const b = S.buff; return b && this.now() < b.until ? b : null; },
   healBonus(S) { return (S.rt.status?.healMult ?? 0) + (perkOf(S.P).heal ?? 0); },
   allies(S, radius) {
@@ -304,6 +305,7 @@ export const combatMethods = {
     const now = this.now(), d = ENEMIES[t.key] ?? {};
     let mult = this.damageMult(S, t, type, sk);
     const gap = (t.level ?? 0) - S.P.level; if (gap > 0) mult *= Math.max(0.12, 1 - 0.13 * gap);
+    mult *= G.bstDealt(S.P, t.key);                                       // Bestiary: you hit a family you have hunted harder
     const crit = this.rng.chance(this.critChance(S, sk)); if (crit) mult *= 1.6;
     const mag = sk?.mag ?? 0, res = (ty) => (t.res?.[ty] ?? d.res?.[ty] ?? 1);
     let dmg;
@@ -423,6 +425,7 @@ export const combatMethods = {
       const gb = this.guildXpBonus?.(S.P) ?? 0; if (gb) rw.xp = Math.round(rw.xp * (1 + gb)); this.guildXp?.(S, mob.boss ? 12 : mob.elite ? 6 : 1);
       const tome = R.rollTome(S.P, mob.key, mob.boss || mob.elite, this.rng); if (tome) rw.drops[`tome_${tome}`] = 1;
       const uniq = R.rollUniques(S.P, mob.key, this.rng, this.guildXpBonus?.(S.P) ?? 0); for (const id of uniq) this.toast(S, `* UNIQUE DROP: ${ITEMS[id].n}!`, 'secret');
+      { const b = G.bstAdd(S.P, mob); if (b?.up) this.toast(S, `* Bestiary: ${G.familyName(b.fam)} - ${G.BST_NAMES[b.tier - 1]} (+${Math.round(G.BST_DEALT * b.tier * 1000) / 10}% damage, -${Math.round(G.BST_TAKEN * b.tier * 100)}% damage taken)`, 'secret'); }
       S.lastKillAt = now; if (S.rt.status?.stacks) S.voidStacks = Math.min(S.rt.status.stacks.max, (S.voidStacks ?? 0) + 1);
       this.questKill?.(S, mob); this.livingKill?.(S, mob); this.bountyEvent?.(S, 'kill', mob.key); if (mob.worldBoss) this.worldBossLoot?.(S); this.dungeonClear?.(S, mob); this.advKill?.(S, mob);
       const ups = R.applyKill(S.P, { rewards: rw, lowHp: S.hp < S.rt.maxHp * 0.25 });

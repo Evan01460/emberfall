@@ -3,6 +3,7 @@
 // hash for the browser-hosted world, a server HMAC signature for the Node host); this adds sanity limits and installs it.
 import { newPlayer, addGear, addItem, normalizeGear } from '../rules.js';
 import { CLASSES, MAX_LEVEL } from '../data.js';
+import { ensureGrowth, capGrowth } from '../growth.js';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 export function installRestored(srv, r, pw = undefined) {
@@ -12,7 +13,7 @@ export function installRestored(srv, r, pw = undefined) {
   const base = newPlayer({ id: `u${srv.nextId++}`, name: r.name, classId: r.classId });
   const P = Object.assign(base, clone(r), { id: base.id, mail: [], gilt: Math.max(0, Math.min(+r.gilt || 0, 5e6)), guild: null });
   if (pw !== undefined) P.pw = pw;
-  normalizeGear(P);
+  normalizeGear(P); ensureGrowth(P); capGrowth(P);          // ranks, bestiary and workshops must be whole numbers inside their range, and no higher than the restored level has unlocked
   for (const k of Object.keys(P.items ?? {})) if (!(P.items[k] > 0)) delete P.items[k];
   srv.players.set(P.id, P); srv.byName.set(key, P.id);
   if (CLASSES[P.classId].mythic) srv.mythics[P.classId] = { pid: P.id, name: P.name, at: Date.now() };

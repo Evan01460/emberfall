@@ -6,6 +6,7 @@ import { ZONES, ENEMIES, ITEMS, NODE_TYPES } from '../data.js';
 import { GOLD_RATE } from '../economy.js';
 import { folkById, folkPos, sayFor, ROLE_TITLE } from '../living.js';
 import * as R from '../rules.js';
+import { activityXp } from '../units.js';
 
 const DAY_MS = 86400000, mixh = (a, b, c) => { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 1274126177)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const strSeed = (s) => { let h = 7; for (let i = 0; i < String(s).length; i++) h = (h * 31 + String(s).charCodeAt(i)) | 0; return Math.abs(h); };
@@ -15,7 +16,7 @@ const GATHER_ITEMS = ['herb', 'hide', 'berries', 'fish', 'honey', 'coal', 'ore']
 // today's errand for a village: deterministic from the map and the date, so every player of that village sees the same offer
 export function errandFor(mapId, day) {
   const r = (k) => mixh(strSeed(mapId), day, k), z = ZONES[mapId] ?? { lvl: 1 }, L = Math.max(1, z.lvl), kind = ['gather', 'slay', 'deliver'][Math.floor(r(1) * 3)];
-  const e = { kind, day, L, gold: Math.round((50 + L * 16) * GOLD_RATE), xp: Math.round(70 + L * 30) };
+  const e = { kind, day, L, gold: Math.round((50 + L * 16) * GOLD_RATE), xp: activityXp(L, 6) };
   if (kind === 'gather') { const nodes = [...new Set(getMap(mapId).points.filter((p) => p.kind === 'node').map((p) => NODE_TYPES[p.node]?.item).filter(Boolean))]; const pool = nodes.length ? nodes : GATHER_ITEMS; e.item = pool[Math.floor(r(2) * pool.length)]; e.n = 4 + Math.floor(r(3) * 5); }
   else if (kind === 'slay') e.n = 5 + Math.floor(r(2) * 6);
   else { e.n = 1; e.tgtKind = ['peddler', 'bard', 'guard'][Math.floor(r(2) * 3)]; }

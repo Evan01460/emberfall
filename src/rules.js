@@ -8,7 +8,8 @@ import { SLOTS } from './gearsets.js';
 import { RAIDS } from './raids.js';
 import { ITEMS, RECIPES, CLASSES, HINTS, AFFIXES, NODE_TYPES, COMBAT_CLASSES, MAX_LEVEL, gradeOf, ENEMIES } from './data.js';
 import { valueOf, vendorBuyPrice, vendorSellPrice } from './economy.js';
-import { xpForLevel, rtStats } from './units.js';
+import { xpForLevel, rtStats, activityXp } from './units.js';
+import { ensureGrowth, grindGoldPerMinute } from './growth.js';
 import { UNIQUE_DROPS } from './uniques.js';
 import { GEAR_FX, FX_BY_FORM, customName, customDiff, fxStrength, enchantSlots, craftSlots, canCustomise, craftTier } from './custom.js';
 import { ensureSkillState, resetForNewClass, eligibleTomes, loadoutOf, statusOf, perkOf } from './loadout.js';
@@ -22,6 +23,7 @@ export function newPlayer({ id, name, classId = 'warrior' }) {
     stats: { kills: 0, battles: 0, wins: 0, clashWins: 0, lowSpWins: 0, pagesFound: 0, ingots: 0, profit: 0, haggleWins: 0, masterworks: 0, crafted: 0, perfectBrews: 0, starmetalFound: 0, hollowVisits: 0, reflectionsSlain: 0, ichor: 0, gathered: 0, duelWins: 0, duelLosses: 0, distance: 0 },
     flags: {}, journal: [], rumorsHeard: 0, pendingGilt: 0, cooldowns: {}, crafted: {},
     asc: { path: null, mastery: null }, learned: [], loadout: null, quests: {}, titles: [], ways: [], qlog: [], pot: {}, flasks: [],
+    train: {}, bst: {}, shop: {},          // Training ranks, Bestiary points per creature family, Workshop ranks (growth.js)
   };
   const starter = { warrior: 'iron_sword', mage: 'focus_rod', archer: 'short_bow', blacksmith: 'iron_mace', alchemist: 'focus_rod', merchant: 'hunting_spear' }[classId] ?? 'iron_sword';
   const w = addGear(P, { id: starter, q: 0.4 }), a = addGear(P, { id: 'leather_coat', q: 0.4 });
@@ -160,6 +162,8 @@ export function scoreForge(P, r, spec, times, elapsedMs, extra = null) {
   return { scores, heat, quench, medium, q: clamp(raw * (1 - r.diff * 0.22) + P.level * 0.005, 0, 1) };
 }
 
+// What one craft is worth: a minute or so of the work at the RECIPE's level (a level-1 ingot is worth little to a level-60 smith), x1.5 variety like every other activity.
+const craftXp = (P, r, extra = 0) => activityXp(Math.max(1, Math.min(P.level, r.lvl ?? 1)), Math.max(0.15, 0.5 + (r.diff ?? 0.3) * 2 + extra));
 export function finishForge(P, r, q, rng, extra = {}) {
   const it = ITEMS[r.out], soul = P.classId === 'soulsmith', st = statusOf(P), pk = perkOf(P);
   if (soul) q = Math.max(q, 0.45);
@@ -188,7 +192,7 @@ export function finishForge(P, r, q, rng, extra = {}) {
     if (r.out.endsWith('ingot')) P.stats.ingots += n;
   }
   P.stats.crafted++;
-  out.levelUps = gainXp(P, 8 + r.diff * 40 + q * 12);
+  out.levelUps = gainXp(P, craftXp(P, r, q * 0.4));
   return out;
 }
 
@@ -217,22 +221,22 @@ export function brewAdd(P, b, rng) {
 export function finishBrew(P, r, b, rng = null) {
   const out = { items: [], levelUps: [], burst: b.burst, purity: b.purity };
   if (!b.burst && r.custom) {
-    const st = statusOf(P), pk = perkOf(P), n = Math.max(1, Math.min(5, b.potency) + (st?.bottles ?? 0) + (rng && rng.chance(pk.bottle ?? 0) ? 1 : 0)), q = 0.8 + 0.7 * (b.purity ?? 0.4), k = fxStrength(clamp(q - 0.3, 0, 1), P);
+    const st = statusOf(P), pk = perkOf(P), n = Math.max(1, Math.min(5, b.potency) + (st?.bottles ?? 0) + (rng && rng.chance(pk.bottle ?? 0) ? 1 : 0)), q = (0.8 + 0.7 * (b.purity ?? 0.4)) * (1 + (pk.potion ?? 0)), k = fxStrength(clamp(q - 0.3, 0, 1), P);   // (the Runed Cauldron adds to potency)
     const fl = addFlask(P, { form: r.custom.form, name: r.custom.name || flaskTitle(r.custom.form, r.custom.effects), fx: r.custom.effects.map((id) => ({ id, k })), n }); fl.q = clamp((b.purity ?? 0.4), 0, 1);
     out.items.push(`${n}× ${fl.name}`); out.flask = fl; P.stats.crafted++; P.stats.customs = (P.stats.customs ?? 0) + 1;
-    out.levelUps = gainXp(P, 14 + n * 6 + r.custom.effects.length * 8); return out;
+    out.levelUps = gainXp(P, activityXp(P.level, 0.9 + 0.35 * r.custom.effects.length + 0.1 * n)); return out;
   }
   if (!b.burst) {
     const st = statusOf(P), pk = perkOf(P);
     let n = Math.min(5, b.potency) + (P.classId === 'transmuter' ? 1 : 0) + (st?.bottles ?? 0) + (rng && rng.chance(pk.bottle ?? 0) ? 1 : 0);
-    const q = 0.8 + 0.7 * (b.purity ?? 0.4);                                       // potency multiplier of this batch
+    const q = (0.8 + 0.7 * (b.purity ?? 0.4)) * (1 + (pk.potion ?? 0));            // potency multiplier of this batch (the Runed Cauldron adds to it)
     const c0 = count(P, r.out); P.pot ??= {}; const old = P.pot[r.out] ?? 1;
     P.pot[r.out] = Math.round(((old * c0 + q * n) / (c0 + n)) * 1000) / 1000;
     addItem(P, r.out, n); (P.crafted ??= {})[r.out] = (P.crafted[r.out] ?? 0) + n; out.items.push(`${n}× ${ITEMS[r.out].n}`); out.potency = q;
     P.stats.crafted++;
     if (b.potency >= 5) P.stats.perfectBrews++;
-    out.levelUps = gainXp(P, 8 + n * 5 + Math.round((b.purity ?? 0) * 8));
-  } else out.levelUps = gainXp(P, 4);
+    out.levelUps = gainXp(P, craftXp(P, r, (b.purity ?? 0) * 0.5 + n * 0.05));
+  } else out.levelUps = gainXp(P, craftXp(P, r, -0.4));
   return out;
 }
 
@@ -247,7 +251,7 @@ export function gatherYield(P, nodeType, rng, now = 0) {
   for (const [id, p, a, b] of nt.bonus ?? []) if (rng.chance(p)) found[id] = (found[id] ?? 0) + rng.int(a, b);
   for (const [id, n] of Object.entries(found)) { addItem(P, id, n); if (id === 'torn_page') P.stats.pagesFound += n; }
   P.stats.gathered++;
-  const ups = gainXp(P, isTrade(P) ? 3 : 1);
+  const ups = gainXp(P, activityXp(P.level, isTrade(P) ? 0.12 : 0.04));
   return { found, levelUps: ups };
 }
 
@@ -276,17 +280,18 @@ export function sellToVendor(P, { itemId, uid, qty = 1, mult = 1 }) {
 
 // ── Market listing fees ─────────────────────────────────────────────────────
 export function feeRate(P) {
-  if (P.classId === 'broker') return 0.02;
-  if (P.classId === 'merchant') return Math.max(0.025, 0.06 - 0.004 * P.level);
-  return 0.06;
+  const base = P.classId === 'broker' ? 0.02 : P.classId === 'merchant' ? Math.max(0.025, 0.06 - 0.004 * P.level) : 0.06;
+  return Math.max(0.005, base - (perkOf(P).fee ?? 0));                      // a path's perk and the Counting House shave the fee (never to nothing)
 }
+export const LISTING_SLOTS = 20;
+export const listingSlots = (P) => Math.min(60, LISTING_SLOTS + Math.round(perkOf(P).slots ?? 0));   // ...and a larger stall holds more listings
 
 // ── Haggling (dice duel vs. a walk-in customer) ─────────────────────────────
 export function haggleStart(market, cust, q) {
   return { base: valueOf(market, cust.itemId, q), mult: 0.85, ceil: cust.ceil, round: 0, maxRounds: 4, over: false, walked: false };
 }
 export function haggleRound(P, cust, h, stance, rng) {
-  const bonus = isMerchant(P) ? Math.floor(P.level / 3) + 1 : 0;
+  const bonus = (isMerchant(P) ? Math.floor(P.level / 3) + 1 : 0) + Math.floor(perkOf(P).haggle ?? 0);   // the Silver Parlour and some paths add to the dice
   const dice = stance === 'press' ? 2 : 1;
   const roll = () => { let t = 0; for (let i = 0; i < dice; i++) t += rng.int(1, 6); return t + bonus; };
   let pr = roll();

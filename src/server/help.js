@@ -18,6 +18,7 @@ import { ZONES, ENEMIES, ITEMS, NODE_TYPES } from '../data.js';
 import { GOLD_RATE } from '../economy.js';
 import { folkFor, folkById, folkPos, dirOf } from '../living.js';
 import * as R from '../rules.js';
+import { activityXp } from '../units.js';
 
 const MIN = 60000, SLOT_MS = 30 * MIN, LIFE_MS = 50 * MIN;
 const mixh = (a, b, c) => { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 1274126177)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -67,7 +68,7 @@ export const helpMethods = {
     if (kind === 'lostitem') o.label = LABELS[Math.floor(r(6) * LABELS.length)];
     if (kind === 'lostpet') { const [nm, sp] = PETS[Math.floor(r(7) * PETS.length)]; o.pet = nm; o.species = sp; }
     if (kind === 'rescue') { o.rel = RELATIVES[Math.floor(r(8) * RELATIVES.length)]; o.who = TRAVELLERS[Math.floor(r(9) * TRAVELLERS.length)]; o.guards = 3 + Math.floor(r(10) * 2); }
-    o.kind = kind; o.gold = Math.max(1, Math.round((45 + L * 14) * (MULT[kind] ?? 1) * GOLD_RATE)); o.xp = Math.round((60 + L * 26) * (MULT[kind] ?? 1));
+    o.kind = kind; o.gold = Math.max(1, Math.round((45 + L * 14) * (MULT[kind] ?? 1) * GOLD_RATE)); o.xp = activityXp(L, 7 * (MULT[kind] ?? 1));
     return o;
   },
   helpText(o) {

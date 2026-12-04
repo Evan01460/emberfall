@@ -2,6 +2,7 @@
 import { SKILLS, BASICS, CLASSES, BASE_CLASSES, PATHS, COMBOS, MAX_LEVEL } from './data.js';
 import { advMods } from './advskills.js';
 import { milestoneMods } from './milestones.js';
+import { workshopPerks } from './growth.js';
 
 export const SLOTS = 4;
 export const ASCEND_LVL = 8, MASTERY_LVL = 16;
@@ -87,7 +88,7 @@ export function modsOf(P) {
 }
 export function perkOf(P) {
   const out = {};
-  for (const src of [pathOf(P)?.perk, masteryOf(P)?.perk]) if (src) for (const [k, v] of Object.entries(src)) out[k] = (out[k] ?? 0) + v;
+  for (const src of [pathOf(P)?.perk, masteryOf(P)?.perk, workshopPerks(P)]) if (src) for (const [k, v] of Object.entries(src)) out[k] = (out[k] ?? 0) + v;   // path and mastery, plus whatever gold has built into the workshop (growth.js)
   return out;
 }
 

@@ -93,7 +93,7 @@ export function openCharacter(tab) {
   if (tab) charTab = tab;
   openWindow('character', 'Character', () => {
     const me = G.me, cls = CLASSES[me.classId], u = me.unit;
-    const tabs = h('div', { class: 'row', style: { marginBottom: '10px' } }, [['overview', 'Overview'], ['bag', betterCount(me) ? `Bag & Gear (${betterCount(me)} ▲)` : 'Bag & Gear'], ['skills', 'Skills'], ['ascend', cls.mythic ? 'Mythic' : 'Ascension'], ['trading', pendingForMe() ? `Trading (${pendingForMe()} new)` : 'Trading'], ['guild', 'Guild'], ['journal', 'Journal']].map(([id, l]) => h('button', { class: `btn small ${charTab === id ? 'gold' : ''}`, onclick: () => { charTab = id; refreshWindow('character'); } }, l)));
+    const tabs = h('div', { class: 'row', style: { marginBottom: '10px' } }, [['overview', 'Overview'], ['bag', betterCount(me) ? `Bag & Gear (${betterCount(me)} ▲)` : 'Bag & Gear'], ['skills', 'Skills'], ['ascend', cls.mythic ? 'Mythic' : 'Ascension'], ['trading', pendingForMe() ? `Trading (${pendingForMe()} new)` : 'Trading'], ['guild', 'Guild'], ['journal', 'Journal']].map(([id, l]) => h('button', { class: `btn small ${charTab === id ? 'gold' : ''}`, onclick: () => { charTab = id; refreshWindow('character'); } }, l)).concat(h('button', { class: 'btn small', title: 'Training, Bestiary and your workshop', onclick: () => G.openGrowth?.() }, 'Growth')));
     let body;
     if (charTab === 'overview') {
       body = h('div', {}, h('div', { class: 'row sb' }, h('h2', { class: 'row' }, I.cls(me.classId, 32), `${me.name} - ${cls.name}${cls.hidden ? ' (hidden)' : ''}`), h('span', { class: 'tag g' }, `Level ${me.level}${me.para ? ` · Paragon ${me.para}` : ''}`)),

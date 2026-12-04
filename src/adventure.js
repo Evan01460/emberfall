@@ -5,13 +5,13 @@
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 import { ZONES, ENEMIES } from './data.js';
 import { regionFeatures } from './world.js';
-import { xpForLevel, xpSlow } from './units.js';
+import { xpForLevel, xpSlowActivity } from './units.js';
 
 const cache = new Map();
 export function adventureGoals(regionId) {
   if (cache.has(regionId)) return cache.get(regionId);
   const z = ZONES[regionId]; if (!z || !(z.lvl > 0) || z.dungeon) { cache.set(regionId, null); return null; }
-  const L = z.lvl, f = regionFeatures(regionId), nm = z.name, XP = xpForLevel(Math.max(1, Math.min(L, 100))) * xpSlow(L);
+  const L = z.lvl, f = regionFeatures(regionId), nm = z.name, XP = xpForLevel(Math.max(1, Math.min(L, 100))) * xpSlowActivity(L);
   const pay = (k) => ({ gilt: Math.round((L * L * 0.6 + 60) * k), xp: Math.round(XP * 0.05 * k) });
   const goals = [{ id: 'cull', text: `Hunt monsters in ${nm}`, need: 8 + Math.floor(L / 10), ...pay(1) }];
   if (z.elite) goals.push({ id: 'elite', text: `Defeat the elite ${(ENEMIES[z.elite]?.name ?? 'elite').replace(' (Elite)', '')}`, need: 1, ...pay(1.4) });

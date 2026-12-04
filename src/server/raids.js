@@ -12,7 +12,7 @@ import { ENEMIES, ZONES, ITEMS, AFFIXES, TOMES, TIERS, tierOf, fitsOf, MAX_LEVEL
 import { RAID_LOOT, RAID_SETS } from '../raidsets.js';
 import { eligibleTomes } from '../loadout.js';
 import { GEAR_FX } from '../custom.js';
-import { xpForLevel, xpSlow } from '../units.js';
+import { xpForLevel, xpSlowActivity } from '../units.js';
 import { UNIQUE_DROPS } from '../uniques.js';
 import { getMap, dist } from '../world.js';
 import * as R from '../rules.js';
@@ -145,7 +145,7 @@ export const raidMethods = {
   raidLoot2(S, run, idx, final) {
     const R0 = run.raid, P = S.P, got = [], L = R0.lootLevel, mult = final ? 2.4 : 1 + idx * 0.25;
     const gilt = Math.round(L * 40 * mult * GOLD_RATE * 1.5 * (run.heroic ? 2.5 : 1)); P.gilt += gilt; got.push(`${gilt}g`);
-    const xp = Math.round(xpForLevel(Math.max(1, Math.min(P.level, L))) * xpSlow(Math.min(P.level, L)) * 0.12 * mult); if (run.heroic) R.gainXp(P, Math.round(xpForLevel(99) * 0.04 * mult));   // Heroic: the haul fills your Paragon bar
+    const xp = Math.round(xpForLevel(Math.max(1, Math.min(P.level, L))) * xpSlowActivity(Math.min(P.level, L)) * 0.12 * mult); if (run.heroic) R.gainXp(P, Math.round(xpForLevel(99) * 0.04 * mult));   // Heroic: the haul fills your Paragon bar
     if (xp > 0) { const ups = R.gainXp(P, xp); if (ups.length) this.toast(S, `* Level ${ups.at(-1)}!`, 'good'); }
     if (final || this.rng.chance(0.5)) {
       const tiers = final || run.heroic ? R0.tier.slice(-2) : R0.tier;

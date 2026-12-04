@@ -9,7 +9,7 @@ import { QUESTS, stepIndex, questDone, eligible, isDawn } from '../quests.js';
 import * as L from '../loadout.js';
 import * as R from '../rules.js';
 import { advTier, advName } from '../advskills.js';
-import { xpSlow } from '../units.js';
+import { xpSlowActivity } from '../units.js';
 import { GOLD_RATE } from '../economy.js';
 import { MILESTONE_LEVELS, milestoneReward } from '../milestones.js';
 
@@ -84,7 +84,7 @@ export const progressMethods = {
   dungeonClear(S, mob) {
     const z = ZONES[mob.map]; if (!z?.dungeon || !mob.boss) return;
     const P = S.P, day = Math.floor(this.now() / 86400000); P.dungeons ??= {}; if (P.dungeons[mob.map] === day) return; P.dungeons[mob.map] = day;
-    const gilt = Math.round(z.lvl * 150 * GOLD_RATE * 1.5), xp = Math.round(z.lvl * 160 * xpSlow(z.lvl)); P.gilt += gilt; const ups = R.gainXp(P, xp); P.stats.dungeons = (P.stats.dungeons ?? 0) + 1;
+    const gilt = Math.round(z.lvl * 150 * GOLD_RATE * 1.5), xp = Math.round(z.lvl * 160 * xpSlowActivity(z.lvl)); P.gilt += gilt; const ups = R.gainXp(P, xp); P.stats.dungeons = (P.stats.dungeons ?? 0) + 1;
     this.toast(S, `* Dungeon cleared: ${z.name.split(' — ')[0]}! Daily bonus +${gilt}g, +${xp} XP${ups.length ? ` — LEVEL ${ups.at(-1)}!` : ''}`, 'secret');
   },
 

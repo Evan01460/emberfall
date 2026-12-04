@@ -20,11 +20,18 @@ export const xpForLevel = (lvl) => Math.round(40 * Math.pow(lvl, 1.55) * (lvl > 
 // pays on average (measured from the monster table); every combat reward is scaled by xpSlow(), which is "the XP that level needs" divided by
 // "kills we want" x "what a kill pays".
 const KILL_XP = [[1, 22], [5, 59], [9, 190], [16, 700], [25, 1985], [34, 3597], [40, 4604], [46, 6137], [55, 8439], [67, 11595], [75, 14722], [84, 18610], [92, 21705], [100, 25152]];
-const KILLS = [[1, 5.5], [30, 25.8], [50, 69], [75, 222], [88, 608], [100, 1592]].map(([l, k]) => [l, k]);   // 1.4x the first curve: ~380 kills to 30, ~1,250 to 50, ~4,400 to 75, ~21,000 to 100
+const KILLS_BASE = [[1, 5.5], [30, 25.8], [50, 69], [75, 222], [88, 608], [100, 1592]];
+// The long road: kills per level are the old curve stretched by 1.5x at level 1 up to 1.9x at level 100 (about 550 kills to level 30, 2,000 to 50, 8,000 to 75, ~40,000 to 100 - roughly
+// 130 hours of nothing but killing). Fights are 7-10 s now, so a level is still a handful of minutes early and a real evening late; quests, dungeons, raids and region goals keep
+// their old, absolute payouts (see xpSlowActivity), which makes them the fast lane and gives the road its variety.
+export const PACE = (lvl) => 1.5 + 0.4 * (Math.max(1, Math.min(100, lvl)) - 1) / 99;
+const KILLS = KILLS_BASE.map(([l, k]) => [l, k * PACE(l)]);
 const lerpLog = (T, lvl) => { const L = Math.max(1, Math.min(100, lvl)); let i = 1; while (i < T.length - 1 && T[i][0] < L) i++; const [l0, x0] = T[i - 1], [l1, x1] = T[i]; return Math.exp(Math.log(x0) + (Math.log(x1) - Math.log(x0)) * (L - l0) / (l1 - l0)); };
 export const killXpAt = (lvl) => lerpLog(KILL_XP, lvl);
 export const killsPerLevel = (lvl) => lerpLog(KILLS, lvl);
 export const xpSlow = (lvl) => Math.min(3, xpForLevel(Math.max(1, Math.min(100, Math.round(lvl)))) / (killsPerLevel(lvl) * killXpAt(lvl)));
+// Dungeon clears, raids and region goals pay what they paid before the road got longer, so by comparison they are worth more levels per hour than grinding
+export const xpSlowActivity = (lvl) => xpSlow(lvl) * PACE(Math.round(lvl));
 
 export function gearBonuses(gearList, classId = null) {
   const b = { atk: 0, def: 0, hp: 0, mp: 0, spd: 0, dmg: 0, power: 0, wtype: null, crit: 0, ls: 0, thorns: 0, regen: 0, mpOnHit: 0, slowOnHit: 0, stun: 0 };
@@ -164,8 +171,8 @@ export function computeRewards(enemies, playerLevel, rng) {
     const d = ENEMIES[e.key], over = playerLevel - e.level;
     let x = d.xp * (1 + 0.12 * (e.level - 1)) * Math.max(0.25, 1 - 0.12 * Math.max(0, over)) * xpSlow(e.level);
     // elites and bosses pay a LITTLE more than an ordinary monster of their level - never the 10-20x their stat block used to give, which let people
-    // farm a lair boss for levels (an elite is worth ~2 kills, a boss ~4; they respawn in minutes)
-    if (e.boss || e.elite) x = Math.min(x, killXpAt(e.level) * xpSlow(e.level) * (e.boss ? 4 : 2));
+    // farm a lair boss for levels (an elite is worth ~4 kills, a boss ~12 - about what the longer fights cost - and they respawn in minutes)
+    if (e.boss || e.elite) x = Math.min(x, killXpAt(e.level) * xpSlow(e.level) * (e.boss ? 12 : 4));
     xp += Math.round(x);
     gold += Math.max(1, Math.round((rng.int(d.gold[0], d.gold[1]) + e.level * 2) * GOLD_RATE));
     for (const [id, p, a, b] of d.drops) if (rng.chance(p)) drops[id] = (drops[id] ?? 0) + rng.int(a, b);

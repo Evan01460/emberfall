@@ -46,7 +46,7 @@ const BUILD = {
   // a jump: the landing is marked and the creature gets there as it goes off
   leap(c, m) { const [x0, y0] = reach(c, m.range); let x = x0, y = y0; if (!clear(c.mob, x, y)) { x = c.mob.x + (x - c.mob.x) * 0.5; y = c.mob.y + (y - c.mob.y) * 0.5; }
     const D = dist(c.mob.x, c.mob.y, x, y), sp = 14, travel = (D / sp) * 1000; c.add({ k: 'circle', x, y, r: m.r, warn: c.warn + travel, act: 240 });
-    return (mob, nw) => { if (D > 0.3) mob.dash = { a: ang(mob.x, mob.y, x, y), speed: sp, until: nw + travel, power: 0, safe: 1, hit: new Set() }; c.srv.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x: mob.x, y: mob.y }); }; },
+    return (mob, nw) => { if (D > 0.3) mob.dash = { a: ang(mob.x, mob.y, x, y), speed: sp, t0: nw, until: nw + travel, power: 0, safe: 1, how: 'arc', hit: new Set() }; c.srv.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x: mob.x, y: mob.y }); }; },
   // a rush down a marked lane, hurting whatever it runs through
   charge(c, m) { const len = Math.min(m.len, Math.max(3, dist(c.mob.x, c.mob.y, c.tx, c.ty) + 2));
     c.add({ k: 'line', x: c.mob.x, y: c.mob.y, a: c.a, len, w: m.w, warn: c.warn, act: 140, pow: 0, tell: true });

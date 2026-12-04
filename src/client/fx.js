@@ -39,7 +39,7 @@ export function ingest(events) {
         list.push({ k: 'star', t0: now, dur: 180, x: e.x, y: e.y, ty: e.ty, big: (e.n ?? 4) > 6 }); break;
       case 'vfx': { const d = VFX[e.id]; if (!d) break; list.push({ ...e, k: 'vfx', vid: e.id, t0: now, dur: d.dur }); if (['slap', 'jackpot', 'epilogue', 'hammer_smash', 'coldstar', 'grand', 'buyout', 'liquidation', 'allin_fire', 'wrath', 'roots', 'oblivion', 'titan_slam', 'forge_nova', 'event_horizon', 'titan_grip'].includes(e.id)) sfx('boom', 120); else if (['dice_pop', 'chain_end'].includes(e.id)) sfx('hit', 40); break; }
       case 'shake': if (e.who === G.id) hooks.shake?.(e.m ?? 1); break;
-      case 'bossfx': case 'beam': case 'veil': case 'bind': bossFxHooks.ingest(e, now, list, hooks.shake); break;
+      case 'bossfx': case 'beam': case 'veil': case 'bind': case 'blink': bossFxHooks.ingest(e, now, list, hooks.shake); break;
       case 'sgfx': case 'sgdeath': ingestSg(e, now, list, hooks.shake); break;
       case 'bossmsg': hooks.bossmsg?.(e); break;
       case 'chainfx': case 'blinkfx': case 'pullfx': case 'markfx': scriptEvent(e); break;

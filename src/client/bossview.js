@@ -37,9 +37,20 @@ export function drawBoss(g, mb, d, t, shake, pushFx) {
   if (mb.ca) { lift += 8 * S + Math.sin(t / 240) * 3 * S; glow = Math.max(glow, 0.3 + 0.2 * Math.sin(t / 90)); }
   if (mb.en) jitter = 1.5;
   if (mb.sn) { sx *= 0.96; ox += Math.sin(t / 50) * 2; }
+  // ── movement: a leap goes up in an arc (or off into the sky and comes down on the mark), a charge leans into the run, a blink fades back in ──
+  let sk = 1, gone = false, alpha = 1; const charging = !!mb.dh, fdir = (mb.face ?? 1) < 0 ? -1 : 1;
+  if (mb.lp != null) { const L = clamp(mb.lp, 0, 1);
+    if (mb.lh === 'drop') { const up = L < 0.4, h = up ? ease(L / 0.4) : 1 - ease((L - 0.4) / 0.6);   // up and out of sight (0..0.4), then it falls on the marked ground
+      lift += h * (H0 + 140); sy += 0.16 * h; sx -= 0.07 * h; sk = 1 - 0.7 * h; gone = h > 0.985;
+      if (L < 0.12) { const c = 1 - L / 0.12; sy -= 0.2 * c; sx += 0.1 * c; }                          // the crouch before it springs
+      if (!up && L > 0.9) { const s2 = (L - 0.9) / 0.1; sy -= 0.22 * s2; sx += 0.14 * s2; } }         // and the squash as it lands
+    else { const h = Math.sin(L * Math.PI); lift += h * 48 * S; sk = 1 - 0.3 * h; sy += 0.07 * h; sx -= 0.03 * h;   // an arc across the room
+      if (L < 0.16) { const c = 1 - L / 0.16; sy -= 0.16 * c; sx += 0.08 * c; } else if (L > 0.86) { const s2 = (L - 0.86) / 0.14; sy -= 0.16 * s2; sx += 0.1 * s2; } } }
+  if (charging) { sx += 0.09; sy -= 0.07; ox += fdir * 5 * S; if (!FLOAT.has(d.shape)) lift += Math.abs(Math.sin(t / 60)) * 3 * S; }
+  if (mb._blinkAt) { const ba = (now - mb._blinkAt) / 460; if (ba < 1) { alpha = ease(clamp(ba * 1.3, 0, 1)); const kk = 1 - ease(ba); sy += 0.28 * kk; sx -= 0.22 * kk; } else mb._blinkAt = 0; }
   const dw = Math.round(W0 * sx), dh = Math.round(H0 * sy), px = q(X + ox - dw / 2) + (jitter ? Math.round((Math.random() - 0.5) * 2 * jitter) * C : 0), py = q(Y - dh - lift);
   // ── ground: shadow, aura, runes ──
-  pellipse(g, X, Y - 2, W0 * 0.42, 10 * S, 'rgba(0,0,0,.32)'); pellipse(g, X, Y - 2, W0 * 0.34, 7 * S, 'rgba(0,0,0,.25)');
+  pellipse(g, X, Y - 2, W0 * 0.42 * sk, 10 * S * sk, 'rgba(0,0,0,.32)'); pellipse(g, X, Y - 2, W0 * 0.34 * sk, 7 * S * sk, 'rgba(0,0,0,.25)');
   const pulse = 0.5 + 0.5 * Math.sin(t / 500 + seed);
   pellipse(g, X, Y - 2, W0 * (0.62 + 0.04 * pulse), 12 * S, rgba(col, 0.10 + 0.05 * pulse)); pellipse(g, X, Y - 2, W0 * 0.5, 9 * S, rgba(col, 0.10));
   for (let i = 0; i < 3; i++) { const k = ((t / 1800 + i / 3) % 1); g.globalAlpha = (1 - k) * 0.6; pring(g, X, Y - 2, Math.round((W0 * 0.45 + k * W0 * 0.55) / C) * C, C, col); g.globalAlpha = 1; }
@@ -55,7 +66,13 @@ export function drawBoss(g, mb, d, t, shake, pushFx) {
     g.drawImage(base, 0, srcY, base.width, sh, px, q(Y - drawH), dw, drawH);
     for (let i = 0; i < 16; i++) { const k = ((age / 900 + hash(i, 3, 1)) % 1), sx2 = X + (hash(i, 9, 2) - 0.5) * W0 * 0.9, sy2 = Y - k * 70 * S * 0.4; g.globalAlpha = (1 - k) * (1 - ent); cellAt(g, sx2, sy2, i % 3 ? '#8a7a6a' : '#c8b8a0', 2); g.globalAlpha = 1; }
   } else {
-    g.drawImage(base, px, py, dw, dh);
+    if (charging) { const mx = mb.vx ?? 0, my = mb.vy ?? 0, n = Math.hypot(mx, my) || 1, tb = tintOf(base, col);   // it is running: afterimages smeared behind it and dust kicked up at its feet
+      for (let i = 3; i >= 1; i--) { g.globalAlpha = 0.34 - i * 0.07; g.drawImage(i % 2 ? tb : base, px - Math.round(mx / n * i * 11 * S / C) * C, py - Math.round(my / n * i * 7 * S / C) * C, dw, dh); } g.globalAlpha = 1;
+      if (!FLOAT.has(d.shape)) for (let i = 0; i < 9; i++) { const k2 = ((t / 380 + hash(i, 5, 2)) % 1); g.globalAlpha = (1 - k2) * 0.75; cellAt(g, X - mx / n * (6 + k2 * 40) * S + (hash(i, 6, 2) - 0.5) * 14 * S, Y - 2 - k2 * 16 * S, i % 2 ? '#b8a88c' : '#8a7a66', 2 + (i % 3 ? 0 : 1)); g.globalAlpha = 1; } }
+    if (mb.lp != null && (mb.lh === 'arc' || mb.lh === 'drop')) { const L = clamp(mb.lp, 0, 1), edge = mb.lh === 'drop' ? (L > 0.9 ? (L - 0.9) / 0.1 : 0) : (L < 0.2 ? 1 - L / 0.2 : L > 0.84 ? (L - 0.84) / 0.16 : 0);   // dust ring where it takes off and lands
+      if (edge > 0) for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283, r = (0.2 + edge * 0.5 + (mb.lh === 'drop' && L > 0.9 ? (L - 0.9) * 6 : 0)) * W0 * 0.5; g.globalAlpha = 0.7 * edge; cellAt(g, X + Math.cos(a) * r, Y - 2 + Math.sin(a) * r * 0.35 - edge * 4, i % 2 ? '#c8b8a0' : '#8a7a6a', 3); g.globalAlpha = 1; }
+      if (mb.lh === 'drop' && L > 0.45 && L < 0.9) for (let i = 0; i < 6; i++) { const k2 = (t / 260 + hash(i, 7, 3)) % 1; g.globalAlpha = 0.5 * (1 - k2); pline(g, X + (hash(i, 8, 3) - 0.5) * W0 * 0.7, Y - 2 - 40 * S - k2 * (H0 + 60) * 0.5 * (1 - L) * 3, X + (hash(i, 8, 3) - 0.5) * W0 * 0.7, Y - 2 - 40 * S - k2 * (H0 + 60) * 0.5 * (1 - L) * 3 - 26 * S, col, 2); g.globalAlpha = 1; } }
+    if (!gone) { g.globalAlpha = alpha; g.drawImage(base, px, py, dw, dh); g.globalAlpha = 1; }
     if (mb.fl) { g.globalAlpha = 0.5; g.drawImage(monsterSprite(d.shape, d.color, fr, true), px, py, dw, dh); g.globalAlpha = 1; }
     if (glow > 0.02) { g.globalAlpha = Math.min(0.7, glow); g.drawImage(monsterSprite(d.shape, d.color, fr, true), px, py, dw, dh); g.globalAlpha = 1; }
     if (mb.en) { g.globalAlpha = 0.18 + 0.12 * Math.sin(t / 70); g.fillStyle = '#ff2a1a'; g.drawImage(tintOf(base, '#ff2a1a'), px, py, dw, dh); g.globalAlpha = 1; }
@@ -123,6 +140,13 @@ export function drawBossEffect(g, e, k, wall) {
       case 'slam': case 'intro': { const R = e.kind === 'intro' ? 11 : 6; for (let i = 0; i < 2; i++) { const kk = clamp(k * 1.2 - i * 0.18, 0, 1); if (kk <= 0 || kk >= 1) continue; g.globalAlpha = (1 - kk) * 0.8; pring(g, x, y, Math.round((kk * R * TS) / C) * C, C * 2, i ? col : '#e8d8c0'); g.globalAlpha = 1; }
         for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283, r = (0.3 + k * R * 0.8) * TS, h = Math.sin(k * 3.14) * 22; g.globalAlpha = 1 - k; cellAt(g, x + Math.cos(a) * r, y + Math.sin(a) * r * 0.8 - h, i % 2 ? '#a89880' : '#d8c8b0', 3); g.globalAlpha = 1; }
         if (e.kind === 'intro') for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283 + hash(i, 1, 1), L = (1.5 + hash(i, 2, 2) * 3.5) * TS * Math.min(1, k * 3); g.globalAlpha = 1 - k; pline(g, x, y, x + Math.cos(a) * L, y + Math.sin(a) * L * 0.8, '#1a1018', 3); g.globalAlpha = 1; } break; }
+      case 'blinkout': case 'blinkin': { const out = e.kind === 'blinkout', el = e.el ?? 'none', R = (e.s ?? 1) * 30, f = out ? k : 1 - k;   // it vanishes into (or steps out of) a burst of its own element
+        g.globalAlpha = (1 - f) * 0.7; pdisc(g, x, y - R * 0.8, Math.round(R * (out ? 1.1 - f * 0.9 : 0.3 + f * 0.6) / C) * C, '#ffffff', 1); g.globalAlpha = 1;
+        for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.283 + hash(i, 3, 3), r = (out ? f : 1 - f) * R * (1.1 + hash(i, 4, 4)), rise = f * R * (el === 'fire' || el === 'holy' || el === 'poison' ? 1.3 : el === 'ice' || el === 'earth' ? -0.2 : 0.3), cc = el === 'fire' ? (i % 3 ? '#ff9a2e' : '#ffe36b') : el === 'ice' ? (i % 2 ? '#ffffff' : '#bfe8ff') : el === 'poison' ? (i % 2 ? '#7aff6a' : '#d8ff9a') : el === 'earth' ? (i % 2 ? '#8a7050' : '#c8a060') : el === 'holy' ? (i % 2 ? '#fff4b0' : '#ffffff') : (i % 2 ? col : '#e0d0ff');
+          g.globalAlpha = 1 - f; cellAt(g, x + Math.cos(a) * r, y - R * 0.7 + Math.sin(a) * r * 0.7 - rise, cc, i % 3 ? 2 : 3); g.globalAlpha = 1; }
+        if (el === 'storm') for (let i = 0; i < 3; i++) { g.globalAlpha = 1 - f; pline(g, x, y - R * 2, x + (hash(i, 5, 5) - 0.5) * R, y, i % 2 ? '#ffffff' : col, 2); g.globalAlpha = 1; }
+        if (el === 'void') { g.globalAlpha = (1 - f) * 0.6; pring(g, x, y - R * 0.7, Math.round(R * (out ? 1.4 - f : f + 0.2) / C) * C, C * 2, col); g.globalAlpha = 1; }
+        pellipse(g, x, y - 2, R * (out ? 1 - f : f) * 1.1, 6, rgba(col, 0.35 * (1 - f))); break; }
       case 'suck': for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283 + k * 2, r = (1 - k) * 8 * TS; g.globalAlpha = k < 0.2 ? k * 5 : 1 - k * 0.3; cellAt(g, x + Math.cos(a) * r, y + Math.sin(a) * r * 0.8, i % 2 ? col : '#ffffff', 2); g.globalAlpha = 1; } break;
       case 'flare': { const R = (1 - Math.pow(1 - k, 2)) * 3 * TS; g.globalAlpha = 1 - k; pdisc(g, x, y - 20, Math.round(R / C) * C, '#ffffff', 1); pring(g, x, y - 20, Math.round(R * 1.4 / C) * C, C, col); for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + k * 2; pline(g, x, y - 20, x + Math.cos(a) * R * 1.8, y - 20 + Math.sin(a) * R * 1.8, col, 2); } g.globalAlpha = 1; break; }
       case 'exposed': { g.globalAlpha = 1 - k; for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283, r = k * 5 * TS; pline(g, x + Math.cos(a) * r * 0.4, y - 30 + Math.sin(a) * r * 0.4, x + Math.cos(a) * r, y - 30 + Math.sin(a) * r, '#ff9ad5', 3); } pring(g, x, y - 30, Math.round(k * 4 * TS / C) * C, C * 2, '#ffffff'); g.globalAlpha = 1; break; }
@@ -164,6 +188,8 @@ export const bossFxHooks = {
   ingest(e, now, list, shake) {
     switch (e.t) {
       case 'bossfx': list.push({ ...e, k: 'bfx', kind: e.k, t0: now, dur: e.k === 'phase' ? 1500 : e.k === 'intro' ? 1700 : e.k === 'slam' ? 900 : e.k === 'rewind' ? 1000 : e.k === 'sig' ? 1100 : 800 }); if (e.k === 'phase') shake?.(1.2); else if (e.k === 'slam') shake?.(0.7); break;
+      case 'blink': { const m = G.mobs.get(e.id), d = m && ENEMIES[m.k], c = d ? bossCol(d) : '#ffd870', el = d ? elementOf(d.color) : 'none', s2 = d?.big ?? 1;   // a teleporting boss dissolves where it was and steps out where it lands (no sliding across the room)
+        list.push({ k: 'bfx', kind: 'blinkout', t0: now, dur: 520, x: e.x0, y: e.y0, c, el, s: s2 }, { k: 'bfx', kind: 'blinkin', t0: now, dur: 520, x: e.x1, y: e.y1, c, el, s: s2 }); if (m) { m.rx = e.x1; m.ry = e.y1; m._blinkAt = now; } break; }
       case 'beam': list.push({ ...e, k: 'beam', t0: now, dur: e.ms ?? 420 }); break;
       case 'veil': list.push({ ...e, k: 'veil', t0: now, dur: e.ms }); break;
       case 'bind': list.push({ ...e, k: 'bind', t0: now, dur: e.ms }); break;

@@ -12,17 +12,26 @@ const fx = (c, x, y, sh, th, delay = 0) => c.after(delay, () => c.srv.emit(c.mob
 
 const RECIPE = {
   // it jumps onto you: the landing is marked, it arrives as the mark goes off, and a shockwave rolls out of the crater
-  leap(c, p) { const [x, y] = spot(c), warn = W(c, p.warn ?? 1500), mob = c.mob, ok = open(mob, x, y) ? [x, y] : [mob.x, mob.y];
+  leap(c, p) { const [x, y] = spot(c), warn = W(c, p.warn ?? 1500), mob = c.mob, ok = open(mob, x, y) ? [x, y] : [mob.x, mob.y], srv = c.srv, D = dist(mob.x, mob.y, ok[0], ok[1]);
     c.add({ k: 'circle', x: ok[0], y: ok[1], r: p.r, warn, act: 300, pow: p.pow });
-    c.after(warn - 200, () => { c.teleport(ok[0], ok[1]); fx(c, ok[0], ok[1], 'crater', p.th); });
+    if (p.how === 'drop') {   // it goes UP and out of sight, and comes down on the mark: it cannot be hit while it is gone
+      const dur = Math.min(1350, warn - 120), at = warn - dur;
+      c.after(at, () => { mob.leap = { t0: srv.now(), dur, how: 'drop' }; });
+      c.after(at + dur * 0.4, () => { mob.submerged = true; mob.x = ok[0]; mob.y = ok[1]; });
+      c.after(warn - 30, () => { mob.submerged = false; mob.leap = null; srv.emit(mob.map, { t: 'bossfx', k: 'sig', x: ok[0], y: ok[1], sh: 'crater', th: p.th, id: mob.id }); });
+    } else {          // it jumps: an arc across the room that ends on the mark as it goes off
+      const dur = Math.max(450, Math.min(950, (D / 13) * 1000 + 280)), at = Math.max(0, warn - dur - 30);
+      c.after(at, () => { if (D < 0.5) return; const t = srv.now(); mob.dash = { a: ang(mob.x, mob.y, ok[0], ok[1]), speed: D / (dur / 1000), t0: t, until: t + dur, power: 0, safe: 1, how: 'arc', hit: new Set() }; });
+      c.after(warn - 30, () => { srv.emit(mob.map, { t: 'bossfx', k: 'sig', x: ok[0], y: ok[1], sh: 'crater', th: p.th, id: mob.id }); });
+    }
     if (p.ring) c.add({ k: 'ring', x: ok[0], y: ok[1], r: 12, speed: p.ring, w: 1.2, warn: warn + 250, act: 2600, pow: p.pow * 0.55 });
-    if (p.cross) for (let i = 0; i < 4; i++) c.add({ k: 'line', x: ok[0], y: ok[1], a: R_() * 0 + i * Math.PI / 2 + Math.PI / 4, len: p.cross, w: 1.2, warn: warn + 350, act: 260, pow: p.pow * 0.7 });
+    if (p.cross) for (let i = 0; i < 4; i++) c.add({ k: 'line', x: ok[0], y: ok[1], a: i * Math.PI / 2 + Math.PI / 4, len: p.cross, w: 1.2, warn: warn + 350, act: 260, pow: p.pow * 0.7 });
     c.busy(warn + 1600); },
   // it runs a lane through the room at speed, dragging fire, frost or rot behind it
   dashline(c, p) { const [tx, ty] = spot(c), mob = c.mob, warn = W(c, p.warn ?? 1400), a = ang(mob.x, mob.y, tx, ty), len = p.len;
     c.add({ k: 'line', x: mob.x, y: mob.y, a, len, w: p.w, warn, act: 120, pow: 0, tell: true });
     if (p.trail) for (let i = 1; i <= p.trail; i++) c.add({ k: 'circle', x: mob.x + Math.cos(a) * (len * i / p.trail), y: mob.y + Math.sin(a) * (len * i / p.trail), r: p.r ?? 1.6, warn: warn + ((len * i / p.trail) / p.speed) * 1000, act: 3600, pow: p.pow * 0.3, tick: 560 });
-    c.after(warn, () => { mob.dash = { a, speed: p.speed, until: c.srv.now() + (len / p.speed) * 1000, power: p.pow * (ENEMIES[mob.key]?.pwr ?? 1), hit: new Set() }; c.srv.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x: mob.x, y: mob.y }); fx(c, mob.x, mob.y, 'rush', p.th); });
+    c.after(warn, () => { mob.dash = { a, speed: p.speed, t0: c.srv.now(), until: c.srv.now() + (len / p.speed) * 1000, power: p.pow * (ENEMIES[mob.key]?.pwr ?? 1), hit: new Set() }; c.srv.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x: mob.x, y: mob.y }); fx(c, mob.x, mob.y, 'rush', p.th); });
     c.busy(warn + (len / p.speed) * 1000 + 900); },
   // rows of blows marching across the room, each with a gap to slip through
   rows(c, p) { const mob = c.mob, [tx, ty] = spot(c), a = ang(mob.x, mob.y, tx, ty), warn = W(c, p.warn ?? 1500), ux = Math.cos(a), uy = Math.sin(a), px = -uy, py = ux;
@@ -69,7 +78,7 @@ const SIGS = {
   vc_oracle_a: B('flame', S('spiral', 'Cinder Prophecy', 'Fire spirals outward - weave between the arms', { arms: 3, n: 8, step: 1.5, turn: 0.55, r: 1.4, gap: 150, pow: 28 }), S('echo', 'Foretold Ash', 'Where you stood, ash falls again', { n: 4, step: 650, r: 2.1, pow: 30 })),
   vc_oracle_f: B('ice', S('fanwave', 'Rime Rays', 'Stand between the rays - the next wave fills the gaps', { n: 6, span: 3.0, waves: 3, len: 13, pow: 30 }), S('pillars', 'Frostbound Verse', 'Pillars bind you in ice - stay out of the lines', { r: 1.7, pow: 32 })),
   vc_choir: B('void', S('totems', 'Wailing Voices', 'The voices rise and each fires at you', { n: 5, dist: 8, len: 15, pow: 28 }), S('chain', 'Dirge Chain', 'The song hops from one of you to the next', { hops: 6, r: 1.7, step: 480, pow: 26 })),
-  vc_emperor: B('void', S('leap', 'Throne Descent', 'The Emperor drops onto you - then the floor cracks', { r: 3.8, ring: 6.5, cross: 8, pow: 44 }), S('sweepcone', 'Imperial Decree', 'A sweep of judgement - run round behind it', { span: 3.6, steps: 9, gap: 200, len: 14, pow: 36 })),
+  vc_emperor: B('void', S('leap', 'Throne Descent', 'The Emperor drops onto you - then the floor cracks', { how: 'drop', r: 3.8, ring: 6.5, cross: 8, pow: 44 }), S('sweepcone', 'Imperial Decree', 'A sweep of judgement - run round behind it', { span: 3.6, steps: 9, gap: 200, len: 14, pow: 36 })),
   wc_brood: B('web', S('mines', 'Clutch Hatching', 'Eggs burst across the hall - twice', { n: 10, spread: 9, r: 1.9, pow: 28 }), S('leap', "Matriarch's Pounce", 'She leaps onto you - get clear of the crater', { r: 3.2, ring: 5.5, pow: 36 })),
   wc_storm: B('storm', S('chain', 'Stormcall', 'Lightning leaps from raider to raider', { hops: 7, r: 1.6, step: 420, pow: 28 }), S('fanwave', 'Thunder Fan', 'Cones of lightning in waves', { n: 7, span: 3.2, waves: 3, len: 14, pow: 30 })),
   wc_hollow: B('bone', S('echo', 'Hollow Echo', 'It remembers where you were', { n: 4, step: 600, r: 2.3, pow: 32 }), S('spiral', 'Whisper Spiral', 'The whispers spiral out - move with them', { arms: 4, n: 7, step: 1.6, turn: -0.5, r: 1.4, gap: 140, pow: 26 })),
@@ -91,19 +100,19 @@ const SIGS = {
   sk_nebet: B('sand', S('echo', "Embalmer's Cut", 'The blade falls where you stood', { n: 4, step: 600, r: 2.0, pow: 30 }), S('fanwave', 'Linen Blades', 'Wrapped blades in waves', { n: 6, span: 2.8, waves: 3, len: 11, pow: 28 })),
   sk_zaph: B('storm', S('chain', 'Djinn Chain', 'The djinn hops between you', { hops: 6, r: 1.7, step: 460, pow: 28 }), S('spiral', 'Whirlwind Spiral', 'A whirlwind spirals out - weave in', { arms: 4, n: 7, step: 1.6, turn: 0.55, r: 1.5, gap: 150, pow: 26 })),
   sk_rav: B('gold', S('pillars', 'Lamp Bindings', 'Gilded lamps bind the raid with light', { r: 1.7, pow: 30 }), S('sweepcone', 'Sandstorm Sweep', 'The storm sweeps the tomb', { span: 3.6, steps: 9, gap: 200, len: 14, pow: 32 })),
-  sk_sun: B('gold', S('leap', 'Sun-Fall', 'The Sun-King falls - the floor blazes', { r: 3.8, ring: 6.5, cross: 9, pow: 44 }), S('totems', 'Obelisks of Ra', 'Obelisks rise and burn lanes through you', { n: 5, dist: 8, len: 16, pow: 32 })),
+  sk_sun: B('gold', S('leap', 'Sun-Fall', 'The Sun-King falls - the floor blazes', { how: 'drop', r: 3.8, ring: 6.5, cross: 9, pow: 44 }), S('totems', 'Obelisks of Ra', 'Obelisks rise and burn lanes through you', { n: 5, dist: 8, len: 16, pow: 32 })),
   my_vessa: B('spore', S('mines', 'Spore Caps', 'Caps swell and burst - twice', { n: 11, spread: 9, r: 1.8, pow: 26 }), S('spiral', 'Spore Spiral', 'Spores spiral out of the Capmother', { arms: 3, n: 8, step: 1.5, turn: 0.55, r: 1.5, gap: 150, pow: 26 })),
   my_isk: B('web', S('dashline', 'Silk Rush', 'Isk shoots down a thread - leave the lane', { len: 16, w: 2.0, speed: 20, trail: 4, r: 1.4, pow: 32 }), S('pillars', 'Web Tether', 'Webs tie you together - stay out of the lines', { r: 1.6, pow: 28 })),
-  my_osk: B('web', S('leap', 'Silk Drop', 'Osk drops on you from above', { r: 3.0, ring: 5.2, pow: 32 }), S('echo', "Weaver's Mark", 'Silk marks where you were', { n: 4, step: 600, r: 2.0, pow: 28 })),
+  my_osk: B('web', S('leap', 'Silk Drop', 'Osk drops on you from above', { how: 'drop', r: 3.0, ring: 5.2, pow: 32 }), S('echo', "Weaver's Mark", 'Silk marks where you were', { n: 4, step: 600, r: 2.0, pow: 28 })),
   my_oak: B('rot', S('rows', 'Blight Roots', 'Roots burst in rows - find the gap', { n: 10, step: 2.2, r: 1.6, rows: 3, pow: 30 }), S('fanwave', 'Branch Fan', 'Branches lash out in waves', { n: 6, span: 3.2, waves: 3, len: 12, pow: 28 })),
   my_heart: B('spore', S('totems', 'Mycelium Vents', 'The network opens vents - and fires through them', { n: 6, dist: 8, len: 14, pow: 28 }), S('chain', 'Network Pulse', 'The pulse runs from one of you to the next', { hops: 7, r: 1.6, step: 420, pow: 26 })),
   or_brass: B('gear', S('rows', 'Piston Rows', 'Pistons fire in rows - find the gap', { n: 10, step: 2.2, r: 1.5, rows: 3, pow: 30 }), S('sweepcone', 'Gear Sweep', 'The gearwork sweeps round', { span: 3.4, steps: 9, gap: 200, len: 13, pow: 32 })),
   or_dawn: B('gold', S('dashline', 'Dawn Dive', 'She dives the length of the orrery', { len: 16, w: 2.0, speed: 19, trail: 5, r: 1.4, pow: 32 }), S('fanwave', 'Sunrise Feathers', 'Feathers of light fan out in waves', { n: 7, span: 3.2, waves: 3, len: 13, pow: 28 })),
   or_dusk: B('star', S('echo', 'Dusk Dust', 'The dust falls where you stood', { n: 4, step: 600, r: 2.0, pow: 28 }), S('spiral', 'Moonlit Spiral', 'Moondust spirals out', { arms: 3, n: 8, step: 1.5, turn: -0.55, r: 1.5, gap: 150, pow: 26 })),
-  or_calib: B('gear', S('leap', 'Calibration Crash', 'The Calibrator drops to measure you', { r: 3.6, ring: 6.0, cross: 8, pow: 40 }), S('pillars', 'Orbit Locks', 'Orbit locks bind you in lines', { r: 1.7, pow: 32 })),
+  or_calib: B('gear', S('leap', 'Calibration Crash', 'The Calibrator drops to measure you', { how: 'drop', r: 3.6, ring: 6.0, cross: 8, pow: 40 }), S('pillars', 'Orbit Locks', 'Orbit locks bind you in lines', { r: 1.7, pow: 32 })),
   or_horo: B('gear', S('totems', 'Clockwork Gates', 'Gates swing open and fire', { n: 6, dist: 8, len: 15, pow: 32 }), S('chain', 'Time Chain', 'Time skips from one of you to the next', { hops: 7, r: 1.6, step: 400, pow: 30 })),
   lv_bell: B('wave', S('mines', 'Bell Tolls', 'Each toll bursts the floor - twice', { n: 10, spread: 9, r: 1.8, pow: 24 }), S('spiral', 'Choir Spiral', 'The choir spirals out', { arms: 3, n: 8, step: 1.5, turn: 0.55, r: 1.5, gap: 150, pow: 24 })),
-  lv_oro: B('coral', S('rows', 'Tidal Slams', 'Slams in rows - find the gap', { n: 9, step: 2.3, r: 1.7, rows: 3, pow: 30 }), S('leap', 'Shell Drop', 'He drops his shell on you', { r: 3.2, ring: 5.2, pow: 34 })),
+  lv_oro: B('coral', S('rows', 'Tidal Slams', 'Slams in rows - find the gap', { n: 9, step: 2.3, r: 1.7, rows: 3, pow: 30 }), S('leap', 'Shell Drop', 'He drops his shell on you', { how: 'drop', r: 3.2, ring: 5.2, pow: 34 })),
   lv_scylla: B('ink', S('sweepcone', 'Whirlpool Sweep', 'The whirlpool sweeps round - get behind it', { span: 3.8, steps: 10, gap: 190, len: 14, pow: 34 }), S('pillars', 'Tentacle Binds', 'Tentacles rise and bind you together', { r: 1.7, pow: 32 })),
   un_censor: B('ink', S('rows', 'Strikethrough', 'Black bars strike across the page - find the gap', { n: 10, step: 2.2, r: 1.5, rows: 3, pow: 30 }), S('echo', 'Redaction', 'The censor strikes out where you were', { n: 4, step: 600, r: 2.0, pow: 30 })),
   un_halley: B('star', S('dashline', 'Comet Pass', 'Halley sweeps the hall in a streak of light', { len: 18, w: 2.2, speed: 22, trail: 6, r: 1.4, pow: 34 }), S('spiral', 'Tail Spiral', 'The comet tail spirals out', { arms: 3, n: 9, step: 1.5, turn: 0.5, r: 1.4, gap: 140, pow: 28 })),

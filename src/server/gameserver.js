@@ -817,6 +817,8 @@ export class GameServer {
   mobDyn(m, nw) {
     return { id: m.id, bo: m.boss ? 1 : 0, x: +m.x.toFixed(2), y: +m.y.toFixed(2), h: Math.round(m.hp), sn: m.stunUntil > nw ? 1 : 0, vu: m.vulnUntil > nw ? 1 : 0, im: m.immune ? 1 : 0, rf: m.reflectUntil > nw ? 1 : 0, ca: m.castUntil > nw ? 1 : 0, ch: m.target ? 1 : 0, fl: nw - m.flash < 120 ? 1 : 0, en: m.enraged ? 1 : 0,
       ...(m.sg ? this.serpentView(m) : null),
+      ...(m.faUntil > nw ? { fa: +m.fa.toFixed(2) } : null),
+      ...(m.leap ? { lp: +Math.min(1, Math.max(0, (nw - m.leap.t0) / m.leap.dur)).toFixed(2), lh: m.leap.how } : m.dash ? (m.dash.safe ? { lp: +Math.min(1, Math.max(0, (nw - m.dash.t0) / Math.max(1, m.dash.until - m.dash.t0))).toFixed(2), lh: m.dash.how ?? 'arc' } : { dh: 1 }) : null),   // a leap (lp = how far through it, lh = which kind) or a charge (dh)
       w: m.wind ? { k: m.wind.mv.kind, p: Math.min(1, (nw - m.wind.t0) / m.wind.dur), a: +m.wind.a.toFixed(2), tx: +m.wind.tx.toFixed(2), ty: +m.wind.ty.toFixed(2), r: m.wind.mv.radius ?? 0, rg: m.wind.mv.range ?? 0, ar: m.wind.mv.arc ?? 0, at: m.wind.mv.at ?? '', ds: m.wind.mv.dist ?? 0, n: m.wind.mv.nm ?? '', ps: m.wind.mv.ps ?? '' } : null };
   }
   // send the combat effects of this tick to everyone in that region right away (they used to wait for the next snapshot, up to 100 ms)

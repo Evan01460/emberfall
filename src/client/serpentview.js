@@ -33,8 +33,8 @@ const loc = (x, y, a, fx, fy) => [x + fx * Math.cos(a) - fy * Math.sin(a), y + f
 const P = (x, y, a, pts) => pts.map(([fx, fy]) => loc(x, y, a, fx, fy));
 
 // ── one piece of the body ──
-function drawSeg(g, x, y, r, i, n, sk, t, flash, seed) {
-  const rr = Math.max(2 * C, Math.round(r / C) * C), bob = Math.sin(t / 280 - i * 0.65 + seed) * 2.2 * (1 - i / (n * 1.4)), cy = y - rr * 0.45 + bob, fr = i / (n - 1);
+function drawSeg(g, x, y, r, i, n, sk, t, flash, seed, up = 0) {
+  const rr = Math.max(2 * C, Math.round(r / C) * C), bob = Math.sin(t / 280 - i * 0.65 + seed) * 2.2 * (1 - i / (n * 1.4)), cy = y - rr * 0.45 + bob - up, fr = i / (n - 1);
   // shadow on the ground
   g.fillStyle = 'rgba(0,0,0,.28)'; for (let yy = -Math.round(rr * 0.38); yy <= Math.round(rr * 0.38); yy += C) { const w = Math.round(rr * 1.05 * Math.sqrt(Math.max(0, 1 - (yy / (rr * 0.38)) ** 2)) / C) * C; g.fillRect(q(x - w), q(y + 2 + yy), w * 2, C); }
   pdisc(g, x, cy, rr + C, sk.dark); pdisc(g, x, cy, rr, sk.base);
@@ -60,8 +60,8 @@ function drawSeg(g, x, y, r, i, n, sk, t, flash, seed) {
 }
 
 // ── the head: a different one for worm, serpent and wyrmlord ──
-function drawHead(g, mb, d, sk, x, y, a, t, flash) {
-  const dm = DIM[d.shape] ?? DIM.worm, rr = Math.round((dm.rh * TS) / C) * C, lift = rr * 0.5, cy = y - lift + Math.sin(t / 420) * 1.5, open = (mb._open ?? 0) > performance.now() ? 1 : 0.35 + 0.25 * Math.sin(t / 500);
+function drawHead(g, mb, d, sk, x, y, a, t, flash, up = 0, rear = 0) {
+  const dm = DIM[d.shape] ?? DIM.worm, rr = Math.round((dm.rh * TS) / C) * C, lift = rr * 0.5 + rear * rr * 0.55, cy = y - lift - up + Math.sin(t / 420) * 1.5, open = (mb._open ?? 0) > performance.now() || rear > 0.5 ? 1 : 0.35 + 0.25 * Math.sin(t / 500);
   const ca = Math.cos(a), sa = Math.sin(a);
   g.fillStyle = 'rgba(0,0,0,.3)'; for (let yy = -Math.round(rr * 0.42); yy <= Math.round(rr * 0.42); yy += C) { const w = Math.round(rr * 1.25 * Math.sqrt(Math.max(0, 1 - (yy / (rr * 0.42)) ** 2)) / C) * C; g.fillRect(q(x - w), q(y + 3 + yy), w * 2, C); }
   const eye = (fx, fy, s = 1) => { const [ex, ey] = loc(x, cy, a, fx * rr, fy * rr); pdisc(g, ex, ey, 3 * s + 1, sk.dark); pdisc(g, ex, ey, 3 * s, sk.glow); cellAt(g, ex - 1, ey - 1, sk.hot); };
@@ -78,7 +78,7 @@ function drawHead(g, mb, d, sk, x, y, a, t, flash) {
     const hood = P(x, cy, a, [[-0.9, -1.25], [-0.2, -1.5], [0.4, -0.9], [0.4, 0.9], [-0.2, 1.5], [-0.9, 1.25]].map(([u, v]) => [u * rr, v * rr])); poly(g, hood.map(([hx, hy]) => [hx + (hx - x) * 0.08, hy + (hy - cy) * 0.08]), sk.dark); poly(g, hood, sk.acc); poly(g, P(x, cy, a, [[-0.7, -0.9], [-0.1, -1.05], [0.3, -0.6], [0.3, 0.6], [-0.1, 1.05], [-0.7, 0.9]].map(([u, v]) => [u * rr, v * rr])), tint(sk.acc, sk.base, 0.4));
     const skull = P(x, cy, a, [[-0.9, 0], [-0.4, -0.78], [0.5, -0.62], [1.45, -0.28], [1.5, 0.28], [0.5, 0.62], [-0.4, 0.78]].map(([u, v]) => [u * rr, v * rr])); poly(g, skull.map(([hx, hy]) => [hx + (hx - x) * 0.07, hy + (hy - cy) * 0.07]), sk.dark); poly(g, skull, sk.base);
     poly(g, P(x, cy, a, [[-0.5, -0.5], [0.4, -0.45], [1.3, -0.18], [0.4, -0.1], [-0.5, -0.2]].map(([u, v]) => [u * rr, v * rr])), sk.light);
-    const jaw = open > 0.6 ? 0.45 : 0.1; poly(g, P(x, cy, a, [[0.2, 0.2 + jaw * 0.2], [1.5, 0.14 + jaw], [1.35, 0.3 + jaw], [0.2, 0.55 + jaw * 0.4]].map(([u, v]) => [u * rr, v * rr])), shade(sk.base, 0.6));
+    const jaw = open > 0.6 || rear > 0.5 ? 0.45 : 0.1; poly(g, P(x, cy, a, [[0.2, 0.2 + jaw * 0.2], [1.5, 0.14 + jaw], [1.35, 0.3 + jaw], [0.2, 0.55 + jaw * 0.4]].map(([u, v]) => [u * rr, v * rr])), shade(sk.base, 0.6));
     for (const s of [-1, 1]) { const [fx, fy] = loc(x, cy, a, rr * 1.35, s * rr * (0.12 + jaw * 0.5)), [tx, ty] = loc(x, cy, a, rr * 1.3, s * rr * (0.12 + jaw * 0.5) + s * 7); pline(g, fx, fy, tx, ty, '#ffffff', 1); }
     eye(0.5, -0.4, 1.1); eye(0.5, 0.4, 1.1);
     const fl = Math.sin(t / 120) > 0.2 ? 1 : 0; if (fl) { const [t0x, t0y] = loc(x, cy, a, rr * 1.5, 0), [t1x, t1y] = loc(x, cy, a, rr * 1.95, 0); pline(g, t0x, t0y, t1x, t1y, '#e0487a'); for (const s of [-1, 1]) { const [t2x, t2y] = loc(x, cy, a, rr * 2.15, s * rr * 0.18); pline(g, t1x, t1y, t2x, t2y, '#e0487a'); } }
@@ -89,7 +89,7 @@ function drawHead(g, mb, d, sk, x, y, a, t, flash) {
     for (const s of [-1, 1]) { const [h0x, h0y] = loc(x, cy, a, -rr * 0.1, s * rr * 0.6), [h1x, h1y] = loc(x, cy, a, -rr * 0.9, s * rr * 1.3), [h2x, h2y] = loc(x, cy, a, -rr * 1.6, s * rr * 1.15); pline(g, h0x, h0y, h1x, h1y, '#14101c', 5); pline(g, h1x, h1y, h2x, h2y, '#14101c', 4); pline(g, h0x, h0y, h1x, h1y, sk.acc, 3); pline(g, h1x, h1y, h2x, h2y, sk.light, 2); }
     const skull = P(x, cy, a, [[-0.9, 0], [-0.5, -0.9], [0.5, -0.78], [1.5, -0.4], [1.7, 0.4], [0.5, 0.78], [-0.5, 0.9]].map(([u, v]) => [u * rr, v * rr])); poly(g, skull.map(([hx, hy]) => [hx + (hx - x) * 0.06, hy + (hy - cy) * 0.06]), sk.dark); poly(g, skull, sk.base);
     poly(g, P(x, cy, a, [[-0.6, -0.6], [0.5, -0.5], [1.4, -0.22], [0.5, -0.12], [-0.6, -0.26]].map(([u, v]) => [u * rr, v * rr])), sk.light);
-    const jaw = open > 0.6 ? 0.5 : 0.12; poly(g, P(x, cy, a, [[0.1, 0.25], [1.7, 0.2 + jaw], [1.5, 0.45 + jaw], [0.1, 0.7 + jaw * 0.3]].map(([u, v]) => [u * rr, v * rr])), shade(sk.base, 0.55));
+    const jaw = open > 0.6 || rear > 0.5 ? 0.5 : 0.12; poly(g, P(x, cy, a, [[0.1, 0.25], [1.7, 0.2 + jaw], [1.5, 0.45 + jaw], [0.1, 0.7 + jaw * 0.3]].map(([u, v]) => [u * rr, v * rr])), shade(sk.base, 0.55));
     if (jaw > 0.3) { const [fx, fy] = loc(x, cy, a, rr * 1.55, rr * 0.3); pdisc(g, fx, fy, 6 + 3 * Math.sin(t / 60), sk.glow); pdisc(g, fx, fy, 3, sk.hot); }
     for (let k = 0; k < 5; k++) { const [fx, fy] = loc(x, cy, a, rr * (0.6 + k * 0.2), -rr * (0.3 - k * 0.03)), [gx, gy] = loc(x, cy, a, rr * (0.6 + k * 0.2), -rr * (0.3 - k * 0.03) - 5); pline(g, fx, fy, gx, gy, '#ffffff', 1); }
     eye(0.45, -0.45, 1.3); eye(0.45, 0.45, 1.3); for (const s of [-1, 1]) { const [nx, ny] = loc(x, cy, a, rr * 1.55, s * rr * 0.16); cellAt(g, nx, ny, sk.dark); }
@@ -100,20 +100,95 @@ function drawHead(g, mb, d, sk, x, y, a, t, flash) {
   return cy - rr * 1.7;
 }
 
+// ── digging in and leaping out ──
+// The great worms do not blink in and out: the head arcs up and plunges into a pit it breaks in the floor, the body is swallowed after it along its own path (each part sinking into the hole as it reaches it),
+// and it comes back the other way: the head LEAPS out of a fresh pit in a spray of earth and the body is pulled up out of the hole behind it, part by part, as it slithers away. Climbing into the sky and crashing down is its own thing.
+const DIG = 1250, SKY = 1300, OUT_WIN = 5200;
+const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+// draw `fn` sunk `depth` px into the ground (everything below the ground line `gy` is cut away)
+function sunk(g, x, gy, depth, fn) { if (depth < 1) return fn(); g.save(); g.beginPath(); g.rect(x - 180, gy - 500, 360, 500 + 3); g.clip(); g.translate(0, Math.round(depth / C) * C); fn(); g.restore(); }
+// the pit: dark floor, a rim of heaped earth, loose stones; opens fast, closes slowly as the earth falls back in
+function drawHole(g, h, t) {
+  const open = smooth(h.a, h.a + 260, t) * (1 - smooth(h.b, h.c, t)); if (open < 0.06) return;
+  const rx = Math.max(C, Math.round(27 * open / C) * C), ry = Math.max(C, Math.round(13 * open / C) * C);
+  ell(g, h.x, h.y + 1, rx + 7, ry + 5, 0, '#4a3422'); ell(g, h.x, h.y + 1, rx + 4, ry + 3, 0, '#6a4a2e'); ell(g, h.x, h.y, rx, ry, 0, '#1a100a'); ell(g, h.x, h.y + 2, rx * 0.66, ry * 0.62, 0, '#08040a');
+  for (let k = 0; k < 18; k++) { const a = (k / 18) * TAU + seeded(k) * 0.3, px = h.x + Math.cos(a) * (rx + 4), py = h.y + Math.sin(a) * (ry + 3) * 1.0; cellAt(g, px, py - (Math.sin(a) < 0 ? 3 : 0), k % 3 ? '#a8845a' : (k % 2 ? '#c8a878' : '#3a2a1c'), k % 4 ? 2 : 3); }
+}
+// a spray of earth thrown up from (x, y) at time t0
+function drawSpray(g, x, y, ms, n, power, seed, cols = dirtCols) {
+  if (ms < 0 || ms > 1300) return;
+  for (let i = 0; i < n; i++) { const a = -Math.PI * (0.12 + 0.76 * seeded(i + seed)), v = (0.45 + seeded(i * 3 + seed)) * power, tt = ms / 1000, px = x + Math.cos(a) * v * tt * 1.15, py = y + Math.sin(a) * v * tt + 520 * tt * tt; if (py > y + 6 && tt > 0.25) continue; g.globalAlpha = clamp(1.25 - tt, 0, 1); cellAt(g, px, py, cols[i % 4], i % 3 ? 2 : 3); } g.globalAlpha = 1;
+}
+const lerp2 = (A, B, f) => [A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f, (A[2] ?? 0) + ((B[2] ?? 0) - (A[2] ?? 0)) * f];
+
 // the whole serpent as depth-sorted pieces for the world list: { y, fn }
 export function serpentItems(g, mb, d, t) {
-  const n = mb.sg.length / 2, sk = skinOf(mb, d), dm = DIM[d.shape] ?? DIM.worm, seed = mb.id * 1.7, items = [];
+  const n = mb.sg.length / 2, sk = skinOf(mb, d), dm = DIM[d.shape] ?? DIM.worm, seed = mb.id * 1.7, items = [], hrr = dm.rh * TS, flash = !!mb.fl;
+  const rOf = (i) => (i === 0 ? hrr : (dm.rb + (dm.rt - dm.rb) * Math.pow((i - 1) / Math.max(1, n - 1), 1.6)) * TS);   // piece 0 is the head, 1.. the body
   mb._sg ??= mb.sg.slice(); for (let i = 0; i < mb._sg.length; i++) mb._sg[i] += (mb.sg[i] - mb._sg[i]) * 0.38;
-  const hx = mb.rx * TS, hy = mb.ry * TS, sx0 = mb._sg[0] * TS, sy0 = mb._sg[1] * TS; let a = Math.atan2(hy - sy0, hx - sx0); if (Math.hypot(hx - sx0, hy - sy0) < 3) a = mb.hd ?? 0; mb._a = mb._a === undefined ? a : mb._a + Math.atan2(Math.sin(a - mb._a), Math.cos(a - mb._a)) * 0.4;
-  const flash = !!mb.fl;
-  if (mb.sm) {   // underground: only the mound of earth over where it travels
-    items.push({ y: hy + 40, fn: () => { for (let k = 0; k < 14; k++) { const ph = ((t / 500 + k / 14) % 1), r = 4 + ph * 22; g.globalAlpha = 1 - ph; pring(g, hx + Math.cos(k * 2.4) * 10, hy + Math.sin(k * 2.4) * 6, r, C, k % 2 ? '#a8845a' : '#5a4228'); g.globalAlpha = 1; } pdisc(g, hx, hy, 18, '#1a120c', 1); for (let k = 0; k < 6; k++) cellAt(g, hx + (seeded(k + Math.floor(t / 90)) - 0.5) * 40, hy - seeded(k * 3 + Math.floor(t / 70)) * 22, '#8a6a44', 2); } });
+  // the head points where the server says it points (that is where its breath goes too)
+  const hdA = mb.hd ?? 0; mb._a = mb._a === undefined ? hdA : mb._a + Math.atan2(Math.sin(hdA - mb._a), Math.cos(hdA - mb._a)) * 0.4; mb._rr = (mb._rr ?? 0) + ((mb.rr ? 1 : 0) - (mb._rr ?? 0)) * 0.16;
+  let hx = mb.rx * TS, hy = mb.ry * TS; const sm = mb.sm | 0;
+  // a change of state starts an animation (the first time we see it there is none)
+  if (mb._sm === undefined) mb._sm = sm;
+  else if (sm !== mb._sm) {
+    const was = mb._sm; mb._sm = sm;
+    const body = () => { const pts = [[hx, hy, hrr]]; for (let i = 0; i < n; i++) pts.push([mb._sg[i * 2] * TS, mb._sg[i * 2 + 1] * TS, rOf(i + 1)]); return pts; };
+    if (was === 0 && sm === 1) { const H = [hx + Math.cos(mb._a) * TS * 0.95, hy + Math.sin(mb._a) * TS * 0.95]; mb._tr = { kind: 'dig', t0: t, pts: body(), H }; mb._hole = { x: H[0], y: H[1], a: t, b: t + DIG + 900, c: t + DIG + 2300 }; }
+    else if (was === 0 && sm === 2) mb._tr = { kind: 'sky', t0: t, pts: body() };
+    else if (sm === 0) { mb.rx = mb.x; mb.ry = mb.y; mb._sg = mb.sg.slice(); hx = mb.rx * TS; hy = mb.ry * TS; mb._tr = { kind: was === 2 ? 'crash' : 'out', t0: t, H: [hx, hy] }; mb._open = performance.now() + 850; if (was !== 2) mb._hole = { x: hx, y: hy, a: t, b: t + 2600, c: t + 4400 }; }
+    if (sm === 2) mb._skyT = t;
+  }
+  const tr = mb._tr, age = tr ? t - tr.t0 : 1e9;
+  if (mb._hole && t < mb._hole.c) { const h = mb._hole; items.push({ y: h.y - 6000, fn: () => drawHole(g, h, t) }); }
+  const tag = (x, y) => items.push({ y: y + 200, fn: () => drawTag(g, `${mb.nm ?? d.name} LV${mb.l}`, x, y - hrr * 1.9 - 10, mb.ch ? '#ff9a8f' : '#e8e0d0') });
+  const rot = mb._a;
+
+  // ── plunging into the ground ──
+  if (tr?.kind === 'dig' && age < DIG && sm === 1) {
+    const k = age / DIG, pts = tr.pts, P = pts.length, H = tr.H, u = ease(clamp((k - 0.2) / 0.8, 0, 1)) * (P + 2.4);
+    const at = (j) => { if (j >= P - 1) return pts[P - 1]; if (j >= 0) { const lo = Math.floor(j); return lerp2(pts[lo], pts[lo + 1], j - lo); } return lerp2([H[0], H[1], pts[0][2]], pts[0], clamp(j + 1, 0, 1)); };
+    for (let i = P - 1; i >= 1; i--) { const j = i - u; if (j <= -1) continue; const [x, y, r] = at(j), sink = j < 0 ? clamp(-j, 0, 1) : 0, depth = sink * (r * 2 + 12); items.push({ y: y + r * 0.4, fn: () => sunk(g, x, y + 3, depth, () => drawSeg(g, x, y, r, i - 1, n, sk, t, flash, seed)) }); }
+    // the head: up and over, forward into the pit
+    if (k < 0.56) { const f = ease(clamp(k / 0.46, 0, 1)), x = pts[0][0] + (H[0] - pts[0][0]) * f, y = pts[0][1] + (H[1] - pts[0][1]) * f, up = Math.sin(Math.PI * clamp(k / 0.4, 0, 1)) * 42 * (1 - smooth(k, 0.38, 0.56)), sink = smooth(k, 0.36, 0.56), depth = sink * (hrr * 2 + 14);
+      items.push({ y: y + 6, fn: () => sunk(g, x, y + 3, depth, () => drawHead(g, mb, d, sk, x, y, rot, t, flash, up, 1 - smooth(k, 0.2, 0.45))) }); }
+    items.push({ y: H[1] + 9000, fn: () => { drawSpray(g, H[0], H[1], age - 380, 26, 190, 3); if (age > 380 && age < 700) { g.globalAlpha = 1 - (age - 380) / 320; pring(g, H[0], H[1], 8 + (age - 380) / 6, C, '#c8a878'); g.globalAlpha = 1; } } });
+    return { items, top: H[1] - 60 };
+  }
+  // ── climbing out of sight ──
+  if (tr?.kind === 'sky' && age < SKY && sm === 2) {
+    const pts = tr.pts, P = pts.length;
+    for (let i = P - 1; i >= 0; i--) { const [x, y, r] = pts[i], li = (age - i * 42) / 1000, up = li > 0 ? li * li * 1300 : 0; if (up > 520) continue; items.push({ y: y + r * 0.4 + (i === 0 ? 6 : 0), fn: () => (i === 0 ? drawHead(g, mb, d, sk, x, y, rot, t, flash, up, 1) : drawSeg(g, x, y, r, i - 1, n, sk, t, flash, seed, up)) }); }
+    return { items, top: pts[0][1] - 60 };
+  }
+  // ── underground: a ridge of earth moving over where it travels ──
+  if (sm === 1) {
+    const dx = Math.cos(rot), dy = Math.sin(rot);
+    items.push({ y: hy + 40, fn: () => {
+      for (let b = 6; b >= 0; b--) { const px = hx - dx * b * 11, py = hy - dy * b * 7 * 0.7, r = Math.max(5, 17 - b * 1.8); ell(g, px, py + 2, r + 3, r * 0.55 + 2, 0, '#3a2a1c'); ell(g, px, py, r, r * 0.55, 0, b % 2 ? '#7a5a3a' : '#8a6a44'); ell(g, px - 2, py - 2, r * 0.55, r * 0.28, 0, '#b8946a', 1); }
+      for (let k = 0; k < 14; k++) { const ph = ((t / 500 + k / 14) % 1), r = 4 + ph * 22; g.globalAlpha = 1 - ph; pring(g, hx + Math.cos(k * 2.4) * 10, hy + Math.sin(k * 2.4) * 6, r, C, k % 2 ? '#a8845a' : '#5a4228'); g.globalAlpha = 1; }
+      for (let k = 0; k < 6; k++) cellAt(g, hx + (seeded(k + Math.floor(t / 90)) - 0.5) * 40, hy - seeded(k * 3 + Math.floor(t / 70)) * 22, '#8a6a44', 2); } });
     return { items, top: hy - 40 };
   }
-  for (let i = n - 1; i >= 0; i--) { const x = mb._sg[i * 2] * TS, y = mb._sg[i * 2 + 1] * TS, f = i / Math.max(1, n - 1), r = (dm.rb + (dm.rt - dm.rb) * Math.pow(f, 1.6)) * TS; items.push({ y: y + r * 0.4, fn: () => drawSeg(g, x, y, r, i, n, sk, t, flash, seed) }); }
-  let top = hy - 60; items.push({ y: hy + 6, fn: () => { top = drawHead(g, mb, d, sk, hx, hy, mb._a, t, flash); } });
-  // the name tag over the head
-  items.push({ y: hy + 200, fn: () => drawTag(g, `${mb.nm ?? d.name} LV${mb.l}`, hx, hy - (dm.rh * TS) * 1.9 - 10, mb.ch ? '#ff9a8f' : '#e8e0d0') });
+  // ── in the sky: only the shadow of what is about to fall ──
+  if (sm === 2) {
+    if (mb.lx !== undefined) { const lx = mb.lx * TS, ly = mb.ly * TS, f = smooth(mb._skyT ?? t, (mb._skyT ?? t) + 2600, t); items.push({ y: ly - 5000, fn: () => { const R = Math.round((10 + 66 * f) / C) * C; g.globalAlpha = 0.18 + 0.3 * f; ell(g, lx, ly, R * 1.05, R * 0.55, 0, '#000000', 1); ell(g, lx, ly, R * 0.7, R * 0.38, 0, '#000000'); g.globalAlpha = 1; } }); }
+    return { items, top: hy - 40 };
+  }
+  // ── on the surface ──
+  const win = tr && (tr.kind === 'out' || tr.kind === 'crash') && age < OUT_WIN ? tr : null, H = win?.H;
+  for (let i = n - 1; i >= 0; i--) {
+    const x = mb._sg[i * 2] * TS, y = mb._sg[i * 2 + 1] * TS, r = rOf(i + 1); let depth = 0, up = 0;
+    if (win) { depth = (1 - smooth(Math.hypot(x - H[0], y - H[1]), 0.25 * TS, 1.7 * TS)) * (r * 2 + 12); if (win.kind === 'crash') up = (1 - clamp((age - i * 55) / 380, 0, 1)) ** 2 * 360; if (win.kind === 'out' && age < 400) depth = Math.max(depth, (1 - smooth(age - i * 20, 0, 260)) * (r * 2 + 12)); }
+    items.push({ y: y + r * 0.4, fn: () => sunk(g, x, y + 3, depth, () => drawSeg(g, x, y, r, i, n, sk, t, flash, seed, up)) });
+  }
+  let top = hy - 60; const rear = mb._rr ?? 0;
+  let hup = 0, hsink = 0, hrear = rear;
+  if (win?.kind === 'out') { hup = age < 700 ? Math.sin(Math.PI * clamp(age / 700, 0, 1)) * 50 : 0; hsink = 1 - smooth(age, 0, 240); hrear = Math.max(rear, 1 - smooth(age, 500, 900)); }
+  if (win?.kind === 'crash') { hup = (1 - clamp(age / 380, 0, 1)) ** 2 * 360; hrear = Math.max(rear, 1 - smooth(age, 380, 800)); }
+  items.push({ y: hy + 6, fn: () => { sunk(g, hx, hy + 3, hsink * (hrr * 2 + 14), () => { top = drawHead(g, mb, d, sk, hx, hy, rot, t, flash, hup, hrear); }); } });
+  if (win?.kind === 'out') items.push({ y: hy + 9000, fn: () => { drawSpray(g, H[0], H[1], age - 40, 34, 240, 11); drawSpray(g, H[0], H[1], age - 640, 18, 150, 29); if (age < 600) { g.globalAlpha = 1 - age / 600; pring(g, H[0], H[1], 10 + age / 4, 2 * C, sk.glow); g.globalAlpha = 1; } } });
+  tag(hx, hy);
   return { items, top };
 }
 
@@ -124,22 +199,26 @@ export function ingestSg(e, now, list, shake) {
   const m = G.mobs.get(e.id);
   if (e.k === 'spit' || e.k === 'breath') { if (m) m._open = now + 1400; }
   list.push({ ...e, k: 'sgfx', ek: e.k, t0: now, dur: { emerge: 1500, dive: 1300, rush: 800, vent: 2300, wave: 2600, breath: 3300, climb: 1700, crash: 1900, spit: 1000 }[e.k] ?? 1000 });
-  if (e.k === 'emerge') shake?.(0.9); else if (e.k === 'crash') shake?.(1.3); else if (e.k === 'rush') shake?.(0.4);
+  if (e.k === 'emerge') shake?.(0.9); else if (e.k === 'dive' || e.k === 'climb') shake?.(0.4); else if (e.k === 'crash') shake?.(1.3); else if (e.k === 'rush') shake?.(0.4);
 }
 export function drawSgFx(g, e, k, wall) {
   if (e.k === 'sgd') return drawDeath(g, e, k, wall);
   const m = G.mobs.get(e.id), d = m ? ENEMIES[m.k] : null, sk = m && d ? skinOf(m, d) : { glow: '#ffb870', hot: '#ffffff', base: '#6a4a2e', acc: '#c8a878', dark: '#1a120c' }, x = (e.x ?? m?.rx ?? 0) * TS, y = (e.y ?? m?.ry ?? 0) * TS, kind = e.ek;
   const dust = (n, r0, up) => { for (let i = 0; i < n; i++) { const a = seeded(i + 3) * TAU, v = (0.4 + seeded(i * 3)) * r0; g.globalAlpha = 1 - k; cellAt(g, x + Math.cos(a) * v * ease(k), y + Math.sin(a) * v * 0.5 * ease(k) - up * ease(k) * (0.4 + seeded(i + 9)) + 30 * k * k, dirtCols[i % 4], i % 3 ? 2 : 3); } g.globalAlpha = 1; };
   switch (kind) {
-    case 'emerge': { if (k < 0.2) pdisc(g, x, y, 34 * (1 - k * 5), '#14060a'); for (let r = 0; r < 4; r++) { g.globalAlpha = (1 - k) * 0.8; pring(g, x, y, (10 + r * 14) * ease(Math.min(1, k * 1.3)), r ? C : 2 * C, r % 2 ? dirtCols[0] : sk.glow); } g.globalAlpha = 1; dust(30, 80, 70);
+    case 'emerge': { for (let r = 0; r < 4; r++) { g.globalAlpha = (1 - k) * 0.8; pring(g, x, y, (10 + r * 14) * ease(Math.min(1, k * 1.3)), r ? C : 2 * C, r % 2 ? dirtCols[0] : sk.glow); } g.globalAlpha = 1; dust(30, 80, 70);
       for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU, L = 40 * ease(Math.min(1, k * 2.2)); g.globalAlpha = 1 - k; pline(g, x, y, x + Math.cos(a) * L, y + Math.sin(a) * L * 0.5, sk.glow); g.globalAlpha = 1; } break; }
-    case 'dive': { const ph = ease(Math.min(1, k * 1.6)); pdisc(g, x, y, 26 * (1 - ph * 0.5), '#14060a'); for (let r = 0; r < 3; r++) { g.globalAlpha = 1 - k; pring(g, x, y, (8 + r * 12) * ph + 6, C, dirtCols[r]); g.globalAlpha = 1; } dust(18, 60, 50); break; }
+    case 'dive': { const ph = ease(Math.min(1, k * 1.6)); for (let r = 0; r < 3; r++) { g.globalAlpha = 1 - k; pring(g, x, y, (8 + r * 12) * ph + 6, C, dirtCols[r]); g.globalAlpha = 1; } dust(18, 60, 50); break; }
     case 'rush': { const a = e.a ?? 0, ca = Math.cos(a), sa = Math.sin(a); for (let i = 0; i < 12; i++) { const off = (seeded(i) - 0.5) * 60, L = 50 + seeded(i + 4) * 70, s0 = -10 - k * 160; g.globalAlpha = (1 - k) * 0.8; pline(g, x + sa * off + ca * s0, y - ca * off + sa * s0, x + sa * off + ca * (s0 - L), y - ca * off + sa * (s0 - L), i % 2 ? sk.glow : '#ffffff'); g.globalAlpha = 1; } break; }
     case 'vent': { if (!m?._sg) break; for (const i of e.idx ?? []) { const px = m._sg[i * 2] * TS, py = m._sg[i * 2 + 1] * TS, f = seg2(k, 0.3, 0.55), fade = 1 - seg2(k, 0.55, 1);
       if (k < 0.3) { g.globalAlpha = 0.5 + 0.5 * Math.sin(wall / 60); pring(g, px, py, 14 + 6 * Math.sin(wall / 90), C, sk.glow); g.globalAlpha = 1; }
       for (let r = 0; r < 70 * f; r += C) { const w2 = (1 - r / 90) * 14 + 2; for (let s = -w2; s <= w2; s += C) if ((((s + r) / C) | 0) % 2 === 0 || r < 18) { g.globalAlpha = fade; cellAt(g, px + s + Math.sin(r * 0.15 + wall / 80) * 3, py - r, Math.abs(s) < w2 * 0.35 ? sk.hot : Math.abs(s) < w2 * 0.7 ? sk.glow : sk.base); } } g.globalAlpha = 1; } break; }
     case 'wave': { if (!m?._sg) break; const n = m._sg.length / 2, gap = e.gap ?? 140, t = (wall - e.t0) - 600; for (let i = -1; i < n; i++) { const lt = t - (i + 1) * gap; if (lt < 0 || lt > 700) continue; const px = (i < 0 ? m.rx : m._sg[i * 2]) * TS, py = (i < 0 ? m.ry : m._sg[i * 2 + 1]) * TS, f = lt / 700; g.globalAlpha = 1 - f; pring(g, px, py, 6 + 26 * ease(f), 2 * C, sk.hot); pring(g, px, py, 4 + 18 * ease(f), C, sk.glow); g.globalAlpha = 1; } break; }
-    case 'breath': case 'spit': { const a = e.a ?? 0, ca = Math.cos(a), sa = Math.sin(a), hx = (m?.rx ?? e.x) * TS, hy = (m?.ry ?? e.y) * TS; for (let i = 0; i < 26; i++) { const s = ((wall / 360 + i / 26) % 1), L = s * 300, sp = (seeded(i) - 0.5) * 0.7 * s; g.globalAlpha = 1 - s * 0.7; cellAt(g, hx + Math.cos(a + sp) * L, hy - 12 + Math.sin(a + sp) * L * 0.8, i % 3 ? sk.glow : sk.hot, i % 4 ? 2 : 3); } g.globalAlpha = 1; pdisc(g, hx + ca * 26, hy - 12 + sa * 20, 8 + 3 * Math.sin(wall / 50), sk.glow); break; }
+    case 'breath': case 'spit': {   // it comes out of the mouth and goes where the head points RIGHT NOW (the head turns, so does the breath)
+      const a = m?._a ?? e.a ?? 0, ca = Math.cos(a), sa = Math.sin(a), rr = (d ? (DIM[d.shape] ?? DIM.worm).rh : 1) * TS, lift = rr * 1.05, hx = (m?.rx ?? e.x) * TS + ca * rr * 0.95, hy = (m?.ry ?? e.y) * TS + sa * rr * 0.95, Lmax = (kind === 'breath' ? 15 : 12) * TS, fade = kind === 'breath' ? 1 - seg2(k, 0.9, 1) : 1;
+      const at = (L, off) => [hx + ca * L - sa * off, hy + sa * L + ca * off - lift * (1 - Math.min(1, L / 70))];
+      for (let i = 0; i < 34; i++) { const s = ((wall / (kind === 'breath' ? 300 : 360) + i / 34) % 1), L = s * Lmax, sp = (seeded(i) - 0.5) * (kind === 'breath' ? 12 : 60) * s, [px, py] = at(L, sp); g.globalAlpha = (1 - s * 0.6) * fade; cellAt(g, px, py, i % 3 ? sk.glow : sk.hot, i % 4 ? 2 : 3); }
+      g.globalAlpha = fade; const [m0x, m0y] = at(0, 0); pdisc(g, m0x, m0y, 9 + 3 * Math.sin(wall / 50), sk.glow); pdisc(g, m0x, m0y, 5, sk.hot); for (let i = 0; i < 6; i++) { const aa = a + (seeded(i + Math.floor(wall / 80)) - 0.5) * 1.6, L2 = 10 + seeded(i * 3 + Math.floor(wall / 60)) * 22; cellAt(g, m0x + Math.cos(aa) * L2, m0y + Math.sin(aa) * L2, sk.hot, 2); } g.globalAlpha = 1; break; }
     case 'climb': { const f = ease(Math.min(1, k * 1.4)); for (let r = 0; r < 120 * f; r += C) { const w2 = 18 * (1 - r / 160); for (let s = -w2; s <= w2; s += C) if (((s + r) / C) % 3 === 0) { g.globalAlpha = 1 - k; cellAt(g, x + s + Math.sin(r * 0.1 + wall / 100) * 3, y - r, dirtCols[(s + r) & 3] ?? '#a8845a'); } } g.globalAlpha = 1; dust(20, 70, 90); break; }
     case 'crash': { if (k < 0.14) pdisc(g, x, y, 90 * (1 - k * 7), '#ffffff'); for (let r = 0; r < 4; r++) { g.globalAlpha = (1 - k) * 0.9; pring(g, x, y, (14 + r * 18) * ease(Math.min(1, k * 1.6)) * 2, r ? C : 3 * C, r % 2 ? dirtCols[0] : sk.glow); } g.globalAlpha = 1; dust(40, 150, 120); for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU, L = 120 * ease(Math.min(1, k * 2)); g.globalAlpha = 1 - k; pline(g, x, y, x + Math.cos(a) * L, y + Math.sin(a) * L * 0.55, sk.glow); g.globalAlpha = 1; } break; }
     default: break;

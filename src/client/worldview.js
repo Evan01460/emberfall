@@ -62,7 +62,11 @@ export function drawGearFx(g, GL, X, foot, t, id, dir) {
 }
 // the body language of a wind-up: how a creature winds back, rears, hops or shakes before it strikes (the `ps` of the move it is using, see src/mobkits.js)
 function mobPose(mb, t) {
-  const w = mb.w; const o = { ox: 0, oy: 0, sx: 1, sy: 1 }; if (!w || !w.ps) return o;
+  const w = mb.w; const o = { ox: 0, oy: 0, sx: 1, sy: 1 };
+  if (mb.lp != null) { const L = Math.min(1, Math.max(0, mb.lp)), h = Math.sin(L * Math.PI);   // mid-leap: up in an arc, crouch to spring and squash on landing
+    o.oy = -h * 22; if (L < 0.16) { const c = 1 - L / 0.16; o.sy -= 0.16 * c; o.sx += 0.08 * c; } else if (L > 0.86) { const s2 = (L - 0.86) / 0.14; o.sy -= 0.16 * s2; o.sx += 0.1 * s2; } else { o.sy += 0.06 * h; o.sx -= 0.03 * h; } return o; }
+  if (mb.dh) { o.sx = 1.1; o.sy = 0.92; o.ox = ((mb.face ?? 1) < 0 ? -1 : 1) * 4; o.oy = -Math.abs(Math.sin(t / 60)) * 2; return o; }   // a charge: low and leaning into the run
+  if (!w || !w.ps) return o;
   const p = Math.min(1, w.p), an = p * p * (3 - 2 * p) * Math.min(1, p / 0.7 + 0.0), st = p > 0.78 ? (p - 0.78) / 0.22 : 0, ca = Math.cos(w.a ?? 0), sa = Math.sin(w.a ?? 0), k = 1 - st;
   switch (w.ps) {
     case 'lunge': o.ox = (-ca * 5 * an * k + ca * 9 * Math.sin(st * Math.PI)); o.oy = -sa * 2 * an * k; o.sx = 1 + 0.06 * an * k; break;
@@ -219,7 +223,7 @@ export class WorldView {
     const st = `${moving ? 1 : 0}${G.dir}`;
     if (!blocked && !this.dash && (moving && now - this.lastSent > 80 || st !== this.lastSentState)) { this.lastSent = now; this.lastSentState = st; G.net.send({ t: 'move', x: +G.pos.x.toFixed(3), y: +G.pos.y.toFixed(3), d: G.dir, mv: moving ? 1 : 0, a: +this.aim.toFixed(2) }); }
     const k = 1 - Math.exp(-dt * 14);
-    for (const e of [...G.players.values(), ...G.mobs.values()]) { if (e.rx === undefined) { e.rx = e.x; e.ry = e.y; } const ox = e.rx, oy = e.ry; e.rx += (e.x - e.rx) * k; e.ry += (e.y - e.ry) * k; e.vx = e.rx - ox; e.vy = e.ry - oy; if (Math.abs(e.vx) > 0.002) e.face = e.vx > 0 ? 1 : -1; }
+    for (const e of [...G.players.values(), ...G.mobs.values()]) { if (e.rx === undefined) { e.rx = e.x; e.ry = e.y; } const ox = e.rx, oy = e.ry; e.rx += (e.x - e.rx) * k; e.ry += (e.y - e.ry) * k; if (e.lh === 'drop' && e.lp >= 0.4 && e.lp < 0.45) { e.rx = e.x; e.ry = e.y; } e.vx = e.rx - ox; e.vy = e.ry - oy; if (Math.abs(e.vx) > 0.002) e.face = e.vx > 0 ? 1 : -1; const fa = e.w ? e.w.a : e.fa; if (fa != null && !e.sg) { const c = Math.cos(fa); if (Math.abs(c) > 0.2) e.face = c > 0 ? 1 : -1; } }   // a creature about to strike turns to face the blow
     // in a raid the camera leans towards the boss so the whole of it is in view (a massive boss would otherwise be cut off by the top of the screen)
     let lx = 0, ly = 0; for (const mb of G.mobs.values()) { const bd = ENEMIES[mb.k]; if (bd?.big > 1 && mb.bo) { const dx = (mb.rx ?? mb.x) - G.pos.x, dy = (mb.ry ?? mb.y) - G.pos.y, d = Math.hypot(dx, dy); if (d < 22) { const k = Math.min(1, (22 - d) / 8) * (0.2 + 0.07 * bd.big); lx = dx * TS * k; ly = (dy * TS - 40 * bd.big) * k; break; } } }
     this.lean = this.lean ?? { x: 0, y: 0 }; this.lean.x += (lx - this.lean.x) * (1 - Math.exp(-dt * 3)); this.lean.y += (ly - this.lean.y) * (1 - Math.exp(-dt * 3));

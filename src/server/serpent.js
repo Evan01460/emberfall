@@ -77,8 +77,9 @@ export const serpentMethods = {
       want = ang(mob.x, mob.y, S2.cx + Math.cos(la) * Rr, S2.cy + Math.sin(la) * Rr * 0.92); v = S2.v; turn = 5.5;
     }
     else if (mode === 'hold') { v = 0; }
-    else if (mode === 'rear') { v = 0.5; turn = 2.6; want = tgt ? ang(mob.x, mob.y, tgt.x, tgt.y) : sg.h; }
-    else if (mode === 'under') { want = ang(mob.x, mob.y, S2.x, S2.y); v = 11; turn = 8; }   // burrowed: it travels beneath the floor, ignoring the bodies above it
+    else if (mode === 'rear') { v = 0.5; turn = S2.turn ?? 2.6; want = (tgt ? ang(mob.x, mob.y, tgt.x, tgt.y) : sg.h) + (S2.off ?? 0); }
+    else if (mode === 'sweep') { v = 0; turn = 9; want = S2.a0 + S2.rate * ((nw - S2.t0) / 1000); }   // the head turns steadily and whatever it breathes goes where it points
+    else if (mode === 'under') { const dd = dist(mob.x, mob.y, S2.x, S2.y); want = ang(mob.x, mob.y, S2.x, S2.y); v = dd < 0.6 ? 0 : Math.min(11, dd * 3 + 2); turn = 8; }   // burrowed: it travels beneath the floor, ignoring the bodies above it
     else {
       // ── the roam: a ring of waypoints round the arena, now and then breaking off to hunt a raider ──
       if (!sg.wp || dist(mob.x, mob.y, sg.wp.x, sg.wp.y) < 3 || sg.stuck > 1.1) { sg.wp = this.serpentWaypoint(mob, map, tgt); sg.stuck = 0; }
@@ -141,13 +142,27 @@ export const serpentMethods = {
   // the death: the body comes apart part by part (client: sgdeath)
   serpentDeath(mob) { const sg = mob.sg; if (!sg) return; this.emit(mob.map, { t: 'sgdeath', id: mob.id, k: mob.key, x: mob.x, y: mob.y, p: [mob.x, mob.y, ...sg.segs.flatMap((s) => [+s.x.toFixed(1), +s.y.toFixed(1)])], r: [mob.radius, ...sg.segs.map((s) => +s.radius.toFixed(2))] }); },
   // what the clients need to draw it
-  serpentView(m) { const sg = m.sg; const p = new Array(sg.segs.length * 2); sg.segs.forEach((s, i) => { p[i * 2] = +s.x.toFixed(1); p[i * 2 + 1] = +s.y.toFixed(1); }); return { sg: p, hd: +sg.h.toFixed(2), sm: m.submerged ? 1 : 0 }; },
+  serpentView(m) { const sg = m.sg; const p = new Array(sg.segs.length * 2); sg.segs.forEach((s, i) => { p[i * 2] = +s.x.toFixed(1); p[i * 2 + 1] = +s.y.toFixed(1); });
+    const o = { sg: p, hd: +sg.h.toFixed(2), sm: m.submerged ? (sg.sky ? 2 : 1) : 0 }; if (sg.script?.mode === 'rear' || sg.script?.mode === 'sweep') o.rr = 1; if (m.submerged && sg.sky && sg.land) { o.lx = +sg.land[0].toFixed(1); o.ly = +sg.land[1].toFixed(1); } return o; },
 };
 
 // ─── the serpent patterns (cast by the ordinary boss script, bosses.js) ───────────────────────────────────────────────────────────────
 const W = (c, base) => Math.round(base * (1.18 - 0.38 * c.d) * (c.ph >= 3 ? 0.92 : 1));
 const lane = (c, x, y, a, warn, act, pow = 32, w = 3.4) => c.add({ k: 'line', x, y, a, len: rayLen(getMap(c.mob.map), x, y, a), w, warn, act, pow });
-function startDash(c, a, warn, dur) { const mob = c.mob; c.after(warn, () => { mob.sg.script = { mode: 'dash', a, v: 15 + 5 * c.d, until: c.srv.now() + dur }; c.srv.emit(mob.map, { t: 'sgfx', k: 'rush', x: mob.x, y: mob.y, a, id: mob.id }); }); }
+// timed from NOW (c.after counts from the moment the pattern was cast, which is wrong inside a callback)
+const later = (c, ms, fn) => c.srv.timers.push({ at: c.srv.now() + ms, fn: () => { if (!c.mob.deadUntil && c.mob.hp > 0) fn(); } });
+// THE DIG: it plunges into the floor (client: the head leaps and dives, the body is swallowed after it), runs beneath it and LEAPS OUT at (x, y) facing h. `then` runs once it has landed.
+// Everything planned round it is timed from the moment of the call: it is out at DIG_OUT and settled at DIG_DONE.
+export const DIG_OUT = 1500, DIG_DONE = 2150;
+function digTo(c, x, y, h, then) {
+  const mob = c.mob, sg = mob.sg, srv = c.srv, nw = srv.now(); sg.sky = false; sg.land = null; sg.subUntil = nw + 60000; sg.script = { mode: 'under', x, y, until: nw + DIG_OUT + 200 };
+  srv.emit(mob.map, { t: 'sgfx', k: 'dive', x: mob.x, y: mob.y, a: sg.h, id: mob.id });
+  later(c, DIG_OUT, () => { mob.x = x; mob.y = y; sg.h = h; sg.trail.length = 0; sg.trail.push([x, y]); for (const s of sg.segs) { s.x = x; s.y = y; } sg.subUntil = 0; sg.script = { mode: 'rear', until: srv.now() + 650 }; srv.emit(mob.map, { t: 'sgfx', k: 'emerge', x, y, a: h, id: mob.id }); });
+  later(c, DIG_DONE, then);
+}
+// a spot of open floor round (x, y) at about distance d (where it will surface)
+function surfaceSpot(map, x, y, d, rng) { for (let i = 0; i < 18; i++) { const a = rng() * TAU, px = x + Math.cos(a) * (d + (rng() - 0.5) * 3), py = y + Math.sin(a) * (d + (rng() - 0.5) * 3); if (roomAt(map, px, py, 1.7)) return [px, py]; } return null; }
+function startDash(c, a, warn, dur) { const mob = c.mob; later(c, warn, () => { mob.sg.script = { mode: 'dash', a, v: 15 + 5 * c.d, until: c.srv.now() + dur }; c.srv.emit(mob.map, { t: 'sgfx', k: 'rush', x: mob.x, y: mob.y, a, id: mob.id }); }); }
 export const SG_PATTERNS = {
   // Serpent Rush: the head runs at you along a telegraphed lane; the body sweeps through it
   sg_rush(c) {
@@ -155,16 +170,18 @@ export const SG_PATTERNS = {
     sg.script = { mode: 'rear', until: c.nw + warn }; lane(c, mob.x, mob.y, a, warn, dur + 200); startDash(c, a, warn, dur); c.busy(warn + dur + 500);
     if (c.ph >= 2) { const a2 = a + (R_() < 0.5 ? 1 : -1) * 1.2, w2 = 1000; c.after(warn + dur + 400, () => { if (sg.script) return; const m2 = mob; const aa = ang(m2.x, m2.y, (c.aim() ?? m2).x, (c.aim() ?? m2).y) || a2; lane(c, m2.x, m2.y, aa, w2, 1300); sg.script = { mode: 'rear', until: c.srv.now() + w2 }; startDash(c, aa, w2, 1100); }); c.busy(warn + dur + 400 + 2600); }
   },
-  // Tail Cyclone: coils round a point; the tail thrashes a full circle EXCEPT along one straight safe lane; then it rushes across the lane
+  // Tail Cyclone: it digs in and LEAPS OUT in the middle of the arena, coils and thrashes its tail in a full circle EXCEPT along one straight safe lane; then it digs out across the lane
   sg_cyclone(c) {
     const mob = c.mob, sg = mob.sg, map = getMap(mob.map), T = c.aim() ?? mob; let R = 9.5, ctr = null;
     while (!ctr && R > 5) { ctr = openCentre(map, T.x, T.y, R); R -= 1.5; } if (!ctr) { c.busy(500); return; } R += 1.5;
-    const [cx, cy] = ctr, warn = W(c, 2100), act = 1900, laneA = R_() * TAU, dirn = R_() < 0.5 ? 1 : -1;
-    c.add({ k: 'lanecircle', x: cx, y: cy, r: R, a: laneA, w: 3.2, warn, act, pow: 36 }); c.busy(warn + act + 2800);
-    sg.script = { mode: 'orbit', cx, cy, R: R * 0.62, dirn, v: 15, until: c.nw + warn + act };
-    // ...and then it breaks out across the lane (a second, thinner lane at a right angle)
-    c.after(warn + act + 150, () => { const m = mob, a2 = laneA + Math.PI / 2 * (R_() < 0.5 ? 1 : -1), w2 = 1100, x0 = cx - Math.cos(a2) * R * 0.9, y0 = cy - Math.sin(a2) * R * 0.9;
-      c.srv.emit(m.map, { t: 'dashfx', who: `m${m.id}`, x: m.x, y: m.y }); m.x = x0; m.y = y0; sg.h = a2; lane(c, x0, y0, a2, w2, 1500); sg.script = { mode: 'rear', until: c.srv.now() + w2 }; startDash(c, a2, w2, 1300); });
+    const [cx, cy] = ctr, wRel = W(c, 1100), warn = DIG_DONE + wRel, act = 1900, laneA = R_() * TAU, dirn = R_() < 0.5 ? 1 : -1, a0 = R_() * TAU, orR = R * 0.62;
+    c.add({ k: 'lanecircle', x: cx, y: cy, r: R, a: laneA, w: 3.2, warn, act, pow: 36 });
+    // ...and then it breaks out across the lane (a second, thinner lane at a right angle): it digs in where the cyclone ends and leaps out at the far edge of it
+    const a2 = laneA + Math.PI / 2 * (R_() < 0.5 ? 1 : -1), w2 = 1100, x0 = cx - Math.cos(a2) * R * 0.9, y0 = cy - Math.sin(a2) * R * 0.9, brk = warn + act + 150;
+    c.add({ k: 'line', x: x0, y: y0, a: a2, len: rayLen(map, x0, y0, a2), w: 3.4, warn: DIG_DONE + w2, delay: brk, act: 1500, pow: 36 });
+    c.busy(brk + DIG_DONE + w2 + 1300 + 1500);
+    digTo(c, cx + Math.cos(a0) * orR, cy + Math.sin(a0) * orR, a0 + dirn * Math.PI / 2, () => { sg.script = { mode: 'orbit', cx, cy, R: orR, dirn, v: 15, until: c.srv.now() + wRel + act }; });
+    later(c, brk, () => digTo(c, x0, y0, a2, () => { sg.script = { mode: 'rear', until: c.srv.now() + w2 }; startDash(c, a2, w2, 1300); }));
   },
   // Burrow: it dives and rises under every raider who stands still; where the last eruption was is where it surfaces
   sg_burrow(c) {
@@ -206,34 +223,42 @@ Object.assign(SG_PATTERNS, {
     if (c.ph >= 2) for (let i = sg.segs.length - 1; i >= 0; i -= 2) { const s = bodyAt(mob, i); c.add({ k: 'circle', x: s.x, y: s.y, r: 2.2, warn: warn + sg.segs.length * gap + 500 + (sg.segs.length - i) * gap, act: 300, pow: 27 }); }
     c.after(warn, () => c.srv.emit(mob.map, { t: 'sgfx', k: 'wave', id: mob.id, gap })); c.busy(warn + (sg.segs.length * (c.ph >= 2 ? 2 : 1)) * gap + 1200);
   },
-  // Breath: a long sweeping beam from the head
+  // Breath: it digs in, rises at the edge of the arena facing you, and breathes a beam out of its MOUTH: the beam is wherever the head points, and the head turns across the sector it has lit on the floor
   sg_breath(c) {
-    const mob = c.mob, sg = mob.sg, T = c.aim() ?? mob, a = ang(mob.x, mob.y, T.x, T.y), warn = W(c, 1100), spin = (c.rng() < 0.5 ? 1 : -1) * (0.75 + 0.2 * c.d), act = 3200;
-    sg.script = { mode: 'rear', until: c.nw + warn + act }; c.add({ k: 'beams', x: mob.x, y: mob.y, a: a - spin * 1.5, n: 1, len: Math.max(8, rayLen(getMap(mob.map), mob.x, mob.y, a, 18)), w: 2.4, spin, warn, act, pow: 12, tick: 330 });
-    if (c.ph >= 3) c.add({ k: 'beams', x: mob.x, y: mob.y, a: a + Math.PI - spin * 1.5, n: 1, len: 12, w: 2.0, spin: -spin, warn, act, pow: 12, tick: 330 });
-    c.after(warn, () => c.srv.emit(mob.map, { t: 'sgfx', k: 'breath', x: mob.x, y: mob.y, a, id: mob.id })); c.busy(warn + act + 500);
+    const mob = c.mob, sg = mob.sg, srv = c.srv, map = getMap(mob.map), T = c.aim() ?? mob, warn = W(c, 1100), sign = c.rng() < 0.5 ? 1 : -1, rate = sign * (0.75 + 0.2 * c.d), act = 3200, half = Math.abs(rate) * act / 2000;
+    const spot = surfaceSpot(map, T.x, T.y, 9.5, c.rng), dig = spot ? DIG_DONE : 0, sx = spot ? spot[0] : mob.x, sy = spot ? spot[1] : mob.y, h = spot ? ang(sx, sy, T.x, T.y) : sg.h, mouth = mob.radius * 0.95;
+    const secs = [{ sign, delay: dig, warn, act, rate }]; if (c.ph >= 3) secs.push({ sign: -sign, delay: dig + warn + act + 300, warn: 650, act: 2600, rate: -rate * 1.1 });   // in the last phase it sweeps back
+    for (const sc of secs) {
+      const hf = Math.abs(sc.rate) * sc.act / 2000, cone = c.add({ k: 'cone', follow: mob.id, off: 0, aoff: sc.sign * hf, x: sx, y: sy, a: h, arc: 2 * hf + 0.2, len: 15, delay: sc.delay, warn: sc.warn + sc.act, act: 0, pow: 0 }); cone.lockAt = cone.ws + sc.warn;   // the sector it is about to sweep
+      c.add({ k: 'beams', follow: mob.id, off: mouth, aoff: 0, x: sx, y: sy, a: h, n: 1, len: 15, w: 2.4, spin: 0, delay: sc.delay, warn: sc.warn, act: sc.act, pow: 12, tick: 330 });
+    }
+    c.busy(dig + warn + act + (secs.length > 1 ? 300 + 650 + 2600 : 0) + 700);
+    const start = () => { sg.script = { mode: 'rear', off: -sign * half, turn: 4, until: srv.now() + warn + 50 }; };
+    const sweep = (rt, ms) => { sg.script = { mode: 'sweep', a0: sg.h, rate: rt, t0: srv.now(), until: srv.now() + ms }; srv.emit(mob.map, { t: 'sgfx', k: 'breath', x: mob.x, y: mob.y, a: sg.h, id: mob.id }); };
+    const go = () => { start(); later(c, warn, () => { sweep(rate, act); if (secs[1]) later(c, act + 300, () => { sg.script = { mode: 'rear', off: sign * half * 0.4, turn: 5, until: srv.now() + 680 }; later(c, 650, () => sweep(secs[1].rate, secs[1].act)); }); }); };
+    if (spot) digTo(c, sx, sy, h, go); else go();
   },
   // Sky Dive: it leaves the ground, climbs out of sight and CRASHES where you will be, a shockwave rolling out from the hole
   sg_ascend(c) {
     const mob = c.mob, sg = mob.sg, srv = c.srv, climb = 1700, warn = W(c, 1500);
-    sg.subUntil = c.nw + climb + warn + 700; sg.script = { mode: 'under', x: mob.x, y: mob.y, until: sg.subUntil }; srv.emit(mob.map, { t: 'sgfx', k: 'climb', x: mob.x, y: mob.y, id: mob.id }); c.busy(climb + warn + 2400);
-    c.after(climb, () => { const T = c.aim() ?? mob, x = T.x, y = T.y; sg.script.x = x; sg.script.y = y; c.add({ k: 'circle', x, y, r: 4.6, warn, act: 450, pow: 48 }); c.add({ k: 'ring', x, y, r: 12, speed: 6.5, w: 1.2, warn: warn + 150, act: 2600, pow: 24 });
-      c.after(warn, () => { mob.x = x; mob.y = y; sg.trail.length = 0; sg.trail.push([x, y]); for (const s of sg.segs) { s.x = x; s.y = y; } sg.subUntil = 0; sg.script = { mode: 'hold', until: srv.now() + 800 }; srv.emit(mob.map, { t: 'sgfx', k: 'crash', x, y, id: mob.id }); }); });
+    sg.sky = true; sg.land = null; sg.subUntil = c.nw + climb + warn + 700; sg.script = { mode: 'under', x: mob.x, y: mob.y, until: sg.subUntil }; srv.emit(mob.map, { t: 'sgfx', k: 'climb', x: mob.x, y: mob.y, id: mob.id }); c.busy(climb + warn + 2400);
+    c.after(climb, () => { const T = c.aim() ?? mob, x = T.x, y = T.y; sg.script.x = x; sg.script.y = y; sg.land = [x, y]; c.add({ k: 'circle', x, y, r: 4.6, warn, act: 450, pow: 48 }); c.add({ k: 'ring', x, y, r: 12, speed: 6.5, w: 1.2, warn: warn + 150, act: 2600, pow: 24 });
+      later(c, warn, () => { mob.x = x; mob.y = y; sg.trail.length = 0; sg.trail.push([x, y]); for (const s of sg.segs) { s.x = x; s.y = y; } sg.subUntil = 0; sg.sky = false; sg.land = null; sg.script = { mode: 'hold', until: srv.now() + 800 }; srv.emit(mob.map, { t: 'sgfx', k: 'crash', x, y, id: mob.id }); }); });
   },
-  // Halo: it coils into a ring and radial beams burn out of the ring
+  // Halo: it digs in and LEAPS OUT onto the ring, coils into it, and radial beams burn out of the ring
   sg_halo(c) {
     const mob = c.mob, sg = mob.sg, map = getMap(mob.map), T = c.aim() ?? mob; let R = 11, ctr = null; while (!ctr && R > 6) { ctr = openCentre(map, T.x, T.y, R); R -= 1.5; } if (!ctr) { c.busy(500); return; }
-    const [cx, cy] = ctr, warn = W(c, 2000), act = 3600, ring = 3.4 + 0.1 * c.ph;
-    sg.script = { mode: 'orbit', cx, cy, R: ring, dirn: R_() < 0.5 ? 1 : -1, v: 13, until: c.nw + warn + act };
+    const [cx, cy] = ctr, wRel = W(c, 1000), warn = DIG_DONE + wRel, act = 3600, ring = 3.4 + 0.1 * c.ph, dirn = R_() < 0.5 ? 1 : -1, a0 = R_() * TAU;
     c.add({ k: 'circle', x: cx, y: cy, r: ring + 0.8, warn: 0, act: warn + act, pow: 0, tell: true });
     c.add({ k: 'beams', x: cx, y: cy, a: R_() * TAU, n: 5 + (c.ph >= 3 ? 2 : 0), len: 15, w: 1.5, spin: 0.38 * (R_() < 0.5 ? 1 : -1), warn, act, pow: 12, tick: 330 }); c.busy(warn + act + 900);
+    digTo(c, cx + Math.cos(a0) * ring, cy + Math.sin(a0) * ring, a0 + dirn * Math.PI / 2, () => { sg.script = { mode: 'orbit', cx, cy, R: ring, dirn, v: 13, until: c.srv.now() + wRel + act }; });
   },
-  // Constrict / Maelstrom: the body wheels round you and the safe ground closes in
+  // Constrict / Maelstrom: it digs in and LEAPS OUT at the rim, the body wheels round you and the safe ground closes in
   sg_coil(c) {
     const mob = c.mob, sg = mob.sg, map = getMap(mob.map), T = c.aim() ?? mob; let R = 12, ctr = null; while (!ctr && R > 7) { ctr = openCentre(map, T.x, T.y, R); R -= 1.5; } if (!ctr) { c.busy(500); return; } R += 1.5;
-    const [cx, cy] = ctr, warn = W(c, 1700), act = 6400, t0 = c.nw + warn, dirn = R_() < 0.5 ? 1 : -1, r1 = 4.2;
+    const [cx, cy] = ctr, wRel = W(c, 1100), warn = DIG_DONE + wRel, act = 6400, dirn = R_() < 0.5 ? 1 : -1, r1 = 4.2, a0 = R_() * TAU, rr0 = R + 0.7;
     c.add({ k: 'closing', x: cx, y: cy, r: R - 0.8, r1, warn, act, pow: 9, tick: 420 }); c.busy(warn + act + 600);
-    sg.script = { mode: 'orbit', cx, cy, R: (nw) => (R - 0.4) + (r1 - R) * clamp((nw - t0) / act, 0, 1) + 1.1, dirn, v: 14, until: t0 + act };
+    digTo(c, cx + Math.cos(a0) * rr0, cy + Math.sin(a0) * rr0, a0 + dirn * Math.PI / 2, () => { const t0 = c.srv.now() + wRel; sg.script = { mode: 'orbit', cx, cy, R: (nw) => (R - 0.4) + (r1 - R) * clamp((nw - t0) / act, 0, 1) + 1.1, dirn, v: 14, until: t0 + act }; });
   },
 });
 Object.assign(SG_NAMES, {

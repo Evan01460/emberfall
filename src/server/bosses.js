@@ -191,7 +191,7 @@ export const PATTERNS = {
   },
   charge(c) {
     const tgt = c.aim(); if (!tgt) return; const mob = c.mob, a = ang(mob.x, mob.y, tgt.x, tgt.y), warn = warnMs(c, 1300), len = 15, ex = mob.x + Math.cos(a) * len, ey = mob.y + Math.sin(a) * len;
-    c.add({ k: 'line', x: mob.x, y: mob.y, a, len, w: 2.4, warn, act: 220, pow: 30 }); c.after(warn, () => { if (!blockedAt(getMap(mob.map), ex, ey)) c.teleport(ex, ey); });
+    c.add({ k: 'line', x: mob.x, y: mob.y, a, len, w: 2.4, warn, act: 220, pow: 30 }); c.after(warn, () => { const t = c.srv.now(); mob.dash = { a, speed: 21, t0: t, until: t + (len / 21) * 1000, power: 0, hit: new Set() }; c.srv.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x: mob.x, y: mob.y }); });   // it RUNS the lane (it used to appear at the far end)
     if (c.ph >= 2) { const tgt2 = c.aim(), a2 = ang(ex, ey, tgt2?.x ?? mob.x, tgt2?.y ?? mob.y); c.add({ k: 'line', x: ex, y: ey, a: a2, len, w: 2.4, warn: warn + 1100, act: 220, pow: 30, delay: 0 }); }
     c.busy(warn + (c.ph >= 2 ? 2600 : 1600));
   },
@@ -220,15 +220,17 @@ export const bossMethods = {
   // cast one pattern for `mob`
   castPattern(mob, plan, name, nw) {
     const players = [...this.sessions.values()].filter((S) => S.map === mob.map && !S.dead && dist(S.x, S.y, mob.x, mob.y) < 40), srv = this;
+    let faceA = null, aimed = null;   // where it ends up looking: along its first lane or cut, else at whoever it aimed at
     const c = {
       mob, d: plan.d, ph: plan.phase, el: plan.el, nw, players, rng: Math.random, srv,
-      add: (b) => srv.addHazard(mob, b, plan), after: (ms, fn) => srv.timers.push({ at: nw + ms, fn: () => { if (!mob.deadUntil && mob.hp > 0) fn(); } }),
-      aim: () => (players.length ? players[Math.floor(c.rng() * players.length)] : null), busy: (ms) => { plan.busy = Math.max(plan.busy, nw + ms); },
-      teleport: (x, y) => { this.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x: mob.x, y: mob.y }); mob.x = x; mob.y = y; this.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x, y }); },
+      add: (b) => { if (faceA === null && typeof b.a === 'number' && (b.k === 'line' || b.k === 'cone' || b.k === 'beams' || b.k === 'wall') && dist(b.x, b.y, mob.x, mob.y) < 2.5) faceA = b.a; return srv.addHazard(mob, b, plan); }, after: (ms, fn) => srv.timers.push({ at: nw + ms, fn: () => { if (!mob.deadUntil && mob.hp > 0) fn(); } }),
+      aim: () => { const p = players.length ? players[Math.floor(c.rng() * players.length)] : null; if (p) aimed = p; return p; }, busy: (ms) => { plan.busy = Math.max(plan.busy, nw + ms); },
+      teleport: (x, y) => { this.emit(mob.map, { t: 'blink', id: mob.id, x0: +mob.x.toFixed(2), y0: +mob.y.toFixed(2), x1: +x.toFixed(2), y1: +y.toFixed(2) }); mob.x = x; mob.y = y; },   // (the client makes it a vanish and a reappearance)
     };
     mob.castUntil = nw + 1600;
     const [verb, hint, fixed] = mob.sg?.profile.rename?.[name] ?? NAMES[name]; this.emit(mob.map, { t: 'bossmsg', id: mob.id, text: fixed ? verb : `${verb} ${['closing'].includes(name) ? '' : EL_NAME[plan.el]}`.trim(), hint, el: plan.el });
     PATTERNS[name](c);
+    if (!mob.sg) { const fa = faceA ?? (aimed ? ang(mob.x, mob.y, aimed.x, aimed.y) : null); if (fa !== null) { mob.fa = fa; mob.faUntil = nw + 1900; } }   // it turns to what it is about to do (the great serpents point their heads instead)
   },
 
   // run from tickMobs for every boss that is fighting
@@ -255,6 +257,7 @@ export const bossMethods = {
       if (nw >= hz.ae) continue;
       const mob = this.mobs.find((m) => m.id === hz.owner); if (!mob || mob.deadUntil || mob.hp <= 0) continue;
       if (!this.anyoneOn(hz.map)) continue;
+      if (hz.follow !== undefined && mob.sg && (!hz.lockAt || nw < hz.lockAt)) { const ha = mob.sg.h; hz.a = ha + (hz.aoff ?? 0); hz.x = mob.x + Math.cos(ha) * (hz.off ?? 0); hz.y = mob.y + Math.sin(ha) * (hz.off ?? 0); }   // a beam out of a head goes where the head points
       if (hz.k === 'cone' && hz.aimAt !== undefined && !hz.locked && nw >= hz.ws + hz.warn * 0.4) { const t = this.sessions.get(hz.aimAt); if (t && t.map === hz.map) hz.a = ang(hz.x, hz.y, t.x, t.y); }   // the cut turns to follow you, then locks in
       if (hz.k === 'cone' && nw >= hz.we - 150) hz.locked = true;
       if (hz.k === 'orb' && nw < hz.we) { const t = this.sessions.get(hz.tgt); if (t && t.map === hz.map && !t.dead) { const p = orbPos(hz, nw); hz.go = ang(p.x, p.y, t.x, t.y); } }

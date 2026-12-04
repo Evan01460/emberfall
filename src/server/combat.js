@@ -87,7 +87,7 @@ export const combatMethods = {
       const prev = S.combo, n = prev && now - prev.at < combo.window ? (prev.n + 1) % combo.steps.length : 0, st = combo.steps[n];
       S.combo = { n, at: now };
       cd = b.cd * (st.cd / combo.steps[0].cd);
-      sk = { ...sk, power: b.power * st.power, range: b.range * st.range, arc: Math.min(300, b.arc * st.arc), step: n, dir: st.dir, hit: st.hit, fx: { ...(b.fx ?? {}), ...(st.knock ? { knock: st.knock } : {}) }, stun: st.stun };
+      sk = { ...sk, power: b.power * st.power, range: b.range * st.range, arc: Math.min(300, b.arc * st.arc), step: n, dir: st.dir, hit: st.hit, fx: { ...(b.fx ?? {}), ...(st.knock ? { knock: st.knock } : {}) }, stun: st.stun, ...(st.vuln ? { vulnHit: st.vuln } : {}) };
       // The step into a swing only happens when you are standing still. While you run, the swing never takes over your legs: it plays on top of your
       // movement, so it can neither pull you backwards nor stall you for the length of the lunge.
       if (!S.moving) this.lunge(S, +m.a || 0, st.lunge * (b.range > 2 ? 0.7 : 1));

@@ -131,7 +131,7 @@ const PROJ = {
   mob: (g, x, y, a, col, t) => { pdisc(g, x, y, C * 2.8, '#7a1a14'); pdisc(g, x, y, C * 2, '#ff5a4a'); pdisc(g, x, y, C, '#ffd0c8'); trail(g, x, y, a, 5, ['#ff5a4a', 'rgba(255,90,74,.25)'], 3); },
 };
 Object.assign(PROJ, PROJ2);
-const VCTX = { pos: posOf, get mobs() { return G.mobs; }, get players() { return G.players; } };
+const VCTX = { shake: (m) => hooks.shake?.(m), pos: posOf, get mobs() { return G.mobs; }, get players() { return G.players; } };
 export function drawAir(g) {
   const wall = performance.now();
   for (const p of projs.values()) {

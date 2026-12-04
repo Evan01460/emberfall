@@ -348,6 +348,11 @@ export const COMBOS = {
     { power: 1.0, range: 1.0, arc: 1.0, cd: 330, lunge: 0.2, dir: 1, hit: 0 },
     { power: 1.0, range: 1.0, arc: 1.0, cd: 330, lunge: 0.2, dir: -1, hit: 0 },
     { power: 1.9, range: 1.3, arc: 1.6, cd: 600, lunge: 0.5, dir: 1, hit: 1, knock: 0.4 }] },
+  // the Soulsmith's own: two quick swings of the hammer, then a slam that cracks the ground and leaves the target ringing (more vulnerable)
+  forge: { window: 1400, steps: [
+    { power: 1.0, range: 1.0, arc: 1.0, cd: 560, lunge: 0.5, dir: 1, hit: 0, knock: 0.4 },
+    { power: 1.15, range: 1.05, arc: 1.1, cd: 600, lunge: 0.5, dir: -1, hit: 0, knock: 0.5 },
+    { power: 2.4, range: 1.15, arc: 1.9, cd: 900, lunge: 0.7, dir: 1, hit: 1, knock: 0.9, stun: 500, vuln: { v: 0.12, ms: 4000 } }] },
   heavy: { window: 1500, steps: [
     { power: 1.0, range: 1.0, arc: 1.0, cd: 1000, lunge: 0.4, dir: 1, hit: 1, knock: 0.7 },
     { power: 1.4, range: 1.1, arc: 1.3, cd: 1150, lunge: 0.5, dir: -1, hit: 1, knock: 0.9 }] },

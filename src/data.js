@@ -90,7 +90,7 @@ export const BASICS = {
   merchant: { kind: 'proj', icon: '', name: 'Coin Toss', power: 8, cd: 440, speed: 12, range: 8, radius: 0.22, count: 1, type: 'pierce' },
   desperado: { kind: 'proj', icon: '', name: 'Card Flick', power: 7, cd: 400, speed: 20, range: 11, radius: 0.22, count: 2, spread: 8, type: 'pierce', fx: { critChance: 0.5 } },
   archivist: { kind: 'proj', icon: '', name: 'Quill Storm', power: 7, cd: 380, speed: 15, range: 9, radius: 0.24, count: 3, spread: 22, type: 'arcane' },
-  soulsmith: { kind: 'melee', icon: '', name: 'Coldforge Hammer', power: 19, cd: 640, range: 1.9, arc: 130, type: 'arcane', combo: 'heavy' },
+  soulsmith: { kind: 'melee', icon: '', name: 'Forge Hammer', power: 16, cd: 560, range: 1.9, arc: 130, type: 'blunt', combo: 'forge' },
   broker: { kind: 'proj', icon: '', name: 'Silver Salvo', power: 7, cd: 400, speed: 17, range: 10, radius: 0.22, count: 2, spread: 10, type: 'pierce', fx: { crit: 0 } },
   transmuter: { kind: 'proj', icon: '', name: 'Quicksilver Flask', power: 26, cd: 620, speed: 9, range: 8, radius: 0.3, count: 1, type: 'arcane', aoe: 1.3 },
 };

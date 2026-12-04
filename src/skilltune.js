@@ -16,7 +16,7 @@ export const TUNE = {
 // POWER LADDER (measured with tools/ladder.mjs, no gear): ascended base classes < hidden classes (a bit stronger, ~1.3x) << mythic classes (only one player per
 // server can ever hold each: ~2.5x a hidden class). These per-class trims even out the hidden/mythic classes among themselves; the step between the
 // three tiers is set by LADDER in advskills.js (a flat damage / health multiplier per tier).
-export const CLASS_TRIM = { archivist: 0.38, desperado: 0.55, broker: 0.4, soulsmith: 0.2, transmuter: 0.25, apostle: 0.4, void_sovereign: 0.48, titan_forgemaster: 0.5, philosopher: 0.65, gilded: 0.55 }
+export const CLASS_TRIM = { archivist: 0.38, desperado: 0.55, broker: 0.4, soulsmith: 0.215, transmuter: 0.34, apostle: 0.4, void_sovereign: 0.48, titan_forgemaster: 0.5, philosopher: 0.65, gilded: 0.55 }
 const NOT_DAMAGE = new Set(['heal', 'guard', 'taunt', 'buff']);
 const scaleObj = (o, f) => { if (typeof o.power === 'number' && o.power > 0) o.power = Math.max(1, Math.round(o.power * f)); if (o.land && typeof o.land.power === 'number' && o.land.power > 0) o.land = { ...o.land, power: Math.max(1, Math.round(o.land.power * f)) }; };
 export function applyTune(skills) {

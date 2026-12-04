@@ -76,7 +76,7 @@ export function unequip(P, slot) { if (slot in P.equip) P.equip[slot] = null; }
 
 // ── Progression ─────────────────────────────────────────────────────────────
 // Past level 100 every kill, quest and raid keeps filling a PARAGON bar: each full bar is a Paragon level (+1% max HP and damage). There is no last one: every Paragon level costs a little more than the one before.
-export const paraNeed = (P) => 160000 + (P.para ?? 0) * 6000;
+export const paraNeed = (P) => 450000 + (P.para ?? 0) * 8000;
 export function gainXp(P, xp) {
   const ups = [], add = Math.max(0, Math.round(xp));
   if (P.level >= MAX_LEVEL) {

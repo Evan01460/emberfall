@@ -117,6 +117,19 @@ export const typicalPower = (L) => 9 + 0.21 * L;
 export const hazardScale = (L) => Math.max(0.4, typicalPower(L ?? 60) / 30) * 1.4;
 // an enemy's defence: never below its old value, and from the mid-game it is a wall that only the attack of real gear gets through
 const defShare = (L) => 0.3 + 0.3 * clamp((L - 15) / 65, 0, 1);
+// Measured fight length (scripts/fightsim.mjs: the median base-class variant in the gear the model expects, on a monster of its own level) set against what a fight should take:
+// about 7-10 s for an ordinary monster, half a minute to a minute for an elite, two to three minutes for a boss. Each entry is the factor that brings the measured fights there.
+// Only the standing world (zone spawns, dungeon floors) uses it; raid bosses, summons and help-request fights keep their own, group-sized numbers.
+export const CAL_LEVELS = [1, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100];
+export const HP_CAL = {
+  mob: [1.0, 1.0, 2.01, 1.278, 0.939, 0.365, 0.296, 0.245, 0.409, 0.395, 0.561, 0.661, 0.569, 0.65],
+  elite: [0.375, 0.09, 0.398, 0.276, 0.182, 0.08, 0.087, 0.068, 0.1, 0.117, 0.14, 0.162, 0.169, 0.162],
+  boss: [1.0, 1.0, 1.4, 1.063, 1.0, 0.45, 0.332, 0.286, 0.414, 0.465, 0.577, 0.662, 0.726, 0.648],
+};
+export function calFor(role, L) {
+  const t = HP_CAL[role] ?? HP_CAL.mob; L = clamp(L, 1, 100); let i = 0; while (i < CAL_LEVELS.length - 2 && L > CAL_LEVELS[i + 1]) i++;
+  const a = CAL_LEVELS[i], b = CAL_LEVELS[i + 1], f = clamp((L - a) / (b - a), 0, 1); return t[i] + (t[i + 1] - t[i]) * f;
+}
 export function enemyStats(key, level, role) {
   const d = ENEMIES[key], rl = roleOf(d, role), ref = refPlayer(level);
   const s = (2.1 + 0.3 * (Math.min(level, 33) - 1) + 0.08 * Math.max(0, level - 33)) * (d.tough ?? 1), t = d.tough ? 4 : 0;   // health grows more slowly past level 33

@@ -6,7 +6,7 @@
 import { clamp } from '../rng.js';
 import { ITEMS, ENEMIES, CLASSES, SKILLS, BASICS, MOVES, ZONES } from '../data.js';
 import { getMap, blockedAt, inSafeZone, realmOf, dist, TS, TOWN_HOME } from '../world.js';
-import { rtStats, enemyStats, shadeStats, enemyLevel, computeRewards, calcDamage, mobHit, mobHitFor } from '../units.js';
+import { rtStats, enemyStats, shadeStats, enemyLevel, computeRewards, calcDamage, mobHit, mobHitFor, calFor } from '../units.js';
 import { HP_SCALE } from '../data.js';
 import { loadoutOf, basicOf, comboOf, perkOf } from '../loadout.js';
 import { DRAUGHT_FX, FLASK_FX } from '../custom.js';
@@ -398,6 +398,7 @@ export const combatMethods = {
   rollMob(m, zone) {
     const key = m.forceKey ?? (m.boss ? zone.boss : m.elite ? zone.elite : this.rng.pick(zone.enemies)), level = m.forceLevel ?? zone.lvl + (m.boss ? 2 : m.elite ? 2 : this.rng.int(0, 2)), st = enemyStats(key, level, m.boss ? 'boss' : m.elite ? 'elite' : 'mob');
     Object.assign(m, { key, level, name: m.elite ? `${ENEMIES[key].name} (Elite)` : null, hp: st.maxHp, maxHp: st.maxHp, atk: st.atk, def: st.def, speed: st.speed, moves: ENEMIES[key].moves.map((id) => MOVES[id]), x: m.hx, y: m.hy, target: null, wind: null, dash: null, cds: {}, stunUntil: 0, vulnUntil: 0, vuln: 0, tauntUntil: 0, threat: {}, deadUntil: 0, state: 'idle', wx: m.hx, wy: m.hy, wt: 0, flash: 0, enraged: false, bs: null, radius: (RADIUS[ENEMIES[key].shape] ?? 0.4) * (m.boss && !(ENEMIES[key].big > 1) ? 1.7 : 1) });
+    if (!m.temp) m.maxHp = m.hp = Math.round(m.maxHp * calFor(st.role, level));                         // the standing world's fights are tuned to a target length (units.js HP_CAL); raids and summons are not
     if (m.elite) { m.maxHp = m.hp = Math.round(m.maxHp * 1.8); m.atk += 3; }
     m.role = st.role; m.atk0 = m.atk;                                  // what the gear-aware hit model measures a live attack bonus (enrage, heroic) against
   },

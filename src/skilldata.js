@@ -141,7 +141,7 @@ ult('brute', 'titan', W, 'titanfall', 'Titanfall', 'dash', { dist: 5.0, cd: 1800
 ult('brute', 'warbringer', W, 'reaping_sweep', 'Reaping Sweep', 'melee', { power: 64, cd: 12000, cast: 600, range: 3.6, arc: 360, type: 'slash', fx: { knock: 0.8 }, g: 'skull', desc: 'One enormous full-circle sweep.' });
 
 path('bulwark', W, 'Bulwark', '#8ab0d0', 'The wall that does not break. Taunt the room, hold the line and keep your party alive.',
-  { hp: 1.25, atk: 0.92, def: 1.4, move: 0.96, mp: 1.1, mpRegen: 1.2, dmg: 1 },
+  { hp: 1.25, atk: 0.92, def: 1.4, move: 0.96, mp: 1.1, mpRegen: 1.2, dmg: 1.25 },
   [['challenge', 8], ['shield_charge', 8], ['iron_wall', 10], ['rally', 12]],
   { name: 'Shield Bash', power: 8, cd: 520, range: 1.6, arc: 90, type: 'blunt', combo: 'bash' },
   [{ id: 'paragon', name: 'Paragon', desc: 'The unbreakable: Last Stand ultimate and +20% HP.', mods: { hp: 1.2 }, ult: 'last_stand' },
@@ -168,7 +168,7 @@ ult('pyromancer', 'infernalist', M, 'pyroclasm', 'Pyroclasm', 'aoe', { power: 12
 ult('pyromancer', 'phoenix', M, 'rebirth', 'Rebirth', 'aoe', { power: 70, cd: 26000, cast: 500, radius: 3.2, at: 'self', heal: 0.45, type: 'arcane', g: 'flame', desc: 'Burst into fire: damage everything nearby and restore 45% health.' });
 
 path('warlock', M, 'Warlock', '#a050c0', 'Pay in blood, take in blood. Drain life, curse the strong and stay alive on what others lose.',
-  { hp: 1.12, atk: 1.06, def: 0.95, move: 1, mp: 1.1, mpRegen: 1, dmg: 1 },
+  { hp: 1.12, atk: 1.06, def: 0.95, move: 1, mp: 1.1, mpRegen: 1, dmg: 1.1 },
   [['siphon_beam', 8], ['hex', 8], ['shadow_step', 10], ['soul_harvest', 12]],
   { name: 'Shadow Bolt', power: 10, cd: 480, speed: 12, range: 9, radius: 0.28, type: 'arcane', fx: { lifesteal: 0.25 }, col: '#b070e0' },
   [{ id: 'soulreaver', name: 'Soulreaver', desc: 'Harvest everything: Soul Rend ultimate.', mods: { dmg: 1.12 }, ult: 'soul_rend' },
@@ -181,7 +181,7 @@ ult('warlock', 'soulreaver', M, 'soul_rend', 'Soul Rend', 'aoe', { power: 110, c
 ult('warlock', 'hexmaster', M, 'doom', 'Doom', 'mark', { radius: 7, cd: 22000, dur: 9000, vuln: 0.65, g: 'skull', desc: 'A terrible curse: 65% more damage taken for 9s.' });
 
 path('sage', M, 'Sage', '#7fe0a8', 'A healer who bites back. Keep the party alive with renewing light — and smite the enemy for their trouble.',
-  { hp: 1.1, atk: 0.98, def: 1.05, move: 1, mp: 1.4, mpRegen: 1.8, dmg: 1 },
+  { hp: 1.1, atk: 0.98, def: 1.05, move: 1, mp: 1.4, mpRegen: 1.8, dmg: 1.12 },
   [['renew', 8], ['sanctuary', 8], ['radiant_burst', 10], ['smite', 12]],
   { name: 'Holy Bolt', power: 9, cd: 470, speed: 13, range: 9, radius: 0.28, type: 'arcane', col: '#fff0a0' },
   [{ id: 'oracle', name: 'Oracle', desc: 'The party\'s lifeline: Divine Hymn ultimate.', mods: { mpRegen: 1.4 }, ult: 'divine_hymn' },
@@ -245,7 +245,7 @@ ult('weaponsmith', 'bladesinger', B, 'ringing_cut', 'Ringing Cut', 'melee', { po
 ult('weaponsmith', 'runesmith', B, 'rune_hammer', 'Rune Hammer', 'aoe', { power: 85, cd: 16000, cast: 650, radius: 2.6, at: 'self', stun: 1500, type: 'arcane', g: 'star', desc: 'Runes flare, then the ground does.' });
 
 path('armorsmith', B, 'Armorsmith', '#8a9ab0', 'Plate, mail and charms. Armour comes out stronger, you wear it better, and the hammer hits harder behind a wall of steel.',
-  { hp: 1.2, atk: 1, def: 1.25, move: 0.98, mp: 1, mpRegen: 1, dmg: 1 }, [['plate_stance', 8], ['shield_slam', 10]], null,
+  { hp: 1.2, atk: 1, def: 1.25, move: 0.98, mp: 1, mpRegen: 1, dmg: 1.45 }, [['plate_stance', 8], ['shield_slam', 10]], null,
   [{ id: 'bastion', name: 'Bastion', desc: 'Armour like a fortress: +20% HP, +8% armour quality.', mods: { hp: 1.2 }, ult: 'fortress', perk: { armorQ: 0.08 } },
    { id: 'charmwright', name: 'Charmwright', desc: 'Charms and lockets of real power: +10% charm quality, Warding Strike ultimate.', mods: { mp: 1.2 }, ult: 'warding_strike', perk: { charmQ: 0.1, armorQ: 0.04 } }],
   { armorQ: 0.07, charmQ: 0.05, sweet: 0.04 });
@@ -255,7 +255,7 @@ ult('armorsmith', 'bastion', B, 'fortress', 'Fortress', 'guard', { red: 0.88, du
 ult('armorsmith', 'charmwright', B, 'warding_strike', 'Warding Strike', 'melee', { power: 54, cd: 12000, cast: 300, range: 2.2, arc: 110, shield: 80, type: 'blunt', g: 'star', desc: 'Strike, and a ward forms around you.' });
 
 path('apothecary', AL, 'Apothecary', '#7fe08a', 'Healing in a bottle: healing potions are stronger, bursts are rarer and you can heal your friends in the field.',
-  { hp: 1.08, atk: 0.95, def: 1.05, move: 1, mp: 1.2, mpRegen: 1.3, dmg: 1 }, [['mend', 8], ['tonic_cloud', 10]], null,
+  { hp: 1.08, atk: 0.95, def: 1.05, move: 1, mp: 1.2, mpRegen: 1.3, dmg: 2 }, [['mend', 8], ['tonic_cloud', 10]], null,
   [{ id: 'herbalist', name: 'Herbalist', desc: 'Potions strengthen further and burst less often.', mods: { mp: 1.1 }, ult: 'verdant_draught', perk: { heal: 0.2, risk: 0.04 } },
    { id: 'plague_doctor', name: 'Plague Doctor', desc: 'A darker trade: stronger poisons, Quarantine ultimate.', mods: { dmg: 1.1 }, ult: 'quarantine', perk: { heal: 0.1, bottle: 0.2 } }],
   { heal: 0.15, risk: 0.02, bottle: 0.1 });
@@ -265,7 +265,7 @@ ult('apothecary', 'herbalist', AL, 'verdant_draught', 'Verdant Draught', 'heal',
 ult('apothecary', 'plague_doctor', AL, 'quarantine', 'Quarantine', 'aoe', { power: 14, cd: 20000, cast: 400, radius: 3.4, range: 8, at: 'cursor', dot: { ticks: 14, every: 400, k: 'poison' }, slow: 2500, type: 'arcane', g: 'skull', desc: 'Seal the area in a poison cloud.' });
 
 path('bombardier', AL, 'Bombardier', '#e0603a', 'Flasks that go bang. A combat-first brewer with explosive tools and stronger offensive potions.',
-  { hp: 1, atk: 1.15, def: 0.95, move: 1.04, mp: 1, mpRegen: 1, dmg: 1.08 }, [['fire_flask', 8], ['cluster_bomb', 10]], null,
+  { hp: 1, atk: 1.15, def: 0.95, move: 1.04, mp: 1, mpRegen: 1, dmg: 1.25 }, [['fire_flask', 8], ['cluster_bomb', 10]], null,
   [{ id: 'demolitionist', name: 'Demolitionist', desc: 'Bigger booms: +12% damage, Mega Bomb ultimate.', mods: { dmg: 1.12 }, ult: 'mega_bomb', perk: { bottle: 0.1 } },
    { id: 'toxicologist', name: 'Toxicologist', desc: 'Poisons that never stop: Neurotoxin ultimate.', mods: { atk: 1.08 }, ult: 'neurotoxin', perk: { risk: 0.03 } }],
   { bottle: 0.05, risk: 0.01 });
@@ -275,7 +275,7 @@ ult('bombardier', 'demolitionist', AL, 'mega_bomb', 'Mega Bomb', 'proj', { power
 ult('bombardier', 'toxicologist', AL, 'neurotoxin', 'Neurotoxin', 'aoe', { power: 14, cd: 18000, cast: 350, radius: 3.0, range: 8, at: 'cursor', dot: { ticks: 14, every: 350, k: 'poison' }, stun: 1200, type: 'arcane', g: 'skull', desc: 'A paralysing poison cloud.' });
 
 path('auctioneer', ME, 'Auctioneer', '#e8c860', 'The Exchange is your stage: lower listing fees, more listings, and a talent for the highest bid.',
-  { hp: 1, atk: 1, def: 1, move: 1, mp: 1.2, mpRegen: 1.2, dmg: 1 }, [['going_once', 8], ['sold', 10]], null,
+  { hp: 1, atk: 1, def: 1, move: 1, mp: 1.2, mpRegen: 1.2, dmg: 1.3 }, [['going_once', 8], ['sold', 10]], null,
   [{ id: 'house_master', name: 'House Master', desc: 'Even smaller fees and +5 listings.', mods: { mp: 1.1 }, ult: 'gavel_strike', perk: { fee: 0.01, slots: 5 } },
    { id: 'speculator', name: 'Speculator', desc: 'See the swings: +1 haggle bonus, +10% from customers.', mods: { atk: 1.05 }, ult: 'insider_flurry', perk: { haggle: 1, customer: 0.1 } }],
   { fee: 0.01, slots: 3 });

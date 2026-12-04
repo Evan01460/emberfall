@@ -31,7 +31,7 @@ export const scriptMethods = {
     const nw = this.now(), ws = nw + (o.delay ?? 0), we = ws + (o.warn ?? 0), pz = { id: this.nextEnt++, map: S.map, owner: S.id, theme: sk.theme, col: sk.col, sk, ws, we, ae: we + (o.act ?? 300), hit: new Set(), next: we, ...o };
     this.pz.push(pz); return pz;
   },
-  mobsNear(S, x, y, r) { return this.targetsFor(S).filter((t) => dist(x, y, t.x, t.y) <= r + (t.radius ?? 0.4)); },
+  mobsNear(S, x, y, r) { return this.targetsFor(S, { x, y, r }).filter((t) => dist(x, y, t.x, t.y) <= r + (t.radius ?? 0.4)); },
 
   scriptStep(S, sk, st, ctx) {
     const nw = this.now();

@@ -319,5 +319,6 @@ async function autoReconnect(why) {
 function leaveWith(msg) { stopGame(); showLogin(msg); }
 
 showLogin(); setTimeout(() => prefetch(START_MAPS), 250);
-window.__W = { getMap, blockedAt, inSafeZone, folkPos, folkById };
+import { RAIDS as __RAIDS } from '../raids.js';
+window.__W = { getMap, blockedAt, inSafeZone, folkPos, folkById, RAIDS: __RAIDS };
 window.__hl = { G, get view() { return view; }, leave };

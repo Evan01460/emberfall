@@ -11,6 +11,7 @@ import { progressMethods } from './progress.js';
 import { liveMethods } from './live.js';
 import { raidMethods } from './raids.js';
 import { bossMethods } from './bosses.js';
+import { serpentMethods } from './serpent.js';
 import { upgradeMethods } from './upgrade.js';
 import { adventureMethods } from './adventure.js';
 import { scriptMethods } from './skillscripts.js';
@@ -814,6 +815,7 @@ export class GameServer {
   // the dynamic part of a creature's snapshot entry (see broadcastSnaps)
   mobDyn(m, nw) {
     return { id: m.id, bo: m.boss ? 1 : 0, x: +m.x.toFixed(2), y: +m.y.toFixed(2), h: Math.round(m.hp), sn: m.stunUntil > nw ? 1 : 0, vu: m.vulnUntil > nw ? 1 : 0, im: m.immune ? 1 : 0, rf: m.reflectUntil > nw ? 1 : 0, ca: m.castUntil > nw ? 1 : 0, ch: m.target ? 1 : 0, fl: nw - m.flash < 120 ? 1 : 0, en: m.enraged ? 1 : 0,
+      ...(m.sg ? this.serpentView(m) : null),
       w: m.wind ? { k: m.wind.mv.kind, p: Math.min(1, (nw - m.wind.t0) / m.wind.dur), a: +m.wind.a.toFixed(2), tx: +m.wind.tx.toFixed(2), ty: +m.wind.ty.toFixed(2), r: m.wind.mv.radius ?? 0, rg: m.wind.mv.range ?? 0, ar: m.wind.mv.arc ?? 0, at: m.wind.mv.at ?? '', ds: m.wind.mv.dist ?? 0 } : null };
   }
   // send the combat effects of this tick to everyone in that region right away (they used to wait for the next snapshot, up to 100 ms)
@@ -859,4 +861,4 @@ export class GameServer {
   on_who(S) { S.conn.send({ t: 'who', players: [...this.sessions.values()].map((o) => ({ n: o.P.name, c: o.P.classId, l: o.P.level, map: getMap(o.map).name })) }); }
 }
 
-Object.assign(GameServer.prototype, gimmickMethods, combatMethods, progressMethods, liveMethods, raidMethods, bossMethods, upgradeMethods, adventureMethods, scriptMethods, pvpMethods, requestMethods, livingMethods, helpMethods);
+Object.assign(GameServer.prototype, gimmickMethods, combatMethods, progressMethods, liveMethods, raidMethods, bossMethods, serpentMethods, upgradeMethods, adventureMethods, scriptMethods, pvpMethods, requestMethods, livingMethods, helpMethods);

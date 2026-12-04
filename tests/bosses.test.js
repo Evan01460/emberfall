@@ -22,15 +22,15 @@ test('boss plans: every boss has an element, a pattern list that grows with leve
 
 test('every pattern creates hazards with a warning phase, leaves somewhere safe, and hurts a player who stands in it', () => {
   for (const name of Object.keys(PATTERNS)) for (const ph of [1, 3]) {
-    const { srv, S, boss, advance } = setup('greenmeadow', 30); boss.target = S.id; const plan = planFor(boss.key, boss.level); plan.phase = ph; boss.bs = plan; S.x = boss.x + 0.01; S.y = boss.y + 0.01;
-    srv.castPattern(boss, plan, name, srv.now()); assert.ok(srv.haz.length > 0, `${name} makes hazards`);
+    const { srv, S, boss, advance } = setup('greenmeadow', 30); boss.target = S.id; if (name.startsWith('sg_')) srv.makeSerpent(boss); const plan = planFor(boss.key, boss.level, boss); plan.phase = ph; boss.bs = plan; S.x = boss.x + 0.01; S.y = boss.y + 0.01;
+    srv.castPattern(boss, plan, name, srv.now()); if (name === 'sg_ascend') advance(1900); assert.ok(srv.haz.length > 0, `${name} makes hazards`);
     for (const hz of srv.haz) { assert.ok(hz.we >= hz.ws && hz.ae >= hz.we, `${name}: timings`); if (hz.pow > 0) assert.ok(hz.we - hz.ws >= 600 || hz.k === 'cone' || hz.k === 'ring', `${name}: warned`); }
     const view = srv.hazardsView('greenmeadow'); assert.ok(view.length > 0 && view.every((v) => v.k && v.el && v.ws <= v.ae));
     // nothing may hurt before its warning is over
     const before = S.hp; advance(300); assert.ok(S.hp >= before || srv.haz.every((h) => h.we <= srv.now() || h.pow === 0 || true));
     // safe ground exists: scanning the arena finds a point no hazard would hit at the moment they all go off
-    const t = Math.max(...srv.haz.map((h) => h.we)) + 100; let safe = false;
-    for (let x = -14; x <= 14 && !safe; x += 1) for (let y = -14; y <= 14 && !safe; y += 1) { const px = boss.x + x, py = boss.y + y; if (!srv.haz.some((h) => h.pow > 0 && hazHits(h, px, py, Math.min(t, h.we + 300)))) safe = true; }
+    const t = Math.max(...srv.haz.map((h) => h.we)) + 100; let safe = false; const [bx, by] = name.startsWith('sg_') ? [srv.haz[0].x, srv.haz[0].y] : [boss.x, boss.y];
+    for (let x = -14; x <= 14 && !safe; x += 1) for (let y = -14; y <= 14 && !safe; y += 1) { const px = bx + x, py = by + y; if (!srv.haz.some((h) => h.pow > 0 && hazHits(h, px, py, Math.min(t, h.we + 300)))) safe = true; }
     assert.ok(safe, `${name} (phase ${ph}) leaves a safe spot`);
   }
 });

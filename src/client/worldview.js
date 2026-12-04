@@ -26,6 +26,7 @@ import { drawHazards } from './hazards.js';
 import { drawScriptFx } from './scriptfx.js';
 import { casts, drawGround, drawAir, drawNumbers, drawWork, drawSwing, hooks, ingest, pushFx, predictCast } from './fx.js';
 import { drawBoss } from './bossview.js';
+import { serpentItems } from './serpentview.js';
 import { showGearPlate, hideGearPlate } from './gearplate.js';
 
 const NPC_COLORS = { vendor: '#8a5a2b', lore: '#3d5a8a', tavern: '#8a3d3d', hidden: '#6a3d8a' };
@@ -280,7 +281,7 @@ export class WorldView {
     for (const c of G.cust.values()) list.push({ y: c.y * TS + 8, fn: () => { blit(g, shadowSprite(12), c.x * TS, c.y * TS + 8); blit(g, personSprite('merchant', 'd', 0, 3, '#caa24a'), c.x * TS, c.y * TS + 8); blit(g, uiIcon('coin'), c.x * TS, c.y * TS - 36 + (Math.floor(t / 300) % 2) * C); { const dd = dist(G.pos.x, G.pos.y, c.x, c.y); if (dd < 3.6) this.poiTag(dd, () => drawTag(g, c.n, c.x * TS, c.y * TS - 52, '#ffe9a8')); } } });
     const mobs = [...G.mobs.values()].filter((mb) => mb.rx !== undefined);
     drawGround(g, mobs, G.zones, t); { const sn = (G.snapNow ?? 0) + (performance.now() - (G.snapAt ?? 0)); drawHazards(g, G.haz, sn, t); drawScriptFx(g, G.pz, sn, t); }
-    for (const mb of mobs) list.push({ y: mb.ry * TS + 6, fn: () => this.drawMob(g, mb, t) });
+    for (const mb of mobs) { if (mb.sg && ENEMIES[mb.k]) list.push(...serpentItems(g, mb, ENEMIES[mb.k], t).items); else list.push({ y: mb.ry * TS + 6, fn: () => this.drawMob(g, mb, t) }); }
     for (const p of G.players.values()) { const self = p.id === G.id, X = (self ? G.pos.x : (p.rx ?? p.x)) * TS, Y = (self ? G.pos.y : (p.ry ?? p.y)) * TS; list.push({ y: Y + 8, fn: () => this.drawPlayer(g, p, self, X, Y, t) }); }
     list.sort((a, b) => a.y - b.y); for (const it of list) it.fn(); this.drawTags(); endTags();
     this.hoverGear();

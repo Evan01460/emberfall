@@ -66,8 +66,10 @@ export const combatMethods = {
     const moved = []; for (const m of this.mobs) { if (m.map !== S.map || m.deadUntil || !m.hist || dist(m.x, m.y, S.x, S.y) > 22) continue; const hx = m.hist[(slot - 1) * 2], hy = m.hist[(slot - 1) * 2 + 1]; if (hx === undefined) continue; moved.push([m, m.x, m.y, hx, hy]); m.x = hx; m.y = hy; }
     try { return fn(); } finally { for (const [m, rx, ry, hx, hy] of moved) { const dx = m.x - hx, dy = m.y - hy; m.x = rx + dx; m.y = ry + dy; } }
   },
-  targetsFor(S) {
-    const out = this.mobs.filter((m) => m.map === S.map && !m.deadUntil && m.hp > 0);
+  // `q` (optional) is the shape of the attack: segmented giants then offer the ONE part of their body the attack lands on (see serpent.js)
+  targetsFor(S, q) {
+    const out = this.mobs.filter((m) => m.map === S.map && !m.deadUntil && m.hp > 0 && !m.submerged);
+    if (q) for (const m of out.slice()) if (m.sg) { const s = this.bodyPick(m, q); if (s) out.push(s); }
     for (const t of this.pvpTargets(S)) out.push(t);
     return out;
   },
@@ -232,7 +234,7 @@ export const combatMethods = {
   meleeHit(S, sk, a) {
     if (!sk.quiet) this.emit(S.map, { t: 'slash', x: S.x, y: S.y, a, range: sk.range, arc: sk.arc, ty: sk.type, who: S.id, step: sk.step ?? 0, dir: sk.dir ?? 1, big: sk.hit ? 1 : 0, mag: sk.mag ? 1 : 0 });
     let n = 0;
-    for (const t of this.targetsFor(S)) {
+    for (const t of this.targetsFor(S, { x: S.x, y: S.y, r: sk.range, arc: sk.arc, a })) {
       const d = dist(S.x, S.y, t.x, t.y); if (d > sk.range + (t.radius ?? 0.4)) continue;
       if (sk.arc < 359 && angDiff(ang(S.x, S.y, t.x, t.y), a) > rad(sk.arc) / 2 && d > 0.6) continue;
       this.hit(S, t, sk.power, sk.type, sk, a); n++;
@@ -265,7 +267,7 @@ export const combatMethods = {
   playerAoe(S, sk, cx, cy) {
     if (!sk.quiet) this.emit(S.map, { t: 'boom', x: cx, y: cy, r: sk.radius, ty: sk.type, who: S.id, g: sk.g ?? null });
     if (sk.dot) { this.zones.push({ id: this.nextEnt++, map: S.map, x: cx, y: cy, r: sk.radius, k: sk.dot.k ?? 'acid', owner: S.id, power: sk.power, type: sk.type, left: sk.dot.ticks, every: sk.dot.every, next: this.now() + sk.dot.every, until: this.now() + sk.dot.ticks * sk.dot.every, sk, slow: sk.slow }); if (sk.stun) for (const t of this.targetsFor(S)) if (!t.isPlayer && dist(cx, cy, t.x, t.y) <= sk.radius + t.radius) t.stunUntil = this.now() + sk.stun; return; }
-    for (const t of this.targetsFor(S)) { if (dist(cx, cy, t.x, t.y) <= sk.radius + t.radius) { this.hit(S, t, sk.power, sk.type, sk, ang(cx, cy, t.x, t.y)); if (sk.stun && !t.isPlayer) t.stunUntil = this.now() + sk.stun * (t.boss ? 0.5 : 1); } }
+    for (const t of this.targetsFor(S, { x: cx, y: cy, r: sk.radius })) { if (dist(cx, cy, t.x, t.y) <= sk.radius + t.radius) { this.hit(S, t, sk.power, sk.type, sk, ang(cx, cy, t.x, t.y)); if (sk.stun && !t.isPlayer) t.stunUntil = this.now() + sk.stun * (t.boss ? 0.5 : 1); } }
     if (sk.power >= 60) this.emit(S.map, { t: 'shake', who: S.id, m: 1 });
   },
   dash(S, a, d, ms, iframes, sk = null, rolls = null) {
@@ -296,6 +298,8 @@ export const combatMethods = {
   },
   hit(S, t, power, type, sk, dir) {
     if (t.isPlayer) return this.hitPlayerPvp(S, t.s, power, type, sk);
+    let seg = null;                                                       // a part of a segmented giant: the damage goes to the one boss
+    if (t.segOf) { seg = t; t = t.segOf; if (t.deadUntil || t.hp <= 0 || t.submerged) return; } else if (t.sg) { if (t.submerged) return; power *= t.sg.headMult; }
     const now = this.now(), d = ENEMIES[t.key] ?? {};
     let mult = this.damageMult(S, t, type, sk);
     const gap = (t.level ?? 0) - S.P.level; if (gap > 0) mult *= Math.max(0.12, 1 - 0.13 * gap);
@@ -310,8 +314,8 @@ export const combatMethods = {
     t.hp -= dmg; t.threat[S.id] = now; if (!t.target) t.target = S.id;
     t.flash = now;
     if (!t.boss || sk?.fx?.knock) { const k = (sk?.fx?.knock ?? 0.12) * (t.boss ? 0.15 : 1); const m = getMap(t.map); const nx = t.x + Math.cos(dir) * k, ny = t.y + Math.sin(dir) * k; if (!blockedAt(m, nx, ny, 0.3)) { t.x = nx; t.y = ny; } }
-    this.emit(t.map, { t: 'dmg', x: t.x, y: t.y - 0.6, v: dmg, k: crit ? 'crit' : 'mob', ty: type });
-    this.emit(t.map, { t: 'spark', x: t.x, y: t.y - 0.3, a: dir, ty: type, n: crit || sk?.hit ? 9 : 4 });
+    { const at = seg ?? t; this.emit(t.map, { t: 'dmg', x: at.x, y: at.y - 0.6, v: dmg, k: crit ? 'crit' : 'mob', ty: type });
+      this.emit(t.map, { t: 'spark', x: at.x, y: at.y - 0.3, a: dir, ty: type, n: crit || sk?.hit ? 9 : 4 }); }
     const b = this.buffOf(S), ls = (sk?.fx?.lifesteal ?? 0) + (b?.ls ?? 0) + (S.rt.lifesteal ?? 0);
     if (ls) S.hp = Math.min(S.rt.maxHp, S.hp + dmg * ls);
     if (sk?.fx?.mpOnHit || S.rt.mpOnHit) S.mp = Math.min(S.rt.maxMp, S.mp + (sk?.fx?.mpOnHit ?? 0) + (S.rt.mpOnHit ?? 0));
@@ -402,7 +406,7 @@ export const combatMethods = {
 
   killMob(mob) {
     if (mob.deadUntil) return;
-    this.clearHazards(mob.id); mob.bs = null;
+    this.clearHazards(mob.id); mob.bs = null; if (mob.sg) this.serpentDeath(mob);
     const now = this.now(); mob.hp = 0; mob.deadUntil = now + (mob.boss ? 300000 : mob.elite ? 180000 : 22000 + this.rng.int(0, 15000)); mob.wind = null; mob.dash = null; mob.target = null;
     this.emit(mob.map, { t: 'mobdeath', x: mob.x, y: mob.y, k: mob.key, boss: mob.boss ? 1 : 0, big: mob.big ?? 1 });
     // contributors + nearby party members
@@ -453,6 +457,7 @@ export const combatMethods = {
       if (mob.hp < (mob.lastHp ?? mob.hp)) mob.hurtAt = nw; mob.lastHp = mob.hp;
       if (mob.stunUntil > nw) continue;
       if (mob.boss) this.tickBossScript(mob, nw);
+      if (mob.sg) { this.tickSerpent(mob, dt, nw); continue; }                // a segmented giant moves and fights by its own rules (serpent.js)
       if (mob.boss && !mob.enraged && mob.hp < mob.maxHp * 0.5) { mob.enraged = true; mob.speed *= 1.15; this.emit(mob.map, { t: 'aura', x: mob.x, y: mob.y, r: 3, c: 'rage' }); }
       // dash in progress
       if (mob.dash) {
@@ -539,9 +544,10 @@ export const combatMethods = {
       let dead = false;
       if (p.owner.k === 'p') {
         const S = this.sessions.get(p.owner.id); if (!S) continue;
-        for (const t of this.targetsFor(S)) {
-          if (p.hit.has(t.isPlayer ? t.s.id : t.id) || dist(p.x, p.y, t.x, t.y) > p.r + t.radius) continue;
-          p.hit.add(t.isPlayer ? t.s.id : t.id); this.hit(S, t, p.power, p.type, p.sk, ang(p.x - p.vx, p.y - p.vy, p.x, p.y));
+        for (const t of this.targetsFor(S, { x: p.x, y: p.y, r: p.r })) {
+          const hid = t.isPlayer ? t.s.id : t.segOf ? t.segOf.id : t.id;
+          if (p.hit.has(hid) || dist(p.x, p.y, t.x, t.y) > p.r + t.radius) continue;
+          p.hit.add(hid); this.hit(S, t, p.power, p.type, p.sk, ang(p.x - p.vx, p.y - p.vy, p.x, p.y));
           if (p.aoe) { this.projEnd(p); this.projAoe(p); dead = true; break; }
           if (p.pierce-- <= 0) { this.projEnd(p); dead = true; break; }
         }
@@ -560,7 +566,7 @@ export const combatMethods = {
   projAoe(p) {
     const S = this.sessions.get(p.owner.id); if (!S) return;
     if (!p.sk?.quiet) this.emit(p.map, { t: 'boom', x: p.x, y: p.y, r: p.aoe, ty: p.type, who: S.id });
-    for (const t of this.targetsFor(S)) if (dist(p.x, p.y, t.x, t.y) <= p.aoe + t.radius && !p.hit.has(t.isPlayer ? t.s.id : t.id)) this.hit(S, t, p.power * 0.6, p.type, p.sk, 0);
+    for (const t of this.targetsFor(S, { x: p.x, y: p.y, r: p.aoe })) if (dist(p.x, p.y, t.x, t.y) <= p.aoe + t.radius && !p.hit.has(t.isPlayer ? t.s.id : t.segOf ? t.segOf.id : t.id)) this.hit(S, t, p.power * 0.6, p.type, p.sk, 0);
   },
   tickZones(nw) {
     this.zones = this.zones.filter((z) => {

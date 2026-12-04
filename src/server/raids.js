@@ -16,6 +16,7 @@ import { xpForLevel, xpSlow } from '../units.js';
 import { UNIQUE_DROPS } from '../uniques.js';
 import { getMap, dist } from '../world.js';
 import * as R from '../rules.js';
+import { SEG_SHAPES } from './serpent.js';
 
 const RAID_LIFE = 40 * 60000, INTERMISSION = 9000;
 
@@ -55,7 +56,7 @@ export const raidMethods = {
     W.bosses.forEach((b, i) => {
       const x = bs.x + (i - (n - 1) / 2) * 9, y = bs.y, mob = this.newMob(arena, ZONES[arena], x, y, true, false, { forceKey: b.key, forceLevel: W.lvl, temp: true, raidBoss: true });
       if (run.heroic) mob.atk = Math.round(mob.atk * 1.45);   // Heroic: tougher and harder-hitting
-      mob.maxHp = mob.hp = Math.round(mob.maxHp * run.k * (b.hpMult ?? 1)); mob.fresh = true; mob.big = ENEMIES[b.key]?.big ?? 1; mob.radius = (mob.radius ?? 0.5) * (1 + (mob.big - 1) * 0.35); this.mobs.push(mob); run.bossIds.push(mob.id);
+      mob.maxHp = mob.hp = Math.round(mob.maxHp * run.k * (b.hpMult ?? 1)); mob.fresh = true; mob.big = ENEMIES[b.key]?.big ?? 1; mob.radius = (mob.radius ?? 0.5) * (1 + (mob.big - 1) * 0.35); if (SEG_SHAPES.has(ENEMIES[b.key]?.shape)) this.makeSerpent(mob); this.mobs.push(mob); run.bossIds.push(mob.id);
     });
     const sp = getMap(arena).spawn;
     for (const o of crew) { this.travel(o, arena, sp.x + (Math.random() - 0.5) * 4, sp.y); o.hp = o.rt.maxHp; o.mp = o.rt.maxMp; o.shield = 0; this.touch(o); }

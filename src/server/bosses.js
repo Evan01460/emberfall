@@ -19,6 +19,7 @@ import { ENEMIES, ZONES } from '../data.js';
 import { dist, getMap, blockedAt } from '../world.js';
 import { mobHit } from '../units.js';
 import { RAID_MECH } from '../raids_regional.js';
+import { SG_PATTERNS, SG_NAMES } from './serpent.js';
 
 const MOB_DMG = 1.3, TAU = Math.PI * 2;
 const ang = (ax, ay, bx, by) => Math.atan2(by - ay, bx - ax);
@@ -50,12 +51,14 @@ export const MECH = {
   blizzard: ['closing', 'walls', 'orbs', 'grid'], freeze: ['grid', 'spots', 'orbs', 'closing'], tides: ['walls', 'rings', 'closing', 'rain'], poison: ['molten', 'closing', 'orbs', 'spots'], orbs: ['orbs', 'wheel', 'lanes', 'rings'],
   sinkholes: ['spots', 'rain', 'grid', 'rings'], clones: ['blades', 'lanes', 'orbs', 'wheel'], lightning: ['lanes', 'grid', 'rain', 'wheel'], darkness: ['closing', 'spots', 'orbs', 'blades'], beams: ['wheel', 'lanes', 'spots', 'walls'],
 };
+Object.assign(NAMES, SG_NAMES);
 for (const [k, v] of Object.entries(RAID_MECH)) MECH[k] = v;   // every raid boss has its own list (src/raids_regional.js)
 // Per-boss plan: its element, difficulty (0..1 from its level) and the patterns it knows. Deterministic from its key.
-export function planFor(key, level) {
+export function planFor(key, level, mob = null) {
   const info = ENEMIES[key] ?? {}, el = info.el ?? elementOf(info.color), d = clamp((level - 1) / 99, 0, 1), fav = FAVOUR[el], h = hash(key), start = h % 2;
   const n = level < 12 ? 2 : level < 30 ? 3 : level < 55 ? 4 : 5, pats = []; for (let i = 0; pats.length < n && i < fav.length * 2; i++) { const p = fav[(start + i) % fav.length]; if (!pats.includes(p)) pats.push(p); }
   if (info.mech && MECH[info.mech]) { pats.length = 0; for (const p of MECH[info.mech]) if (!pats.includes(p)) pats.push(p); }   // a boss with a signature mechanic fights its own way
+  if (mob?.sg) { pats.length = 0; for (const p of [...mob.sg.profile.pats, ...FAVOUR[el].slice(0, 2)]) if (!pats.includes(p)) pats.push(p); }   // the great serpents fight with their own bodies
   return { el, d, pats, phase: 1, next: 0, busy: 0, last: null, said: false, mech: info.mech ?? null };
 }
 
@@ -68,6 +71,7 @@ export function hazHits(hz, px, py, now) {
     case 'donut': { const d = dist(px, py, hz.x, hz.y); return d >= hz.r0 - 0.1 && d <= hz.r + 0.25; }
     case 'beams': { for (let i = 0; i < hz.n; i++) if (beamHit(hz.x, hz.y, hz.a + (i / hz.n) * TAU + hz.spin * t, hz.len, hz.w, px, py)) return true; return false; }
     case 'line': return beamHit(hz.x, hz.y, hz.a, hz.len, hz.w, px, py);
+    case 'lanecircle': { const dd = dist(px, py, hz.x, hz.y); if (dd > hz.r + 0.25) return false; const c = Math.cos(hz.a), s = Math.sin(hz.a), al = (px - hz.x) * c + (py - hz.y) * s, pe = -(px - hz.x) * s + (py - hz.y) * c; return !(Math.abs(pe) <= hz.w / 2 - 0.1 && al > -hz.r); }   // a full circle with one straight safe lane through it
     case 'cone': return dist(px, py, hz.x, hz.y) <= hz.len + 0.25 && (angDiff(ang(hz.x, hz.y, px, py), hz.a) <= hz.arc / 2 || dist(px, py, hz.x, hz.y) < 0.8);
     case 'wall': { const dx = Math.cos(hz.a), dy = Math.sin(hz.a), along = (px - hz.x) * dx + (py - hz.y) * dy - hz.speed * (now - hz.we) / 1000, perp = -(px - hz.x) * dy + (py - hz.y) * dx; return Math.abs(along) <= hz.w / 2 + 0.25 && Math.abs(perp) <= hz.span / 2 && Math.abs(perp - hz.gapAt) > hz.gapW / 2 - 0.15; }
     case 'spots': return !hz.safe.some(([sx, sy, sr]) => dist(px, py, sx, sy) <= sr - 0.2);
@@ -88,6 +92,7 @@ export function orbPos(hz, now) {
 // Each receives the cast context `c`: { mob, d, ph (phase 1..3), el, nw, add(hz), after(ms, fn), players, aim(), busy(ms) }.
 const warnMs = (c, base = 1500) => Math.round(base * (1.18 - 0.38 * c.d) * (c.ph >= 3 ? 0.92 : 1));
 export const PATTERNS = {
+  ...SG_PATTERNS,
   wheel(c) {
     const n = 3 + (c.d > 0.5 ? 1 : 0) + (c.ph >= 3 ? 1 : 0), warn = warnMs(c, 1500), act = 4200 + c.ph * 300, spin = (0.5 + 0.3 * c.d) * (c.rng() < 0.5 ? 1 : -1), a0 = c.rng() * TAU;
     c.add({ k: 'beams', x: c.mob.x, y: c.mob.y, a: a0, n, len: 16, w: 1.0 + 0.1 * c.ph, spin, warn, act, pow: 9, tick: 380 }); c.busy(warn + act);
@@ -220,14 +225,14 @@ export const bossMethods = {
       teleport: (x, y) => { this.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x: mob.x, y: mob.y }); mob.x = x; mob.y = y; this.emit(mob.map, { t: 'dashfx', who: `m${mob.id}`, x, y }); },
     };
     mob.castUntil = nw + 1600;
-    const [verb, hint, fixed] = NAMES[name]; this.emit(mob.map, { t: 'bossmsg', id: mob.id, text: fixed ? verb : `${verb} ${['closing'].includes(name) ? '' : EL_NAME[plan.el]}`.trim(), hint, el: plan.el });
+    const [verb, hint, fixed] = mob.sg?.profile.rename?.[name] ?? NAMES[name]; this.emit(mob.map, { t: 'bossmsg', id: mob.id, text: fixed ? verb : `${verb} ${['closing'].includes(name) ? '' : EL_NAME[plan.el]}`.trim(), hint, el: plan.el });
     PATTERNS[name](c);
   },
 
   // run from tickMobs for every boss that is fighting
   tickBossScript(mob, nw) {
     if (mob.shadeOf || !mob.boss) return;
-    const plan = (mob.bs ??= planFor(mob.key, mob.level)); if (!plan.next) plan.next = nw + 3500;
+    const plan = (mob.bs ??= planFor(mob.key, mob.level, mob)); if (!plan.next) plan.next = nw + 3500;
     const near = [...this.sessions.values()].some((S) => S.map === mob.map && !S.dead && dist(S.x, S.y, mob.x, mob.y) < 30);
     if (!near || !mob.target) { plan.next = Math.max(plan.next, nw + 1500); return; }
     const ratio = mob.hp / mob.maxHp, ph = ratio > 0.66 ? 1 : ratio > 0.33 ? 2 : 3;
